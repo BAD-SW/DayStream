@@ -869,7 +869,7 @@ function MonthView({ days, capacityDays = {}, services = [], colorMap, date, day
         const ds = `${year}-${String(month + 1).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`;
         const h = dayHours[ds]; const closed = !!h && 'closed' in h;
         const info = byDay.get(ds); const count = info?.count || 0; const people = info?.people || count;
-        const all = capacityDays[ds] || []; const top = topServices(all).slice(0, 3); const more = all.length - top.length;
+        const all = topServices(capacityDays[ds] || []); const top = all.slice(0, 3); const more = all.length - top.length; // only services with bookings (David, THE-23 5, 12 Nov 2026)
         const col = (lead + i) % 7;
         const canAdd = !closed && ds >= todayStr && !!onNew;
         const dim = ds < todayStr; // past days faded, as in the hub (David, 11 Nov 2026)
