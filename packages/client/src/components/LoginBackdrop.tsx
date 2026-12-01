@@ -1,5 +1,6 @@
 import { CSSProperties, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { LoginFloatingIcons } from './LoginFloatingIcons';
 import './LoginBackdrop.css';
 
 /** Soft colours from the design system; each word is also very faint, so none of them stands out. */
@@ -73,6 +74,7 @@ export function LoginBackdrop() {
       {words.map((w) => (
         <span key={w.key} className="login-backdrop__word" style={w.style}>{name}</span>
       ))}
+      <LoginFloatingIcons />
     </div>
   );
 }
