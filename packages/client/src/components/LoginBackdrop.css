@@ -39,20 +39,8 @@
   /* The icon's square and wave are drawn in --color-primary (gold); here they take the text colour:
      near black on light themes, light on dark ones where black would not show. The dot keeps its accent. */
   --color-primary: var(--color-text);
-  transform: translate(var(--login-icon-from-x), var(--login-icon-from-y)) rotate(var(--login-icon-spin-from));
-  animation-name: login-icon-flight;
-  animation-timing-function: linear;
-  animation-iteration-count: 1;
-  animation-fill-mode: forwards;
-}
-
-@keyframes login-icon-flight {
-  from {
-    transform: translate(var(--login-icon-from-x), var(--login-icon-from-y)) rotate(var(--login-icon-spin-from));
-  }
-  to {
-    transform: translate(var(--login-icon-to-x), var(--login-icon-to-y)) rotate(var(--login-icon-spin-to));
-  }
+  /* Position, spin, depth (scale) and opacity are set each frame by LoginFloatingIcons' physics loop. */
+  transform-origin: 50% 50%;
 }
 
 @media (prefers-reduced-motion: reduce) {
