@@ -49,7 +49,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
   { id: 'reports', phase: 17, icon: '📈', titleKey: 'modules.reports.title', descriptionKey: 'modules.reports.description', path: '/reports', personas: ['business'], permission: 'reports:read' },
 
   // Marketing
-  // Inbox (THE-18): owners, managers and front desk; customers write from "Messages".
+  // Inbox (THE-18): every staff role (owner, 3 Dec 2026); customers write from "Messages".
   { id: 'inbox', phase: 47, icon: '💬', titleKey: 'modules.inbox.title', descriptionKey: 'modules.inbox.description', path: '/inbox', personas: ['business'], permission: 'inbox:read' },
   { id: 'messages', phase: 47, icon: '💬', titleKey: 'modules.messages.title', descriptionKey: 'modules.messages.description', path: '/messages', personas: ['customer'] },
   { id: 'marketing', phase: 16, icon: '📣', titleKey: 'modules.marketing.title', descriptionKey: 'modules.marketing.description', path: '/marketing', personas: ['business'], permission: 'marketing:read' },

@@ -1,12 +1,15 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as billingService from '../src/services/membership-billing.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
 let CUSTOMER_ID: string;
 let PLAN_ID: string;
 let MEMBERSHIP_ID: string;
+
+afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
 
 describe('Membership Billing', () => {
   beforeAll(async () => {

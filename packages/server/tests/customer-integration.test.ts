@@ -2,7 +2,7 @@
  * Integration tests for the Customer Management system (Phase 05).
  * These tests verify cross-cutting behavior across multiple services.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
@@ -12,6 +12,7 @@ import * as duplicateService from '../src/services/customer-duplicates.service';
 import { createActivity } from '../src/services/customer-activity.service';
 import { adminPool } from '../src/db/pool';
 import { resetBusinessData } from './helpers/test-business';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -53,6 +54,7 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 describe('Customer Management — Integration Tests', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID, BUSINESS_ID_2] }));
   beforeAll(async () => {
     // Create two businesses for scoping tests
     const { rows: biz1 } = await adminPool.query(

@@ -6,6 +6,7 @@ import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
 import { computeDayStatus, getDaysInMonth } from '../src/routes/bookings';
 import { getAvailabilityCombinations } from '../src/services/availability.service';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -173,13 +174,12 @@ describe('Smart Booking Flow — DB-backed (feature 32)', () => {
     );
     // booking_type 'resource' — no staff assignment needed, isolates capacity gating logic.
     const { rows: svcRows } = await adminPool.query(
-      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, min_advance_booking_hours, booking_type, max_capacity, created_by)
-       VALUES ($1, $2, 'Smart Booking Test Service', 'smart-booking-test-service', 'active', 60, 0, 1, 'resource', 10, '00000000-0000-0000-0000-000000000010')
+      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, booking_type, max_capacity, created_by)
+       VALUES ($1, $2, 'Smart Booking Test Service', 'smart-booking-test-service', 'active', 60, 0, 'resource', 10, '00000000-0000-0000-0000-000000000010')
        RETURNING id`,
       [BUSINESS_ID, catRows[0].id],
     );
     SERVICE_ID = svcRows[0].id;
-    await adminPool.query('UPDATE svc_services SET max_advance_booking_days = 400 WHERE id = $1', [SERVICE_ID]);
 
     const { rows: varRows } = await adminPool.query(
       `INSERT INTO svc_variants (service_id, name, duration, price, status) VALUES ($1, '60 min', 60, 5000, 'active') RETURNING id`,
@@ -224,6 +224,7 @@ describe('Smart Booking Flow — DB-backed (feature 32)', () => {
   });
 
   afterAll(async () => {
+    await removeTestData({ businessIds: [BUSINESS_ID] });
     await adminPool.query('DELETE FROM res_resources WHERE business_id = $1', [BUSINESS_ID]);
     await adminPool.query('DELETE FROM svc_variants WHERE service_id = $1', [SERVICE_ID]);
     await adminPool.query('DELETE FROM svc_services WHERE business_id = $1', [BUSINESS_ID]);

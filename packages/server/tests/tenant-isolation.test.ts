@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { pool, adminPool } from '../src/db/pool';
 import { tenantQuery } from '../src/db/tenant-query';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_A = '00000000-0000-0000-0000-000000000001'; // seed tenant
 const TENANT_B_ID = '00000000-0000-0000-0000-000000000099';
@@ -22,6 +23,7 @@ describe('Tenant Isolation (RLS)', () => {
   });
 
   afterAll(async () => {
+    await removeTestData({ tenantIds: [TENANT_B_ID] });
     await adminPool.query('DELETE FROM usr_users WHERE tenant_id = $1', [TENANT_B_ID]);
     await adminPool.query('DELETE FROM sys_tenants WHERE id = $1', [TENANT_B_ID]);
   });

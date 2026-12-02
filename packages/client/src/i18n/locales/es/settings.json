@@ -714,5 +714,19 @@
   "business.languages.title": "Idiomas",
   "business.languages.intro": "Selecciona los idiomas en los que trabaja esta empresa. Los registros de clientes, las plantillas, los formularios, el texto de registro, las traducciones y el menú de idiomas en las páginas públicas solo ofrecen estos idiomas.",
   "business.languages.defaultHelp": "Idioma predeterminado. Se cambia en los detalles de la empresa, no aquí.",
-  "business.languages.listLabel": "Idiomas compatibles con esta empresa"
+  "business.languages.listLabel": "Idiomas compatibles con esta empresa",
+  "business.reminders.title": "Recordatorios de citas",
+  "business.reminders.draftName": "Recordatorios de citas",
+  "business.reminders.intro": "Correos de recordatorio que se envían a los clientes antes de cada cita confirmada. Añade tantos como quieras, o ninguno. Los cambios también se aplican a las citas ya reservadas.",
+  "business.reminders.standard": "Estos son los tiempos estándar. Guarda para que sean los tuyos.",
+  "business.reminders.none": "No se envían recordatorios.",
+  "business.reminders.label": "Recordatorio {{n}}",
+  "business.reminders.unitLabel": "Horas o días del recordatorio {{n}}",
+  "business.reminders.hours": "Horas",
+  "business.reminders.days": "Días",
+  "business.reminders.before": "antes de la cita",
+  "business.reminders.remove": "Quitar",
+  "business.reminders.removeLabel": "Quitar el recordatorio {{n}}",
+  "business.reminders.add": "Añadir recordatorio",
+  "business.reminders.invalid": "Cada recordatorio necesita un número entero de horas o días, mayor que cero."
 }

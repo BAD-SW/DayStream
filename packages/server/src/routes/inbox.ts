@@ -37,14 +37,12 @@ async function businessOf(req: Request): Promise<string | null> {
   return businessId;
 }
 
-/** Staff with an Inbox role in the business (owner, manager, front desk). */
+/** Staff of the business: every role uses the Inbox (owner, 3 Dec 2026); only owners and managers change its settings. */
 async function requireInbox(req: Request, res: Response, next: NextFunction) {
   try {
     const businessId = await businessOf(req);
     if (!businessId) { error(res, msg('errors:inbox.businessIdRequired'), 'VALIDATION_ERROR', 400); return; }
     const role = await inbox.inboxRoleOfUser((req as AuthenticatedRequest).user.sub);
-    const perms = (req as AuthenticatedRequest).user.permissions || [];
-    if (role === 'staff' && !perms.includes('*:*')) { error(res, msg('errors:inbox.theInboxIsForOwnersManagers'), 'FORBIDDEN', 403); return; }
     (req as any).businessId = businessId;
     (req as any).inboxRole = role;
     next();

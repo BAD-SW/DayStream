@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { adminPool } from '../src/db/pool';
 import { evaluateRules } from '../src/services/customer-segments.service';
+import { removeTestData } from './helpers/cleanup';
 
 /**
  * Segment filters added for the Inbox (THE-18): visits, future bookings, address (smart match),
@@ -78,7 +79,10 @@ describe('Segment filters (THE-18)', () => {
     TAG = (await adminPool.query(`INSERT INTO cus_tags (business_id, name) VALUES ($1, 'VIP') RETURNING id`, [BIZ])).rows[0].id;
     await adminPool.query(`INSERT INTO cus_customer_tags (customer_id, tag_id) VALUES ($1, $2), ($3, $2)`, [P.Ana, TAG, P.Carla]);
   });
-  afterAll(cleanup);
+  afterAll(async () => {
+    await removeTestData({ businessIds: [BIZ] });
+    await cleanup();
+  });
 
   it('visits: more than N, in the last X days, at a location', async () => {
     expect(await who([{ field: 'visits', operator: 'gt', value: { count: 2 } }])).toEqual(['Ana']);

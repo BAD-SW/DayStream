@@ -2,12 +2,13 @@
  * Integration tests for the Pricing Engine (Phase 09).
  * Verifies cross-cutting flows across rules, codes, memberships, bundles, and tax.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as pricingService from '../src/services/pricing.service';
 import * as codesService from '../src/services/discount-codes.service';
 import * as bundlesService from '../src/services/pricing-bundles.service';
 import { calculateTax } from '../src/services/tax.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -17,6 +18,11 @@ let VARIANT_ID_2: string;
 let CUSTOMER_ID: string;
 let NEW_CUSTOMER_ID: string;
 let PLAN_ID: string;
+
+// The second business is created inside one test, so its id is kept here for the clean-up.
+let OTHER_BUSINESS_ID: string | undefined;
+
+afterAll(() => removeTestData({ businessIds: [BUSINESS_ID, OTHER_BUSINESS_ID] }));
 
 describe('Pricing Engine — Integration Tests', () => {
   beforeAll(async () => {
@@ -234,7 +240,7 @@ describe('Pricing Engine — Integration Tests', () => {
       );
       await adminPool.query(
         `INSERT INTO pri_rules (business_id, name, rule_type, discount_type, discount_value) VALUES ($1, 'Other Biz Rule', 'promotion', 'percentage', 99)`,
-        [otherBiz[0].id],
+        [(OTHER_BUSINESS_ID = otherBiz[0].id)],
       );
 
       const breakdown = await pricingService.calculatePrice({

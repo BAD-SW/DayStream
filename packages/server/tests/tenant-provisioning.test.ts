@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import { pool } from '../src/db/pool';
 import * as authService from '../src/services/auth.service';
+import { removeTestData } from './helpers/cleanup';
 
 // Helper to make HTTP requests to the app
 function request(method: string, path: string, body?: any, token?: string): Promise<{ statusCode: number; body: any }> {
@@ -44,6 +45,9 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 describe('Tenant Provisioning API', () => {
   const TENANT_ID = '00000000-0000-0000-0000-000000000001';
   let adminToken: string;
+  const createdTenants: string[] = [];
+
+  afterAll(() => removeTestData({ tenantIds: createdTenants }));
 
   beforeAll(async () => {
     // Generate a super admin token for testing
@@ -67,6 +71,7 @@ describe('Tenant Provisioning API', () => {
       currency: 'USD',
       timezone: 'America/New_York',
     }, adminToken);
+    if (body?.data?.tenant?.id) createdTenants.push(body.data.tenant.id);
 
     expect(statusCode).toBe(201);
     expect(body.data.tenant.name).toBe('Test Provisioning Tenant');

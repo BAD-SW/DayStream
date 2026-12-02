@@ -173,6 +173,7 @@ function SystemSettings() {
       </div>
     </div>
     <LanguagesSetting />
+    <RemindersSetting />
     <BookingsViewSetting />
     <CustomerCancellationSettings />
     <PayrollFrequencySettings />
@@ -232,6 +233,70 @@ function LanguagesSetting() {
     </div>
   );
 }
+// Appointment reminders (spec 51, gap 21; owner, 3 Dec 2026): as many as the business wants, each so
+// many hours or days before the appointment; none at all is allowed. Until the business saves its own,
+// the tenant's times or the standard 24 and 2 hours apply. Saving redoes the reminders already queued.
+type ReminderRow = { amount: string; unit: 'hours' | 'days' };
+const rowsOfHours = (hours: number[]): ReminderRow[] =>
+  hours.map((h) => (h % 24 === 0 ? { amount: String(h / 24), unit: 'days' as const } : { amount: String(h), unit: 'hours' as const }));
+
+function RemindersSetting() {
+  const { t } = useTranslation('settings');
+  const { activeContext } = useContextManager();
+  const businessId = activeContext.businessId ?? '';
+  const [loaded, setLoaded] = useState(false);
+  const [own, setOwn] = useState(false);
+  const draft = useDraft<ReminderRow[]>('reminders', t('business.reminders.draftName'), [], async (rows) => {
+    const hours = rows.map((r) => {
+      const n = Number(r.amount);
+      if (!Number.isInteger(n) || n <= 0) throw new Error(t('business.reminders.invalid'));
+      return r.unit === 'days' ? n * 24 : n;
+    });
+    const saved = await bookingsApi.saveReminderHours(businessId, hours);
+    setOwn(saved.own);
+    return rowsOfHours(saved.hours);
+  });
+  useEffect(() => {
+    if (!businessId) return;
+    bookingsApi.getReminderSetting(businessId)
+      .then((s) => { draft.load(rowsOfHours(s.hours)); setOwn(s.own); setLoaded(true); })
+      .catch(() => {});
+  }, [businessId, draft.load]);
+  if (!loaded) return null;
+  const update = (i: number, patch: Partial<ReminderRow>) => draft.setValue(draft.value.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const inputStyle = { padding: '6px 10px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', fontSize: 'var(--font-size-sm)', minHeight: '44px', boxSizing: 'border-box' as const };
+  return (
+    <div style={settingStyles.section} data-testid="reminders-setting">
+      <h3 style={settingStyles.sectionTitle}>{t('business.reminders.title')}<UnsavedTag dirty={draft.dirty} /></h3>
+      <div style={{ ...settingStyles.settingRow, flexDirection: 'column' as const, gap: 'var(--space-sm)', ...draftBox(draft.dirty) }}>
+        <p style={settingStyles.settingDesc}>{t('business.reminders.intro')}</p>
+        {!own && !draft.dirty && <p style={settingStyles.settingDesc}>{t('business.reminders.standard')}</p>}
+        {draft.value.length === 0 && <p style={{ ...settingStyles.settingDesc, color: 'var(--color-text)' }}>{t('business.reminders.none')}</p>}
+        {draft.value.map((row, i) => (
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', flexWrap: 'wrap' as const }}>
+            <label htmlFor={`reminder-${i}`} style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text)', minWidth: '96px' }}>{t('business.reminders.label', { n: i + 1 })}</label>
+            <input id={`reminder-${i}`} type="number" min={1} step={1} inputMode="numeric" value={row.amount}
+              onChange={(e) => update(i, { amount: e.target.value })}
+              style={{ ...inputStyle, width: '96px', ...fieldMark(draft.changed((v) => v[i]?.amount)) }} />
+            <select value={row.unit} onChange={(e) => update(i, { unit: e.target.value as ReminderRow['unit'] })}
+              aria-label={t('business.reminders.unitLabel', { n: i + 1 })}
+              style={{ ...inputStyle, ...fieldMark(draft.changed((v) => v[i]?.unit)) }}>
+              <option value="hours">{t('business.reminders.hours')}</option>
+              <option value="days">{t('business.reminders.days')}</option>
+            </select>
+            <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>{t('business.reminders.before')}</span>
+            <Button variant="secondary" onClick={() => draft.setValue(draft.value.filter((_, j) => j !== i))}
+              aria-label={t('business.reminders.removeLabel', { n: i + 1 })}>{t('business.reminders.remove')}</Button>
+          </div>
+        ))}
+        <div>
+          <Button variant="secondary" onClick={() => draft.setValue([...draft.value, { amount: '1', unit: 'days' }])}>{t('business.reminders.add')}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Which screen Bookings opens on for staff (spec 51, gap 3): the calendar, or the list with the
 // Waiting list. Each staff member can choose differently on their profile.
 function BookingsViewSetting() {

@@ -3,6 +3,7 @@ import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 import { customerCancelWindow, DEFAULT_CANCEL_SETTINGS } from '../src/services/customer-cancellation.service';
 
 // Changing a published event (David, 2026-11-04, decision 14): changes stay live; capacity cannot go
@@ -62,12 +63,17 @@ describe('Changing a published event', () => {
     await cleanUp();
     const { rows: t } = await adminPool.query(`SELECT id FROM evt_types WHERE tenant_id = $1 AND name = 'Change Test Type'`, [TENANT_ID]);
     typeId = t[0]?.id || (await adminPool.query(`INSERT INTO evt_types (tenant_id, name, slug) VALUES ($1, 'Change Test Type', 'change-test-type') RETURNING id`, [TENANT_ID])).rows[0].id;
-    const { rows: c } = await adminPool.query(`SELECT id FROM cus_customers WHERE tenant_id = $1 LIMIT 1`, [TENANT_ID]);
+    // Its own customer in the seed business (another test's customer could be removed while this runs).
+    const { rows: c } = await adminPool.query(
+      `INSERT INTO cus_customers (tenant_id, business_id, reference_number, email, first_name, last_name, created_by)
+       VALUES ($1, '00000000-0000-0000-0000-000000000002', 'CUST-EVCHG', 'event-change@example.com', 'Eve', 'Change', '00000000-0000-0000-0000-000000000010')
+       ON CONFLICT (business_id, email) DO UPDATE SET first_name = EXCLUDED.first_name RETURNING id`, [TENANT_ID]);
     customerId = c[0].id;
     ownerToken = authService.generateAccessToken('00000000-0000-0000-0000-000000000021', TENANT_ID, 'business_owner', ['events:*']);
   });
   afterAll(async () => {
     await cleanUp();
+    await removeTestData({ customerIds: [customerId] });
     await adminPool.query("DELETE FROM evt_types WHERE tenant_id = $1 AND name = 'Change Test Type' AND id NOT IN (SELECT event_type_id FROM evt_events WHERE event_type_id IS NOT NULL)", [TENANT_ID]);
   });
 

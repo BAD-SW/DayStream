@@ -39,7 +39,6 @@ import { Segments } from './pages/Segments';
 import { Services } from './pages/Services';
 import { ServiceDetail } from './pages/ServiceDetail';
 import { MerchandiseDetail } from './pages/MerchandiseDetail';
-import { ServiceCreate } from './pages/ServiceCreate';
 import { ServiceCategories } from './pages/ServiceCategories';
 import { Bookings } from './pages/Bookings';
 import { BookingCalendar } from './pages/BookingCalendar';
@@ -150,7 +149,6 @@ export function App() {
 
         {/* Legacy service routes (redirect-compatible) */}
         <Route path="/services" element={<ProtectedRoute><Services /></ProtectedRoute>} />
-        <Route path="/services/new" element={<ProtectedRoute><ServiceCreate /></ProtectedRoute>} />
         <Route path="/services/categories" element={<ProtectedRoute><ServiceCategories /></ProtectedRoute>} />
         <Route path="/services/:id" element={<ProtectedRoute><ServiceDetail /></ProtectedRoute>} />
 

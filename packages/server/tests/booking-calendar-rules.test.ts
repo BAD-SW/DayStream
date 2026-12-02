@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import * as rulesService from '../src/services/booking-rules.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -47,6 +48,7 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 describe('Calendar & Rules APIs', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
   beforeAll(async () => {
     const { rows: bizRows } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status)
@@ -66,8 +68,8 @@ describe('Calendar & Rules APIs', () => {
       [BUSINESS_ID],
     );
     const { rows: svcRows } = await adminPool.query(
-      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, min_advance_booking_hours, max_advance_booking_days, booking_type, created_by)
-       VALUES ($1, $2, 'CalRules Service', 'calrules-service', 'active', 60, 2, 30, 'individual', '00000000-0000-0000-0000-000000000010')
+      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, booking_type, created_by)
+       VALUES ($1, $2, 'CalRules Service', 'calrules-service', 'active', 60, 'individual', '00000000-0000-0000-0000-000000000010')
        RETURNING id`,
       [BUSINESS_ID, catRows[0].id],
     );
@@ -220,13 +222,13 @@ describe('Calendar & Rules APIs', () => {
       );
 
       expect(statusCode).toBe(200);
-      expect(body.data.min_advance_booking_hours).toBe(2);
-      expect(body.data.max_advance_booking_days).toBe(30);
+      expect(body.data).toHaveProperty('cancellation_policy');
+      expect(body.data).not.toHaveProperty('min_advance_booking_hours');
     });
   });
 
   describe('Rules validation service', () => {
-    it('validates lead time', async () => {
+    it('allows a time 30 minutes away (no minimum notice)', async () => {
       const tooSoon = new Date(Date.now() + 30 * 60 * 1000); // 30 min from now
       const result = await rulesService.validateBookingRules({
         serviceId: SERVICE_ID,
@@ -236,11 +238,10 @@ describe('Calendar & Rules APIs', () => {
         startTime: tooSoon,
       });
 
-      expect(result.allowed).toBe(false);
-      expect(result.violations.some((v) => v.includes('advance booking'))).toBe(true);
+      expect(result.violations).toEqual([]);
     });
 
-    it('validates max advance booking', async () => {
+    it('allows a time 60 days ahead (no limit on how far ahead)', async () => {
       const tooFar = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000); // 60 days
       const result = await rulesService.validateBookingRules({
         serviceId: SERVICE_ID,
@@ -250,8 +251,7 @@ describe('Calendar & Rules APIs', () => {
         startTime: tooFar,
       });
 
-      expect(result.allowed).toBe(false);
-      expect(result.violations.some((v) => v.includes('30 days'))).toBe(true);
+      expect(result.violations).toEqual([]);
     });
 
     it('allows valid booking time', async () => {

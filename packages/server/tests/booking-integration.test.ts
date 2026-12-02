@@ -2,7 +2,7 @@
  * Integration tests for the Booking Engine (Phase 07).
  * Verifies cross-cutting flows across availability, booking, lifecycle, waitlist, recurring, and notifications.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
@@ -12,9 +12,11 @@ import * as holdService from '../src/services/slot-hold.service';
 import * as waitlistService from '../src/services/waitlist.service';
 import * as notificationService from '../src/services/booking-notifications.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
+let OTHER_BUSINESS_ID: string | undefined;
 let SERVICE_ID: string;
 let SHARED_SERVICE_ID: string;
 let VARIANT_ID: string;
@@ -58,6 +60,7 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 describe('Booking Engine — Integration Tests', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID, OTHER_BUSINESS_ID] }));
   beforeAll(async () => {
     const { rows: bizRows } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status)
@@ -86,8 +89,8 @@ describe('Booking Engine — Integration Tests', () => {
 
     // Individual service
     const { rows: svcRows } = await adminPool.query(
-      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, min_advance_booking_hours, max_advance_booking_days, booking_type, max_capacity, online_booking_enabled, created_by)
-       VALUES ($1, $2, 'BK Int Individual', 'bk-int-individual', 'active', 60, 15, 1, 30, 'individual', 1, true, '00000000-0000-0000-0000-000000000010')
+      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, booking_type, max_capacity, online_booking_enabled, created_by)
+       VALUES ($1, $2, 'BK Int Individual', 'bk-int-individual', 'active', 60, 15, 'individual', 1, true, '00000000-0000-0000-0000-000000000010')
        RETURNING id`,
       [BUSINESS_ID, catRows[0].id],
     );
@@ -101,8 +104,8 @@ describe('Booking Engine — Integration Tests', () => {
 
     // Shared service (capacity 2)
     const { rows: sharedSvc } = await adminPool.query(
-      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, min_advance_booking_hours, booking_type, max_capacity, online_booking_enabled, created_by)
-       VALUES ($1, $2, 'BK Int Shared', 'bk-int-shared', 'active', 45, 1, 'shared', 2, true, '00000000-0000-0000-0000-000000000010')
+      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, booking_type, max_capacity, online_booking_enabled, created_by)
+       VALUES ($1, $2, 'BK Int Shared', 'bk-int-shared', 'active', 45, 'shared', 2, true, '00000000-0000-0000-0000-000000000010')
        RETURNING id`,
       [BUSINESS_ID, catRows[0].id],
     );
@@ -372,6 +375,7 @@ describe('Booking Engine — Integration Tests', () => {
         [TENANT_ID],
       );
 
+      OTHER_BUSINESS_ID = otherBiz[0].id;
       const { body } = await request(
         'GET', `/api/v1/bookings?business_id=${otherBiz[0].id}`,
         undefined, ownerToken,

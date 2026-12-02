@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import * as availabilityService from '../src/services/availability.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -45,6 +46,7 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 describe('Availability Engine', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
   beforeAll(async () => {
     const { rows: bizRows } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status)
@@ -69,8 +71,8 @@ describe('Availability Engine', () => {
       [BUSINESS_ID],
     );
     const { rows: svcRows } = await adminPool.query(
-      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_before, buffer_after, min_advance_booking_hours, max_advance_booking_days, online_booking_enabled, created_by)
-       VALUES ($1, $2, 'Avail Test Service', 'avail-test-service', 'active', 60, 0, 15, 2, 30, true, '00000000-0000-0000-0000-000000000010')
+      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_before, buffer_after, online_booking_enabled, created_by)
+       VALUES ($1, $2, 'Avail Test Service', 'avail-test-service', 'active', 60, 0, 15, true, '00000000-0000-0000-0000-000000000010')
        RETURNING id`,
       [BUSINESS_ID, catRows[0].id],
     );
@@ -178,7 +180,7 @@ describe('Availability Engine', () => {
       expect(tenAMSlot).toBeUndefined();
     });
 
-    it('respects lead time (no slots within min_advance_booking_hours)', async () => {
+    it('offers no times in the past, and no minimum notice', async () => {
       const now = new Date();
       const dateFrom = now.toISOString().slice(0, 10);
       const dateTo = dateFrom;
@@ -190,10 +192,9 @@ describe('Availability Engine', () => {
         dateTo,
       });
 
-      // All returned slots should be at least 2 hours from now
-      const twoHoursFromNow = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+      // Every time offered is still to come (owner, 3 Dec 2026: no minimum notice)
       for (const slot of slots) {
-        expect(new Date(slot.start_time).getTime()).toBeGreaterThan(twoHoursFromNow.getTime());
+        expect(new Date(slot.start_time).getTime()).toBeGreaterThan(now.getTime());
       }
     });
 

@@ -1714,6 +1714,37 @@ adminRouter.put('/businesses/:id/languages', tenantContext, requirePermission('s
   }
 });
 
+// --- The business's appointment reminders (spec 51, gap 21; Settings → System → Reminders) ---
+
+// GET /api/v1/admin/businesses/:id/reminders — { hours, own }: the reminder times in hours before (longest
+// first) and whether the business set them (else the tenant's or the standard 24 and 2 hours)
+adminRouter.get('/businesses/:id/reminders', tenantContext, requirePermission('settings:read'), async (req: Request, res: Response) => {
+  try {
+    if (!(await ownBusiness(req, req.params.id))) { error(res, msg('errors:admin.businessNotFound'), 'NOT_FOUND', 404); return; }
+    const { reminderSetting } = await import('../services/booking-notifications.service');
+    success(res, await reminderSetting(req.params.id, (req as AuthenticatedRequest).tenantId));
+  } catch (err) {
+    console.error('Failed to get reminder times', (err as Error).message);
+    error(res, msg('errors:admin.failedToGetSettings'), 'INTERNAL_ERROR', 500);
+  }
+});
+
+// PUT /api/v1/admin/businesses/:id/reminders — { hours }: whole hours before the appointment; [] sends none.
+// The reminders of upcoming appointments are redone with the new times.
+adminRouter.put('/businesses/:id/reminders', tenantContext, requirePermission('settings:*'), async (req: Request, res: Response) => {
+  try {
+    if (!(await ownBusiness(req, req.params.id))) { error(res, msg('errors:admin.businessNotFound'), 'NOT_FOUND', 404); return; }
+    const authReq = req as AuthenticatedRequest;
+    const { setBusinessReminderHours } = await import('../services/booking-notifications.service');
+    const saved = await setBusinessReminderHours(req.params.id, authReq.tenantId, req.body?.hours, authReq.user.sub);
+    if (!saved) { error(res, msg('errors:admin.reminderTimesInvalid'), 'VALIDATION_ERROR', 400); return; }
+    success(res, saved);
+  } catch (err) {
+    console.error('Failed to save reminder times', (err as Error).message);
+    error(res, msg('errors:admin.failedToUpdateSettings'), 'INTERNAL_ERROR', 500);
+  }
+});
+
 // --- Booking widget settings (spec 38 R14 / R19) ---
 
 /** The caller may manage this business: it is in their tenant and, for a business user, it is their own. */

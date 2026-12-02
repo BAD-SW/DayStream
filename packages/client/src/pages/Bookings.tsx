@@ -41,7 +41,8 @@ export function Bookings() {
   const [toCancel, setToCancel] = useState<Booking | null>(null);
   // orderId: an open order the notice offers to collect (an uncharged no-show fee).
   const [notice, setNotice] = useState<{ ok: boolean; text: string; orderId?: string } | null>(null);
-  // Appointments pane: only the chosen days are listed, starting with today (spec 51, gap 3).
+  // Appointments pane: the chosen days, starting with today (spec 51, gap 3), and every earlier appointment
+  // never finished, so staff can clear it up (gap 21; owner, 3 Dec 2026).
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [rangeReady, setRangeReady] = useState(isCustomer);
@@ -104,7 +105,7 @@ export function Bookings() {
     if (!rangeReady) return;
     setLoading(true);
     try {
-      const result = await bookingsApi.getBookings(businessId, { columns: tableFilters, date_from: dateFrom || undefined, date_to: dateTo || undefined, page: 1, limit: 50, order: isCustomer ? 'asc' : 'desc' });
+      const result = await bookingsApi.getBookings(businessId, { columns: tableFilters, date_from: dateFrom || undefined, date_to: dateTo || undefined, open_before: !isCustomer, page: 1, limit: 50, order: isCustomer ? 'asc' : 'desc' });
       setBookings(result.data);
       setPage(1);
       setTotal(result.meta?.total || 0);
@@ -122,7 +123,7 @@ export function Bookings() {
   const refreshQuietly = useCallback(async () => {
     if (!businessId || !rangeReady || isCustomer || pageRef.current > 1) return;
     try {
-      const result = await bookingsApi.getBookings(businessId, { columns: tableFilters, date_from: dateFrom || undefined, date_to: dateTo || undefined, page: 1, limit: 50, order: 'desc' });
+      const result = await bookingsApi.getBookings(businessId, { columns: tableFilters, date_from: dateFrom || undefined, date_to: dateTo || undefined, open_before: !isCustomer, page: 1, limit: 50, order: 'desc' });
       if (pageRef.current > 1) return;
       setBookings(result.data);
       setTotal(result.meta?.total || 0);
@@ -133,7 +134,7 @@ export function Bookings() {
     if (loadingMore || bookings.length >= total) return;
     setLoadingMore(true);
     try {
-      const result = await bookingsApi.getBookings(businessId, { columns: tableFilters, date_from: dateFrom || undefined, date_to: dateTo || undefined, page: page + 1, limit: 50, order: isCustomer ? 'asc' : 'desc' });
+      const result = await bookingsApi.getBookings(businessId, { columns: tableFilters, date_from: dateFrom || undefined, date_to: dateTo || undefined, open_before: !isCustomer, page: page + 1, limit: 50, order: isCustomer ? 'asc' : 'desc' });
       setBookings((rows) => [...rows, ...result.data]);
       setPage(page + 1);
       setTotal(result.meta?.total || 0);

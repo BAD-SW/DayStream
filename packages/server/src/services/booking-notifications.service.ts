@@ -224,6 +224,7 @@ export async function queueBookingReschedule(booking: any, customerEmail: string
  * Queue booking reminder(s).
  */
 export async function queueBookingReminder(booking: any, customerEmail: string, hoursBeforeList: number[]): Promise<number> {
+  if (hoursBeforeList.length === 0) return 0; // the business sends no reminders
   const startTime = new Date(booking.start_time);
 
   // A reminder is not sent to someone who switched reminders off, has no usable email, or is
@@ -642,34 +643,100 @@ export function generateICal(booking: {
 }
 
 const DEFAULT_REMINDER_HOURS = [24, 2];
+const REMINDER_HOURS_KEY = 'booking.reminder_hours';
 
 /**
- * When reminders go out before an appointment, in hours (longest first). The business's own setting
- * wins, then the tenant's, then the system default (24 and 2); a value that is not a short list of
- * sensible hours is ignored.
+ * A list of reminder times in whole hours before the appointment (longest first, no repeats), or null
+ * when the value is not one. An empty list is valid: no reminders. No limit on how many or how far
+ * ahead (owner, 3 Dec 2026).
  */
-export async function reminderHoursFor(businessId: string, tenantId: string): Promise<number[]> {
-  const valid = (v: unknown): number[] | null => {
-    if (!Array.isArray(v)) return null;
-    const hours = v.map(Number).filter((n) => Number.isFinite(n) && n > 0 && n <= 336);
-    return hours.length > 0 && hours.length <= 5 && hours.length === v.length
-      ? [...new Set(hours)].sort((x, y) => y - x) : null;
-  };
+export function reminderHoursOf(v: unknown): number[] | null {
+  if (!Array.isArray(v)) return null;
+  const hours = v.map(Number);
+  if (hours.some((n) => !Number.isInteger(n) || n <= 0)) return null;
+  return [...new Set(hours)].sort((x, y) => y - x);
+}
+
+/**
+ * When reminders go out before an appointment, in hours (longest first), and whether the business set
+ * them itself. The business's own setting (Settings → System → Reminders) wins, then the tenant's,
+ * then the system default (24 and 2).
+ */
+export async function reminderSetting(businessId: string, tenantId: string): Promise<{ hours: number[]; own: boolean }> {
   try {
     const { rows } = await adminPool.query(
-      `SELECT value FROM sys_business_configurations WHERE business_id = $1 AND key = 'booking.reminder_hours'`,
-      [businessId],
+      `SELECT value FROM sys_business_configurations WHERE business_id = $1 AND key = $2`,
+      [businessId, REMINDER_HOURS_KEY],
     );
     if (rows[0]) {
-      const own = valid(JSON.parse(rows[0].value));
-      if (own) return own;
+      const own = reminderHoursOf(JSON.parse(rows[0].value));
+      if (own) return { hours: own, own: true };
     }
   } catch { /* fall through to the tenant and system settings */ }
   try {
-    const inherited = valid(await getConfig(tenantId, 'booking.reminder_hours'));
-    if (inherited) return inherited;
+    const inherited = reminderHoursOf(await getConfig(tenantId, REMINDER_HOURS_KEY));
+    if (inherited) return { hours: inherited, own: false };
   } catch { /* use the default */ }
-  return DEFAULT_REMINDER_HOURS;
+  return { hours: DEFAULT_REMINDER_HOURS, own: false };
+}
+
+export async function reminderHoursFor(businessId: string, tenantId: string): Promise<number[]> {
+  return (await reminderSetting(businessId, tenantId)).hours;
+}
+
+/**
+ * The business's reminder times from now on (an empty list: none), then the reminders of its upcoming
+ * appointments redone with them. Returns null when the value is not a list of whole hours.
+ */
+export async function setBusinessReminderHours(businessId: string, tenantId: string, value: unknown, userId: string | null): Promise<{ hours: number[]; own: boolean } | null> {
+  const hours = reminderHoursOf(value);
+  if (!hours) return null;
+  await adminPool.query(
+    `INSERT INTO sys_business_configurations (business_id, key, value, updated_by, updated_at) VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (business_id, key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+    [businessId, REMINDER_HOURS_KEY, JSON.stringify(hours), userId],
+  );
+  await requeueBusinessReminders(businessId, hours);
+  return { hours, own: true };
+}
+
+/**
+ * Redo the reminders of a business's upcoming confirmed appointments with these times: the ones still
+ * waiting are cancelled, then each appointment gets a reminder for every time that is still to come and
+ * that it has not already been sent. Returns how many were queued.
+ */
+export async function requeueBusinessReminders(businessId: string, hours: number[]): Promise<number> {
+  await adminPool.query(
+    `UPDATE apt_notification_queue
+        SET status = 'cancelled', error = 'The reminder times changed', claimed_at = NULL, claimed_by = NULL
+      WHERE business_id = $1 AND type = 'booking.reminder' AND status = 'pending'`,
+    [businessId],
+  );
+  if (hours.length === 0) return 0;
+  const { rows: bookings } = await adminPool.query(
+    `SELECT b.id, b.business_id, b.customer_id, b.booking_reference, b.start_time, b.end_time,
+            s.name AS service_name, c.email AS customer_email,
+            c.first_name AS customer_first_name, c.last_name AS customer_last_name,
+            u.first_name AS staff_first_name, u.last_name AS staff_last_name,
+            COALESCE((SELECT array_agg(DISTINCT (nq.data->>'hours_before')::int) FROM apt_notification_queue nq
+                       WHERE nq.type = 'booking.reminder' AND nq.business_id = b.business_id
+                         AND nq.data->>'booking_reference' = b.booking_reference
+                         AND nq.status IN ('processing', 'sent')
+                         AND nq.data->>'hours_before' ~ '^[0-9]+$'), '{}') AS sent_hours
+       FROM apt_bookings b
+       JOIN svc_services s ON s.id = b.service_id
+       JOIN cus_customers c ON c.id = b.customer_id
+       LEFT JOIN usr_users u ON u.id = b.staff_id
+      WHERE b.business_id = $1 AND b.status = 'confirmed' AND b.start_time > NOW()
+        AND c.email IS NOT NULL AND c.email <> ''`,
+    [businessId],
+  );
+  let queued = 0;
+  for (const booking of bookings) {
+    const sent = new Set<number>((booking.sent_hours as number[]).map(Number));
+    queued += await queueBookingReminder(booking, booking.customer_email, hours.filter((h) => !sent.has(h)));
+  }
+  return queued;
 }
 
 /**
@@ -701,7 +768,15 @@ export async function scheduleUpcomingReminders(): Promise<number> {
                   OR ABS(EXTRACT(EPOCH FROM (b.start_time - (nq.data->>'start_time')::timestamptz))) > 1))`,
   );
 
-  const horizon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+  // Far enough ahead for the longest reminder any business has set (a business can set any time), and
+  // at least 14 days for the tenant and system settings.
+  const { rows: settings } = await adminPool.query(
+    `SELECT value FROM sys_business_configurations WHERE key = $1`, [REMINDER_HOURS_KEY]);
+  let longestHours = 14 * 24;
+  for (const s of settings) {
+    try { longestHours = Math.max(longestHours, ...(reminderHoursOf(JSON.parse(s.value)) ?? [])); } catch { /* not a list */ }
+  }
+  const horizon = new Date(Date.now() + (longestHours + 24) * 60 * 60 * 1000);
   const { rows: bookings } = await adminPool.query(
     `SELECT b.id, b.business_id, b.customer_id, b.booking_reference, b.start_time, b.end_time,
             s.name AS service_name, c.email AS customer_email, bus.tenant_id,
@@ -731,6 +806,7 @@ export async function scheduleUpcomingReminders(): Promise<number> {
   for (const booking of bookings) {
     let hours = hoursByBusiness.get(booking.business_id);
     if (!hours) { hours = await reminderHoursFor(booking.business_id, booking.tenant_id); hoursByBusiness.set(booking.business_id, hours); }
+    if (hours.length === 0) continue; // the business sends no reminders
     // Only appointments that are inside the longest lead time can have their first reminder due.
     if (new Date(booking.start_time).getTime() - Date.now() > (Math.max(...hours) + 24) * 3600 * 1000) continue;
     queued += await queueBookingReminder(booking, booking.customer_email, hours);

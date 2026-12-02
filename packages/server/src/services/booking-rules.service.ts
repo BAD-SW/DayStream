@@ -26,32 +26,15 @@ export async function validateBookingRules(input: BookingRulesCheck): Promise<Ru
     return { allowed: true, violations: [] };
   }
 
-  // Load service config
-  const { rows: svcRows } = await adminPool.query(
-    'SELECT min_advance_booking_hours, max_advance_booking_days FROM svc_services WHERE id = $1',
-    [input.serviceId],
-  );
+  const { rows: svcRows } = await adminPool.query('SELECT id FROM svc_services WHERE id = $1', [input.serviceId]);
 
   if (svcRows.length === 0) {
     return { allowed: false, violations: ['Service not found'] };
   }
 
-  const service = svcRows[0];
+  // No minimum notice and no limit on how far ahead (owner, 3 Dec 2026).
 
-  // 1. Lead time check
-  const minAdvanceMs = (service.min_advance_booking_hours ?? 2) * 60 * 60 * 1000;
-  const timeUntilBooking = input.startTime.getTime() - Date.now();
-  if (timeUntilBooking < minAdvanceMs) {
-    violations.push(`Minimum advance booking time is ${service.min_advance_booking_hours} hours`);
-  }
-
-  // 2. Max advance booking check
-  const maxAdvanceMs = (service.max_advance_booking_days || 30) * 24 * 60 * 60 * 1000;
-  if (timeUntilBooking > maxAdvanceMs) {
-    violations.push(`Cannot book more than ${service.max_advance_booking_days} days in advance`);
-  }
-
-  // 3. Max active bookings per customer
+  // Max active bookings per customer
   const maxActive = await getConfig(input.tenantId, 'booking.max_active_per_customer') as number || 10;
   const { rows: activeCount } = await adminPool.query(
     `SELECT COUNT(*)::int AS count FROM apt_bookings
@@ -114,7 +97,7 @@ export async function calculateBookingCancellationFee(bookingId: string, busines
  */
 export async function getBookingRulesSummary(serviceId: string, businessId: string) {
   const { rows } = await adminPool.query(
-    `SELECT s.min_advance_booking_hours, s.max_advance_booking_days, s.cancellation_policy_id,
+    `SELECT s.cancellation_policy_id,
             cp.name AS policy_name, cp.free_cancellation_hours, cp.late_cancel_fee_type, cp.late_cancel_fee_value
      FROM svc_services s
      LEFT JOIN svc_cancellation_policies cp ON cp.id = s.cancellation_policy_id
@@ -144,8 +127,6 @@ export async function getBookingRulesSummary(serviceId: string, businessId: stri
   }
 
   return {
-    min_advance_booking_hours: service.min_advance_booking_hours,
-    max_advance_booking_days: service.max_advance_booking_days,
     cancellation_policy: cancellationPolicy,
   };
 }

@@ -7,6 +7,7 @@ import http from 'http';
 import { app } from '../src/app';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 const BUSINESS_ID = '00000000-0000-0000-0000-000000000002';
@@ -63,6 +64,7 @@ describe('PUT /api/v1/profile/language', () => {
   });
 
   afterAll(async () => {
+    await removeTestData({ userEmails: [STAFF_EMAIL, CUSTOMER_EMAIL] });
     await adminPool.query('DELETE FROM cus_customers WHERE id = $1', [customerId]);
     await adminPool.query('DELETE FROM usr_users WHERE id = ANY($1)', [[staffId, customerUserId]]);
     await adminPool.query('UPDATE usr_users SET preferred_language = $1 WHERE id = $2', [systemLanguageBefore, SYSTEM_USER_ID]);

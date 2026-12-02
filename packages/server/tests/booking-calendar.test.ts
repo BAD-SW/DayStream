@@ -5,6 +5,7 @@ import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
 import { getCalendar, computeCapacitySegments, derivePaymentStatus } from '../src/services/booking-calendar.service';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 const STAFF_ID_1 = '00000000-0000-0000-0000-000000000060';
@@ -97,8 +98,8 @@ describe('Calendar API — capacity extension (feature 31)', () => {
       [BUSINESS_ID],
     );
     const { rows: svcRows } = await adminPool.query(
-      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, min_advance_booking_hours, booking_type, max_capacity, created_by)
-       VALUES ($1, $2, 'Calendar Test Service', 'calendar-test-service', 'active', 60, 15, 1, 'individual', 5, '00000000-0000-0000-0000-000000000010')
+      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, booking_type, max_capacity, created_by)
+       VALUES ($1, $2, 'Calendar Test Service', 'calendar-test-service', 'active', 60, 15, 'individual', 5, '00000000-0000-0000-0000-000000000010')
        RETURNING id`,
       [BUSINESS_ID, catRows[0].id],
     );
@@ -113,8 +114,8 @@ describe('Calendar API — capacity extension (feature 31)', () => {
     // A staff-led small-group service (max_capacity 4) — for staff-timeline tests, where the
     // capacity ceiling comes from the service being run, not from a resource.
     const { rows: groupSvcRows } = await adminPool.query(
-      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, min_advance_booking_hours, booking_type, max_capacity, created_by)
-       VALUES ($1, $2, 'Calendar Test Group Class', 'calendar-test-group-class', 'active', 60, 15, 1, 'group', 4, '00000000-0000-0000-0000-000000000010')
+      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, booking_type, max_capacity, created_by)
+       VALUES ($1, $2, 'Calendar Test Group Class', 'calendar-test-group-class', 'active', 60, 15, 'group', 4, '00000000-0000-0000-0000-000000000010')
        RETURNING id`,
       [BUSINESS_ID, catRows[0].id],
     );
@@ -165,6 +166,7 @@ describe('Calendar API — capacity extension (feature 31)', () => {
   });
 
   afterAll(async () => {
+    await removeTestData({ businessIds: [BUSINESS_ID] });
     await adminPool.query('DELETE FROM res_resources WHERE business_id = $1', [BUSINESS_ID]);
     await adminPool.query('DELETE FROM svc_variants WHERE service_id = $1', [SERVICE_ID]);
     await adminPool.query('DELETE FROM svc_variants WHERE service_id = $1', [GROUP_SERVICE_ID]);

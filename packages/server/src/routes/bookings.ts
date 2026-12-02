@@ -111,7 +111,6 @@ bookingsRouter.get('/availability/combinations', requirePermission('bookings:rea
       staffId: req.query.staff_id as string,
       locationId: req.query.location_id as string,
       variantId: req.query.variant_id as string,
-      skipLeadTime: !isCustomerRole(req),   // staff may book short notice; a customer's own booking keeps the minimum notice
     });
 
     success(res, result);
@@ -207,7 +206,6 @@ bookingsRouter.get('/availability/days', requirePermission('bookings:read'), asy
     for (const day of days) {
       const availability = await availabilityService.getAvailabilityCombinations({
         serviceId, businessId, variantId, dateFrom: day, dateTo: day, staffId, locationId,
-        skipLeadTime: !isCustomerRole(req),
       });
       timezone = availability.timezone;
 
@@ -417,7 +415,6 @@ bookingsRouter.post('/', requirePermission('bookings:*'), validate(createBooking
       participantCount: req.body.participant_count,
       // An appointment made by staff is not held to the service's minimum notice (that is for
       // customers booking themselves). Hours, staff, resources and clashes still apply.
-      skipLeadTime: !isCustomerRole(req),
       // its add-ons (spec 51, gap 15), already checked above
       addonIds: req.body.addons || [],
     });
@@ -548,6 +545,8 @@ bookingsRouter.get('/', requirePermission('bookings:read'), async (req: Request,
       businessId,
       dateFrom: req.query.date_from as string,
       dateTo: req.query.date_to as string,
+      // Staff only: earlier appointments never finished stay in the list to be cleared up (owner, 3 Dec 2026).
+      openBefore: !ownCustomerId && req.query.open_before === 'true',
       status: req.query.status as string,
       customerId: ownCustomerId ?? (req.query.customer_id as string),
       customerSearch: ownCustomerId ? undefined : (req.query.customer_search as string),

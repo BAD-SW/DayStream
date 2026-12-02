@@ -367,7 +367,7 @@ export async function assign(id: string, businessId: string, assigneeId: string 
   if (assigneeId) {
     const users = await businessUsers(businessId);
     const u = users.find((x) => x.id === assigneeId);
-    if (!u || u.inboxRole === 'staff') throw new InboxError(msgText('errors:inbox.chooseSomeoneWhoUsesTheInbox'));
+    if (!u) throw new InboxError(msgText('errors:inbox.chooseSomeoneWhoUsesTheInbox'));
   }
   await adminPool.query(`UPDATE inbox_conversations SET assignee_user_id = $2, updated_at = NOW() WHERE id = $1`, [id, assigneeId]);
   const assigneeName = assigneeId ? (await adminPool.query(`SELECT TRIM(CONCAT(first_name, ' ', last_name)) AS n FROM usr_users WHERE id = $1`, [assigneeId])).rows[0]?.n : null;
@@ -387,9 +387,9 @@ export async function setUnread(id: string, businessId: string, unread: boolean)
   await adminPool.query(`UPDATE inbox_conversations SET unread = $3 WHERE id = $1 AND business_id = $2`, [id, businessId, unread]);
 }
 
-/** Staff who can be assigned or mentioned (Inbox roles only). */
+/** Staff who can be assigned or mentioned: everyone in the business (every role uses the Inbox, owner 3 Dec 2026). */
 export async function inboxUsers(businessId: string) {
-  return (await businessUsers(businessId)).filter((u) => u.inboxRole !== 'staff')
+  return (await businessUsers(businessId))
     .map((u) => ({ id: u.id, name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.email, role: u.inboxRole }));
 }
 

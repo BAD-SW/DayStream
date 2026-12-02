@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import http from 'http';
 import { app } from '../src/app';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 // Update payment on a saved appointment (spec 51, gap 22): card to card, card to a package, a package
 // to a card or bank account; refused once paid, while Checkout is open, for a walk-in, or with
@@ -79,6 +80,7 @@ async function card(customerId: string, type: 'card' | 'bank_draw', last4: strin
 const url = (id: string) => `/api/v1/bookings/${id}/payment?business_id=${BUSINESS_ID}`;
 
 describe('Update payment on a saved appointment', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
   beforeAll(async () => {
     const { rows: biz } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status) VALUES ($1, 'Appointment Payment Test', 'appointment-payment-test', 'active')

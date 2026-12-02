@@ -14,8 +14,6 @@ interface CreateServiceInput {
   bufferBefore?: number;
   bufferAfter?: number;
   maxCapacity?: number;
-  minAdvanceBookingHours?: number;
-  maxAdvanceBookingDays?: number;
   onlineBookingEnabled?: boolean;
   preparationNotes?: string;
   displayOrder?: number;
@@ -93,10 +91,10 @@ export async function createService(input: CreateServiceInput) {
     `INSERT INTO svc_services (
        business_id, category_id, name, slug, description, short_description,
        booking_type, default_duration, buffer_before, buffer_after,
-       max_capacity, min_advance_booking_hours, max_advance_booking_days,
+       max_capacity,
        online_booking_enabled, preparation_notes, display_order,
        tax_category_id, cancellation_policy_id, created_by
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
      RETURNING *`,
     [
       input.businessId, input.categoryId, input.name, slug,
@@ -105,7 +103,6 @@ export async function createService(input: CreateServiceInput) {
       input.defaultDuration ?? 60,
       input.bufferBefore ?? 0, input.bufferAfter ?? 0,
       input.maxCapacity ?? 1,
-      input.minAdvanceBookingHours ?? 2, input.maxAdvanceBookingDays ?? 30,
       input.onlineBookingEnabled ?? true,
       input.preparationNotes || null,
       input.displayOrder ?? 0,
@@ -248,8 +245,6 @@ export async function updateService(id: string, businessId: string, updates: Rec
     buffer_before: 'buffer_before',
     buffer_after: 'buffer_after',
     max_capacity: 'max_capacity',
-    min_advance_booking_hours: 'min_advance_booking_hours',
-    max_advance_booking_days: 'max_advance_booking_days',
     online_booking_enabled: 'online_booking_enabled',
     requires_dedicated_staff: 'requires_dedicated_staff',
     preparation_notes: 'preparation_notes',

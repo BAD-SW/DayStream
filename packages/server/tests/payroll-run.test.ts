@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import * as payrollService from '../src/services/payroll.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -42,6 +43,8 @@ function request(method: string, path: string, body?: any, token?: string): Prom
     });
   });
 }
+
+afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
 
 describe('Payroll Processing & Deductions', () => {
   beforeAll(async () => {
@@ -181,7 +184,7 @@ describe('Payroll Processing & Deductions', () => {
       const noBiz = await request('GET', `/api/v1/payroll/periods/${PERIOD_ID}/entries`, undefined, ownerToken);
       expect(noBiz.statusCode).toBe(400);
       const otherBiz = await adminPool.query(
-        `SELECT id FROM sys_businesses WHERE tenant_id = (SELECT tenant_id FROM sys_businesses WHERE id = $1) AND id <> $1 LIMIT 1`, [BUSINESS_ID],
+        `SELECT id FROM sys_businesses WHERE tenant_id = (SELECT tenant_id FROM sys_businesses WHERE id = $1) AND id <> $1 ORDER BY created_at LIMIT 1`, [BUSINESS_ID],
       );
       if (otherBiz.rows[0]) {
         const wrong = await request('GET', `/api/v1/payroll/periods/${PERIOD_ID}/entries?business_id=${otherBiz.rows[0].id}`, undefined, ownerToken);

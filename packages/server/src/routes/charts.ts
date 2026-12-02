@@ -100,7 +100,7 @@ chartsRouter.get('/:id', async (req: Request, res: Response) => {
     const businessId = await queryBusiness(req, res); if (!businessId) return;
     if (!UUID_RE.test(req.params.id)) { error(res, msg('errors:charts.chartNotFound'), 'NOT_FOUND', 404); return; }
     success(res, await charts.getChart(businessId, req.params.id, actorOf(req)));
-  } catch (e) { fail(res, e, 'Failed to load chart'); }
+  } catch (e) { fail(res, e, 'Failed to load the service record'); }
 });
 
 // GET /v1/charts/:id/pdf?business_id=
@@ -113,7 +113,7 @@ chartsRouter.get('/:id/pdf', async (req: Request, res: Response) => {
     res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.send(data);
-  } catch (e) { fail(res, e, 'Failed to load the chart PDF'); }
+  } catch (e) { fail(res, e, 'Failed to load the service record PDF'); }
 });
 
 const createSchema = Joi.object({
@@ -131,7 +131,7 @@ chartsRouter.post('/', validate(createSchema), async (req: Request, res: Respons
       customerId: req.body.customer_id, formId: req.body.form_id, bookingId: req.body.booking_id ?? null,
     }, actorOf(req));
     success(res, chart, undefined, 201);
-  } catch (e) { fail(res, e, 'Failed to start chart'); }
+  } catch (e) { fail(res, e, 'Failed to start the service record'); }
 });
 
 const saveSchema = Joi.object({
@@ -144,7 +144,7 @@ chartsRouter.put('/:id', validate(saveSchema), async (req: Request, res: Respons
   try {
     const businessId = await bodyBusiness(req, res); if (!businessId) return;
     success(res, await charts.updateChart(businessId, req.params.id, req.body.answers, actorOf(req)));
-  } catch (e) { fail(res, e, 'Failed to save chart'); }
+  } catch (e) { fail(res, e, 'Failed to save the service record'); }
 });
 
 const businessOnly = Joi.object({ business_id: Joi.string().uuid().required() });
@@ -155,7 +155,7 @@ chartsRouter.delete('/:id', validate(businessOnly), async (req: Request, res: Re
     const businessId = await bodyBusiness(req, res); if (!businessId) return;
     await charts.deleteDraft(businessId, req.params.id, actorOf(req));
     success(res, { deleted: true });
-  } catch (e) { fail(res, e, 'Failed to delete chart'); }
+  } catch (e) { fail(res, e, 'Failed to delete the service record'); }
 });
 
 // POST /v1/charts/:id/sign
@@ -163,7 +163,7 @@ chartsRouter.post('/:id/sign', validate(businessOnly), async (req: Request, res:
   try {
     const businessId = await bodyBusiness(req, res); if (!businessId) return;
     success(res, await charts.signOff(businessId, req.params.id, actorOf(req)));
-  } catch (e) { fail(res, e, 'Failed to sign off chart'); }
+  } catch (e) { fail(res, e, 'Failed to sign off the service record'); }
 });
 
 const amendSchema = Joi.object({

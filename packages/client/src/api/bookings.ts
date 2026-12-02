@@ -149,7 +149,9 @@ export async function getBookingFilters(businessId: string): Promise<BookingFilt
   return res.data.data;
 }
 
-export async function getBookings(businessId: string, filters?: { status?: string; customer_id?: string; customer_search?: string; staff_id?: string; service_id?: string; date_from?: string; date_to?: string; page?: number; limit?: number; order?: 'asc' | 'desc'; columns?: Record<string, { values?: string[]; contains?: string; from?: string; to?: string }> }) {
+export async function getBookings(businessId: string, filters?: { status?: string; customer_id?: string; customer_search?: string; staff_id?: string; service_id?: string; date_from?: string; date_to?: string;
+  /** Also earlier appointments that were never finished (staff only; spec 51, gap 21). */
+  open_before?: boolean; page?: number; limit?: number; order?: 'asc' | 'desc'; columns?: Record<string, { values?: string[]; contains?: string; from?: string; to?: string }> }) {
   const params = new URLSearchParams({ business_id: businessId });
   if (filters?.status) params.set('status', filters.status);
   if (filters?.customer_id) params.set('customer_id', filters.customer_id);
@@ -158,6 +160,7 @@ export async function getBookings(businessId: string, filters?: { status?: strin
   if (filters?.service_id) params.set('service_id', filters.service_id);
   if (filters?.date_from) params.set('date_from', filters.date_from);
   if (filters?.date_to) params.set('date_to', filters.date_to);
+  if (filters?.open_before) params.set('open_before', 'true');
   if (filters?.page) params.set('page', String(filters.page));
   if (filters?.limit) params.set('limit', String(filters.limit));
   if (filters?.order) params.set('order', filters.order);
@@ -417,6 +420,22 @@ export async function getBookingBenefits(businessId: string, args: {
       start_time: args.startTime || undefined, date: args.date || undefined, participants: args.participants || 1, booking_id: args.bookingId || undefined,
     },
   });
+  return res.data.data;
+}
+
+// --- Appointment reminders (spec 51, gap 21): when they go out, set by the business ---
+
+/** The reminder times in whole hours before the appointment (longest first), and whether the business set them. */
+export interface ReminderSetting { hours: number[]; own: boolean }
+
+export async function getReminderSetting(businessId: string): Promise<ReminderSetting> {
+  const res = await apiClient.get(`/v1/admin/businesses/${businessId}/reminders`);
+  return res.data.data;
+}
+
+/** The business's reminder times from now on (an empty list: no reminders). */
+export async function saveReminderHours(businessId: string, hours: number[]): Promise<ReminderSetting> {
+  const res = await apiClient.put(`/v1/admin/businesses/${businessId}/reminders`, { hours });
   return res.data.data;
 }
 

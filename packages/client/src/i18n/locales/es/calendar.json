@@ -221,7 +221,7 @@
   "appt.checkInLink": "Enlace para el registro telefónico del cliente:",
   "appt.copyLink": "Copiar enlace",
   "appt.payments": "Pagos",
-  "appt.treatmentChart": "Tabla de tratamiento",
+  "appt.treatmentChart": "Registro de servicio",
   "appt.cancelAppointment": "Cancelar cita",
   "appt.markNoShow": "Marcar como no presentado",
   "appt.cancelQuestion": "¿Cancelar esta cita?",

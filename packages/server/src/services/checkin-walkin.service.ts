@@ -62,7 +62,6 @@ export async function walkInCheckIn(tenantId: string, input: WalkInInput) {
       startTime: new Date().toISOString(),
       notes: 'Walk-in',
       createdBy: input.userId,
-      skipLeadTime: true,
       // The customer is physically at the desk — a "booking confirmed" email is noise.
       suppressConfirmation: true,
     });

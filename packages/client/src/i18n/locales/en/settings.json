@@ -706,5 +706,19 @@
   "business.languages.title": "Languages",
   "business.languages.intro": "Choose the languages this business works in. Customer records, templates, forms, Check-In wording, translations and the language menu on public pages offer only these.",
   "business.languages.defaultHelp": "Default language. It is changed in the business details, not here.",
-  "business.languages.listLabel": "Languages this business supports"
+  "business.languages.listLabel": "Languages this business supports",
+  "business.reminders.title": "Appointment reminders",
+  "business.reminders.draftName": "Appointment reminders",
+  "business.reminders.intro": "Reminder emails sent to customers before each confirmed appointment. Add as many as you like, or none. Changes also apply to appointments already booked.",
+  "business.reminders.standard": "These are the standard times. Save to make them your own.",
+  "business.reminders.none": "No reminders are sent.",
+  "business.reminders.label": "Reminder {{n}}",
+  "business.reminders.unitLabel": "Hours or days for reminder {{n}}",
+  "business.reminders.hours": "Hours",
+  "business.reminders.days": "Days",
+  "business.reminders.before": "before the appointment",
+  "business.reminders.remove": "Remove",
+  "business.reminders.removeLabel": "Remove reminder {{n}}",
+  "business.reminders.add": "Add reminder",
+  "business.reminders.invalid": "Each reminder needs a whole number of hours or days, more than zero."
 }

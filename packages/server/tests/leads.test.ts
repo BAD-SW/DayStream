@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
 import { resetBusinessData } from './helpers/test-business';
+import { removeTestData } from './helpers/cleanup';
 
 // Leads (Linear THE-17): business-defined lead stages, the Leads list, adding a lead by hand,
 // changing stage / staff, archiving and restoring.
@@ -51,6 +52,11 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 const q = (path: string, biz = BUSINESS_ID) => `/api/v1/leads${path}${path.includes('?') ? '&' : '?'}business_id=${biz}`;
+
+afterAll(() => removeTestData({
+  businessIds: [BUSINESS_ID, OTHER_BUSINESS_ID],
+  userEmails: ['leads-staff@example.test', 'leads-other-staff@example.test'],
+}));
 
 describe('Leads (THE-17)', () => {
   beforeAll(async () => {

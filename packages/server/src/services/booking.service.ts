@@ -32,7 +32,6 @@ interface CreateBookingInput {
   /** The customer's saved card held for the reservation (checked by the caller), charged at Checkout. */
   heldCardId?: string | null;
   participantCount?: number; // headcount this booking occupies on its resource; default 1
-  skipLeadTime?: boolean;   // a walk-in, or moving an existing booking: minimum notice does not apply
   excludeBookingId?: string; // when re-checking an existing booking, it does not conflict with itself
   dryRun?: boolean;          // run every check and return what would be saved, without saving
   initialStatus?: 'pending' | 'confirmed'; // default 'confirmed' — widget bookings awaiting payment use 'pending'
@@ -51,6 +50,8 @@ interface BookingFilters {
   businessId: string;
   dateFrom?: string;
   dateTo?: string;
+  /** Also every appointment before dateFrom that was never finished (the staff Appointments pane). */
+  openBefore?: boolean;
   status?: string;
   customerId?: string;
   customerSearch?: string;
@@ -118,7 +119,7 @@ export async function createBooking(input: CreateBookingInput) {
  * variant or headcount) and return what should be saved. Call it inside withBookingLock.
  */
 export async function planBookingChange(input: CreateBookingInput & { excludeBookingId: string }) {
-  return excludeStore.run(input.excludeBookingId, () => checkAndSaveBooking({ ...input, dryRun: true, skipLeadTime: true }));
+  return excludeStore.run(input.excludeBookingId, () => checkAndSaveBooking({ ...input, dryRun: true }));
 }
 
 async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
@@ -176,20 +177,7 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
     logger.warn('Pricing calculation failed, using base price', { error: err.message });
   }
 
-  // Enforce lead time (unless staff override)
-  if (!input.overrideRules && !input.skipLeadTime) {
-    const minAdvanceMs = (service.min_advance_booking_hours ?? 2) * 60 * 60 * 1000;
-    if (startTime.getTime() - Date.now() < minAdvanceMs) {
-      throw new Error(msg('errors:booking.bookingIsWithinTheMinimumAdvance'));
-    }
-  }
-
-  if (!input.overrideRules && !input.skipLeadTime) {
-    const maxAdvanceDays = service.max_advance_booking_days || 30;
-    if (startTime.getTime() - Date.now() > maxAdvanceDays * 24 * 60 * 60 * 1000) {
-      throw new Error(msg('errors:booking.bookingsCanBeMadeAtMost', { maxAdvanceDays }));
-    }
-  }
+  // No minimum notice and no limit on how far ahead (owner, 3 Dec 2026).
 
   // Check business hours (location hours + holiday overrides)
   // The same location the slot calculation uses: one where the service is offered, the
@@ -568,7 +556,11 @@ export async function getBookings(filters: BookingFilters) {
   }
 
   if (filters.dateFrom) {
-    conditions.push(`(b.start_time AT TIME ZONE ${BOOKING_TZ})::date >= $${paramIndex}::date`);
+    // With openBefore, earlier appointments that were never finished are listed too, so staff can see
+    // them and clear them up (owner, 3 Dec 2026): anything not completed, cancelled or a no-show.
+    conditions.push(filters.openBefore
+      ? `((b.start_time AT TIME ZONE ${BOOKING_TZ})::date >= $${paramIndex}::date OR b.status NOT IN ('completed', 'cancelled', 'no_show'))`
+      : `(b.start_time AT TIME ZONE ${BOOKING_TZ})::date >= $${paramIndex}::date`);
     params.push(filters.dateFrom);
     paramIndex++;
   }
