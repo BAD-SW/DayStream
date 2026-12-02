@@ -231,7 +231,7 @@
   "appt.policyNoFee": "Esta política no contempla cargos por cancelación.",
   "appt.paidRefund": "Pagado {{amount}}: reembolso",
   "appt.noShowQuestion": "¿Quieres marcar esta cita como inasistencia?",
-  "appt.keepAppointment": "Cumpla con la cita.",
+  "appt.keepAppointment": "Mantener la cita",
   "appt.chargeAndMarkNoShow": "Cobrar y marcar como no presentado",
   "appt.chooseDayAndTime": "Elige un día y una hora.",
   "appt.noCustomerYet": "Aún no hay clientes.",

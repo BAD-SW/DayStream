@@ -420,6 +420,33 @@ export async function getBookingBenefits(businessId: string, args: {
   return res.data.data;
 }
 
+// --- Update payment on a saved appointment (spec 51, gap 22) ---
+
+/** How a saved appointment will be paid, and whether that can change (with why not). */
+export interface AppointmentPayment {
+  kind: 'card' | 'bank' | 'membership' | 'package' | 'none';
+  payment_method_id: string | null;
+  brand: string | null;
+  last4: string | null;
+  benefit: BenefitRef | null;
+  benefit_name: string | null;
+  rule: 'no_card' | 'card_required' | 'charge_at_booking';
+  can_change: boolean;
+  reason: string | null;
+}
+
+export async function getAppointmentPayment(id: string, businessId: string): Promise<AppointmentPayment> {
+  const res = await apiClient.get(`/v1/bookings/${id}/payment`, { params: { business_id: businessId } });
+  return res.data.data;
+}
+
+/** Pay with this card or bank account, or with this membership or package, from now on. */
+export async function changeAppointmentPayment(id: string, businessId: string,
+  choice: { payment_method_id: string } | { benefit: BenefitRef }): Promise<AppointmentPayment> {
+  const res = await apiClient.put(`/v1/bookings/${id}/payment`, choice, { params: { business_id: businessId } });
+  return res.data.data;
+}
+
 // --- Appointment history storage (spec 51, gap 18): the tenant's schedule ---
 
 export interface HistoryStorageSchedule {

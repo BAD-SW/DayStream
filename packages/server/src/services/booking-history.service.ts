@@ -21,7 +21,7 @@ export type HistorySource = 'staff' | 'widget' | 'customer_portal' | 'self_check
 export interface HistoryChange { field: HistoryField; from: string | number | null; to: string | number | null }
 export type HistoryField =
   | 'start_time' | 'end_time' | 'service' | 'option' | 'staff' | 'location' | 'resource'
-  | 'participants' | 'price' | 'notes' | 'customer' | 'addons';
+  | 'participants' | 'price' | 'notes' | 'customer' | 'addons' | 'payment';
 
 export interface PaymentDetails {
   kind: 'order' | 'paid' | 'refunded' | 'fee';
@@ -138,7 +138,16 @@ export async function snapshotBooking(bookingId: string, db: Db = adminPool): Pr
             b.participant_count AS participants, b.price, b.notes,
             COALESCE(NULLIF(TRIM(CONCAT(c.first_name, ' ', c.last_name)), ''), b.walk_in_name) AS customer,
             (SELECT string_agg(ba.name, ', ' ORDER BY ba.name) FROM apt_booking_addons ba
-              WHERE ba.booking_id = b.id AND ba.status = 'active') AS addons
+              WHERE ba.booking_id = b.id AND ba.status = 'active') AS addons,
+            -- how it will be paid: the membership or package held for it, else the card or bank account held
+            COALESCE(
+              (SELECT CASE WHEN bu.kind = 'membership' THEN pl.name ELSE pk.name END
+                 FROM pay_benefit_uses bu
+                 LEFT JOIN mbr_enrollments en ON en.id = bu.enrollment_id LEFT JOIN mbr_plans pl ON pl.id = en.plan_id
+                 LEFT JOIN pkg_purchases pp ON pp.id = bu.purchase_id LEFT JOIN pkg_packages pk ON pk.id = pp.package_id
+                WHERE bu.booking_id = b.id AND bu.status <> 'released' ORDER BY bu.created_at DESC LIMIT 1),
+              (SELECT CONCAT(COALESCE(pm.display_brand, CASE WHEN pm.method_type = 'bank_draw' THEN 'Bank account' ELSE 'Card' END), ' ···· ', pm.display_last4)
+                 FROM pay_payment_methods pm WHERE pm.id = b.payment_method_id)) AS payment
        FROM apt_bookings b
        LEFT JOIN svc_services s ON s.id = b.service_id
        LEFT JOIN svc_variants v ON v.id = b.variant_id
@@ -154,13 +163,13 @@ export async function snapshotBooking(bookingId: string, db: Db = adminPool): Pr
     start_time: iso(r.start_time), end_time: iso(r.end_time), service: r.service, option: r.option, staff: r.staff,
     location: r.location, resource: r.resource, participants: r.participants == null ? null : Number(r.participants),
     price: r.price == null ? null : Number(r.price), notes: r.notes || null, customer: r.customer,
-    addons: r.addons || null,
+    addons: r.addons || null, payment: r.payment || null,
   };
 }
 
 /** What differs between two snapshots (the end time follows the start or the option, so it is only listed alone). */
 export function diffSnapshots(before: BookingSnapshot, after: BookingSnapshot): HistoryChange[] {
-  const fields: HistoryField[] = ['start_time', 'service', 'option', 'addons', 'staff', 'location', 'resource', 'participants', 'price', 'customer', 'notes'];
+  const fields: HistoryField[] = ['start_time', 'service', 'option', 'addons', 'staff', 'location', 'resource', 'participants', 'price', 'customer', 'payment', 'notes'];
   const out: HistoryChange[] = fields.filter((f) => (before[f] ?? null) !== (after[f] ?? null)).map((f) => ({ field: f, from: before[f] ?? null, to: after[f] ?? null }));
   if ((before.end_time ?? null) !== (after.end_time ?? null) && !out.some((c) => c.field === 'start_time' || c.field === 'option')) {
     out.push({ field: 'end_time', from: before.end_time, to: after.end_time });
@@ -200,7 +209,7 @@ const STATUS: Record<string, string> = {
 const status = (s: string | null) => (s ? STATUS[s] || s.replace(/_/g, ' ') : '—');
 const FIELD: Record<HistoryField, string> = {
   start_time: 'Time', end_time: 'End time', service: 'Service', option: 'Option', staff: 'Staff', location: 'Location',
-  resource: 'Resource', participants: 'People', price: 'Price', notes: 'Notes', customer: 'Customer', addons: 'Add-ons',
+  resource: 'Resource', participants: 'People', price: 'Price', notes: 'Notes', customer: 'Customer', addons: 'Add-ons', payment: 'Payment',
 };
 const SOURCE: Record<HistorySource, string> = {
   staff: 'staff screen', widget: 'booking widget', customer_portal: 'customer link', self_check_in: 'self check-in',

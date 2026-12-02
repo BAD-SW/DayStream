@@ -13,6 +13,8 @@ import './AppointmentWindow.css';
 import { PaymentStep } from './PaymentStep';
 import { PriceSummary } from './PriceSummary';
 import { BenefitChooser } from './BenefitChooser';
+import { UpdatePaymentPanel } from './UpdatePaymentPanel';
+import type { AppointmentPayment } from '../../api/bookings';
 import { BookingHistory } from './BookingHistory';
 import { AddonPicker } from './AddonPicker';
 import type { ChosenAddon } from './AddonPicker';
@@ -293,6 +295,10 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
   useEffect(() => { setBenefit(undefined); }, [customer?.id, walk]);
   // CAL-5: Cancel appointment (future) and Mark as no-show (started), in the edit window; no Delete
   const [ending, setEnding] = useState<null | 'cancel' | 'noshow'>(null);
+  // Update payment (spec 51, gap 22): how the saved appointment will be paid, and the panel to change it.
+  const [payInfo, setPayInfo] = useState<AppointmentPayment | null>(null);
+  const [payOpen, setPayOpen] = useState(false);
+  const [payMessage, setPayMessage] = useState('');
   const [cancelReason, setCancelReason] = useState('');
   const [preview, setPreview] = useState<{ fee: number; paid_amount: number; refund_default: 'original' | 'account_credit' } | null>(null);
   const [refundTo, setRefundTo] = useState<'none' | 'original' | 'account_credit'>('original');
@@ -329,6 +335,13 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
       else { setWalk(true); setWalkName(bk.walk_in_name || ''); }
     }).catch(() => setLoadError(t('appt.loadFailed')));
   }, [mode, bookingId, businessId, timezone]);
+
+  useEffect(() => {
+    if (mode !== 'edit' || !bookingId || !booking?.customer_id) { setPayInfo(null); return; }
+    let off = false;
+    bookingsApi.getAppointmentPayment(bookingId, businessId).then((p) => { if (!off) setPayInfo(p); }).catch(() => { if (!off) setPayInfo(null); });
+    return () => { off = true; };
+  }, [mode, bookingId, businessId, booking?.customer_id, booking?.status]);
 
   const rules = booking?.change_rules;
   const viewOnly = mode === 'edit' && !!rules?.read_only;
@@ -488,7 +501,7 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
         if (!lockMove) { data.start_time = chosen.start_time; if (chosen.location_id) data.location_id = chosen.location_id; }
         if (!lockStaff) data.staff_id = chosen.staff_id || null;
         if (!lockCustomer) { if (walk) { data.customer_id = null; data.walk_in_name = walkName || 'Walk-in'; } else data.customer_id = customer.id; }
-        if (!walk && benefit !== undefined) data.benefit = benefit;
+        // The membership or package is changed with Update payment (spec 51, gap 22), not here.
         data.addons = addons;
         const saved = await bookingsApi.updateBooking(bookingId!, businessId, data);
         if (saved?.addons_error) { setError(t('appt.addonsNotChanged', { error: saved.addons_error })); return; }
@@ -714,12 +727,13 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
             )}
             {paidMsg && <p className={paidMsg.ok ? 'mk-hint' : 'mk-warn'} role="status">{paidMsg.text}</p>}
           </div></div>
-          {/* Pay with a membership or package (spec 51, gap 19): as soon as a customer and a service are chosen */}
-          {!walk && customer?.id && svc && variantId && (
+          {/* Pay with a membership or package (spec 51, gap 19): as soon as a customer and a service are chosen.
+              A saved appointment changes it with Update payment instead (gap 22; owner, 26 Nov 2026). */}
+          {mode === 'new' && !walk && customer?.id && svc && variantId && (
             <div className="q-sec"><div className="q-sec-b">
               <BenefitChooser businessId={businessId} customerId={customer.id} serviceId={serviceId} variantId={variantId}
-                startTime={chosen?.start_time || null} date={date || null} participants={parts} bookingId={mode === 'edit' ? bookingId : null}
-                value={benefit} onChange={setBenefit} disabled={viewOnly || !!lockOffering} />
+                startTime={chosen?.start_time || null} date={date || null} participants={parts}
+                value={benefit} onChange={setBenefit} />
             </div></div>
           )}
           {/* What it costs, from the first choice on (spec 51, gap 5), with its add-ons (gap 15) */}
@@ -766,11 +780,17 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
       {/* Everything that happened to the appointment (spec 51, gap 18): staff only */}
       {mode === 'edit' && bookingId && <BookingHistory bookingId={bookingId} businessId={businessId} refreshKey={booking?.updated_at} />}
       {error && <p className="mk-warn" role="alert">{error}</p>}
-      {mode === 'edit' && live && !ending && (
-        <div className="q-end">
-          {!startedNow && <button type="button" className="btn sec danger" onClick={openCancel}>{t('appt.cancelAppointment')}</button>}
-          {startedNow && !!booking?.customer_id && <button type="button" className="btn sec danger" onClick={() => { setEnding('noshow'); setNoShowCharge(true); setError(''); }}>{t('appt.markNoShow')}</button>}
-        </div>
+      {payMessage && <p className="mk-hint" role="status">{payMessage}</p>}
+      {payOpen && payInfo && booking?.customer_id && bookingId && (
+        <UpdatePaymentPanel businessId={businessId} bookingId={bookingId} customerId={booking.customer_id}
+          customerFirstName={String(customer?.first_name || booking.customer_first_name || '')}
+          serviceId={booking.service_id} variantId={booking.variant_id} startTime={booking.start_time} participants={booking.participant_count || 1}
+          payment={payInfo} onClose={() => setPayOpen(false)}
+          onChanged={(next, message) => {
+            setPayInfo(next); setPayOpen(false); setPayMessage(message);
+            // The history below shows the change.
+            setBooking((b: any) => (b ? { ...b, updated_at: new Date().toISOString() } : b));
+          }} />
       )}
       {ending && (
         <div className="q-endpanel" role="group" aria-label={ending === 'cancel' ? t('appt.cancelAppointment') : t('appt.markNoShow')}>
@@ -809,6 +829,15 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
           ? <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t('appt.internalNotePlaceholder')} aria-label={t('appt.internalNote')} />
           : <button type="button" className="q-note" onClick={() => setNoteOpen(true)}>{t('appt.addNote')}</button>}
         <div className="q-cbtns">
+          {/* What can be done to the saved appointment, in the same bar as Cancel and Save changes; hidden while one of their panels is open */}
+          {mode === 'edit' && live && !ending && !payOpen && (
+            <>
+              {!viewOnly && payInfo?.can_change && <button type="button" className="btn sec" onClick={() => { setPayOpen(true); setPayMessage(''); setError(''); }}>{t('booking:updatePayment.button')}</button>}
+              {!startedNow && <button type="button" className="btn sec danger" onClick={openCancel}>{t('appt.cancelAppointment')}</button>}
+              {startedNow && !!booking?.customer_id && <button type="button" className="btn sec danger" onClick={() => { setEnding('noshow'); setNoShowCharge(true); setError(''); }}>{t('appt.markNoShow')}</button>}
+              <span className="q-cdiv" aria-hidden="true" />
+            </>
+          )}
           <button type="button" className="btn ghost" onClick={onClose}>{viewOnly ? t('common:modal.close') : t('common:cancel')}</button>
           {!viewOnly && (mode === 'new'
             // Reservation Payment Rule (spec 51, gap 5): no card → save now; card required → hold a card

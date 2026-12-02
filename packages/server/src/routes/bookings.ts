@@ -1316,6 +1316,43 @@ bookingsRouter.put('/:id', requirePermission('bookings:*'), validate(updateBooki
   }
 });
 
+// Update payment (spec 51, gap 22): how a saved appointment will be paid, and changing it.
+const paymentStatus = { NOT_FOUND: 404, NOT_CHANGEABLE: 409, INVALID: 400, NOT_COVERED: 409 } as const;
+
+// GET /api/v1/bookings/:id/payment — what pays for it now, and whether that can change
+bookingsRouter.get('/:id/payment', requirePermission('bookings:read'), async (req: Request, res: Response) => {
+  const businessId = req.query.business_id as string;
+  if (!businessId) { error(res, msg('errors:bookings.businessIdRequired'), 'VALIDATION_ERROR', 400); return; }
+  const appointmentPayment = await import('../services/appointment-payment.service');
+  try {
+    success(res, await appointmentPayment.getAppointmentPayment(req.params.id, businessId));
+  } catch (e) {
+    if (e instanceof appointmentPayment.AppointmentPaymentError) { error(res, e.message, e.code, paymentStatus[e.code]); return; }
+    console.error('Failed to read booking payment', (e as Error)?.message || e);
+    error(res, msg('errors:bookings.failedToUpdateBooking'), 'INTERNAL_ERROR', 500);
+  }
+});
+
+// PUT /api/v1/bookings/:id/payment — pay with this card or bank account, or this membership or package
+const changePaymentSchema = Joi.object({
+  payment_method_id: Joi.string().uuid(),
+  benefit: benefitSchema,
+}).xor('payment_method_id', 'benefit');
+bookingsRouter.put('/:id/payment', requirePermission('bookings:*'), validate(changePaymentSchema), async (req: Request, res: Response) => {
+  const authReq = req as AuthenticatedRequest;
+  const businessId = req.query.business_id as string;
+  if (!businessId) { error(res, msg('errors:bookings.businessIdRequired'), 'VALIDATION_ERROR', 400); return; }
+  const appointmentPayment = await import('../services/appointment-payment.service');
+  try {
+    const choice = req.body.benefit ? { benefit: req.body.benefit } : { payment_method_id: req.body.payment_method_id as string };
+    success(res, await appointmentPayment.changeAppointmentPayment(req.params.id, businessId, choice, authReq.user.sub));
+  } catch (e) {
+    if (e instanceof appointmentPayment.AppointmentPaymentError) { error(res, e.message, e.code, paymentStatus[e.code]); return; }
+    console.error('Failed to change booking payment', (e as Error)?.message || e);
+    error(res, msg('errors:bookings.failedToUpdateBooking'), 'INTERNAL_ERROR', 500);
+  }
+});
+
 // GET /api/v1/bookings/:id/ical — Download iCal file
 bookingsRouter.get('/:id/ical', requirePermission('bookings:read'), async (req: Request, res: Response) => {
   try {
