@@ -63,7 +63,7 @@ The acceptance criteria below set the capability each gap must reach. They are r
 
 **User Story**: As a customer, I want to tell the business I have arrived from my phone and be told when to come in, so that I don't queue at the desk.
 
-**Current state**: Partial. Kiosk, QR and phone-link check-in (with forms), reception check-in, walk-ins and no-show handling are built. Missing: a waiting list for staff (the Bookings page shows only a status badge), a "ready for you" message, an alert to the practitioner and front desk when someone arrives, and a way to mark a session as started (the "in progress" status exists but nothing sets it). The staff Check-in button on the Bookings page skips the check-in window rules and writes no check-in record, so it differs from the kiosk and the phone link. The Bookings page lists every appointment with no date range.
+**Current state**: ✅ Complete, closed with the owner (3 Dec 2026); the description below is what was there before. Partial. Kiosk, QR and phone-link check-in (with forms), reception check-in, walk-ins and no-show handling are built. Missing: a waiting list for staff (the Bookings page shows only a status badge), a "ready for you" message, an alert to the practitioner and front desk when someone arrives, and a way to mark a session as started (the "in progress" status exists but nothing sets it). The staff Check-in button on the Bookings page skips the check-in window rules and writes no check-in record, so it differs from the kiosk and the phone link. The Bookings page lists every appointment with no date range.
 
 ##### Acceptance Criteria
 
