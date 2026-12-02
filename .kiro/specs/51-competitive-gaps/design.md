@@ -32,6 +32,7 @@ Requirements: requirements.md, Requirement 1 (criteria 1-11).
    - [1.13 Build order](#113-build-order)
 2. [Gap 2: Treatment charting](#2-gap-2-treatment-charting)
 3. [Gap 3: Virtual waiting room](#3-gap-3-virtual-waiting-room)
+6. [Gap 6: Scheduled events (Requirement 6)](#6-gap-6-scheduled-events-requirement-6)
 7. [Gap 7: Retail inventory (Requirement 7)](#7-gap-7-retail-inventory-requirement-7)
 14. [Gap 14: Tips (Requirement 14)](#14-gap-14-tips-requirement-14)
 15. [Service add-ons (Requirement 15)](#15-service-add-ons-requirement-15)
@@ -503,6 +504,142 @@ The calendar redesign made `/bookings` open the calendar for staff, which hid th
 6. Verification live with the owner.
 
 ---
+
+## 6. Gap 6: Scheduled events (Requirement 6)
+
+Requirements: requirements.md, Requirement 6 (criteria 1-21). An appointment is requested by a customer; an event is started by the business, which sets the time and place and invites customers (owner, 3 Dec 2026). Everything that exists for events today is test data, so tables are changed in place and nothing is converted.
+
+### 6.1 Stages
+
+Each stage is usable on its own and is verified with the owner before the next.
+
+| Stage | Delivers | Criteria |
+|-------|----------|----------|
+| 1. Foundation | Events belong to a business; categories; per-event settings (staff, place and resources, capacity, registration, check-in, free or ticket price); events on the Bookings calendar; staff and resource time taken, with clash checks; New Event and the event window; the staff Events pages removed | 3-9, 11-17 (ticket price only) |
+| 2. Repeating | Schedules with several weekdays, sessions made ahead automatically, change or cancel one or later sessions | 10 |
+| 3. Services | The Booking Type replaced by "needs a staff member", resources and "people at the same time"; Group services removed | 1, 2 |
+| 4. Paying | Class passes and packages, membership credits, drop-in at check-in, promo codes | 9 (all ways) |
+| 5. Running | Event places in the check-in screens and kiosk; waiting-list offers sent, held and passed on; staff cancellations refunded; late-cancel and no-show rules; confirmations, reminders and change notices | 18-20 |
+| 6. Customers | Events in the booking widget and on the business's website | 21 |
+
+### 6.2 Data model
+
+Migration-numbered changes to the existing `evt_*` tables (stage 1 unless noted). Every table keeps `tenant_id` with its RLS policy; the new columns are added `NOT NULL` once the test data is cleared.
+
+```
+evt_events                       one session: a single event, or one date of a schedule
+  + business_id      UUID NOT NULL → sys_businesses     (criterion 12; was inferred from location or creator)
+  + category_id      UUID → evt_categories               (replaces event_type_id)
+  + place_kind       'location' | 'outside'
+    location_id      the business's location, when place_kind = 'location'
+  + place_name       TEXT    the outside place's name, e.g. "Riverside Park"
+  + place_address    TEXT    optional
+    capacity         INTEGER NULL = no limit             (criterion 6; today NOT NULL)
+  + registration_required BOOLEAN NOT NULL DEFAULT true  (criterion 7)
+  + check_in_required     BOOLEAN NOT NULL DEFAULT true  (criterion 8)
+  + is_free          BOOLEAN NOT NULL DEFAULT true       (criterion 9; false: priced through tiers, and in stage 4 passes and credits)
+  + headcount        INTEGER NULL                         people counted at an event without registration
+  + schedule_id      UUID → evt_schedules                 (stage 2; replaces recurrence_id)
+  + occurs_on        DATE                                 the schedule's date this session is for (stage 2)
+  + changed_from_schedule BOOLEAN DEFAULT false           edited on its own, so later schedule changes leave it (stage 2)
+  - event_type_id, location_name, recurrence_id, series_id, series_order, min_attendees, custom_fields
+
+evt_categories     (renamed from evt_types)   business_id, name, colour, display_order, status
+                   a business's own categories, for reporting, filtering and the calendar colour (criterion 11)
+
+evt_event_staff    (replaces evt_facilitators)   event_id, user_id → usr_users, role (e.g. 'lead', 'assistant')
+                   user_id, as apt_bookings.staff_id, so one query finds a staff member's appointments and events
+
+evt_event_resources  event_id, resource_id → res_resources      (criterion 5: rooms and equipment taken by the event)
+
+evt_registrations  as today (status, group_size, checked_in_at, order_id, pay_at, hold_expires_at)
+  + source           'registered' | 'door'      a person recorded at the door of an event without registration (criterion 7)
+  + benefit_use_id   → pay_benefit_uses          the pass or credit that paid for it (stage 4)
+
+evt_ticket_tiers   as today; a free event has none
+
+evt_schedules      (stage 2; replaces evt_recurring_templates)
+                   business_id, the event settings to copy (title, category, place, capacity, registration,
+                   check-in, price, staff, resources, tiers), weekdays SMALLINT[] (0-6), every_weeks (1 = weekly),
+                   start_time TIME, duration_minutes, starts_on DATE, ends ('never' | 'on' | 'after'),
+                   ends_on DATE, ends_after INTEGER, made_until DATE, status
+
+evt_series         removed: a fixed course of sessions is not in the requirements; a schedule that ends after N
+                   sessions covers it
+```
+
+Event times are stored in UTC and shown and repeated in the business's time zone, as appointments are.
+
+### 6.3 One business, one set of rules
+
+- Every event query, route guard and RLS check uses `business_id` (criterion 12). `hostBusinessId()` in `customer-events.service.ts` is removed; tax, cancellation settings, refunds and payments read `evt_events.business_id`.
+- Routes move under the Bookings permissions: staff who may see bookings see events (`bookings:read`), staff who may change bookings create and change them (`bookings:*`). The separate `events:*` permission and the `feature.events` module entry are retired for staff; customers keep their event pages (criterion 16).
+- Queries filter by `business_id` (and the tenant) explicitly, as every service in the codebase does with `adminPool`; no service uses a row-level-security pool today, so events follow the same pattern.
+
+### 6.4 Time taken: staff and resources
+
+One helper, `busyTimes(businessId, from, to)` in a new `services/busy-times.service.ts`, returns every block of time a staff member or resource is taken: confirmed appointments (as the conflict queries in `booking.service.ts` and `availability.service.ts` read them today) and events not cancelled, through `evt_event_staff` and `evt_event_resources`.
+
+- **Appointments** (criterion 14): availability (`getAvailabilityCombinations`) and the booking checks (`checkAndSaveBooking`, the staff and resource conflict queries) use `busyTimes`, so no appointment time is offered or saved over an event's staff or resources.
+- **Events**: saving an event (or a schedule's sessions) checks its staff and resources against `busyTimes` and the location's opening hours. A clash is returned as a warning listing what clashes; staff can save anyway (criterion 14 warns, it does not refuse), and the warning is recorded in the event's history.
+- An outside event takes its staff's time but no resource.
+
+### 6.5 The calendar
+
+- `GET /bookings/calendar` returns an `events` list beside `bookings`: id, title, category and colour, start, end, place, staff ids, resource ids, capacity, registered and checked-in counts, status, registration and check-in settings, schedule id.
+- **Day by staff**: an event is drawn in the column of each assigned staff member, like an appointment, with the category colour and "registered / capacity" (or "no limit").
+- **Day by service**: events have an **Events** column of their own.
+- **Events without staff** are drawn in a strip above the time grid in Day and Week views, so they never hide behind a staff column.
+- **Week and Month** show event chips beside appointments.
+- The service filter pills gain an **Events** pill and one per category, to show or hide them.
+- An empty slot's "+" offers New Appointment or New Event, the event starting at that time and, in a staff column, with that staff member.
+
+### 6.6 The event window
+
+- **New Event** sits beside New Appointment on the Bookings page (calendar and list). It opens `/bookings/events/new`, and an event opens `/bookings/events/:id`, the same full-page pattern as an appointment (`AppointmentPage`), returning to where it was opened from.
+- **Details**: title, category, date and times, place (a location with optional resources, or an outside place), staff, capacity or no limit, registration required, check-in, free or paid with its ticket prices, description and image. Check-in starts on when registration or payment is required, and cannot be off while payment is taken at the door (criterion 8).
+- **Who's coming**: registrations with their status, paid or not, checked in; Register a customer; Check in; Take payment (Checkout, as today); Cancel; Transfer; Export. For an event without registration: a headcount and "Add a person" (a registration with source 'door').
+- **Waiting list**, **Messages** (to everyone registered), **History** (changes, as an appointment's).
+- **Actions**: Publish, Unpublish, Cancel event (with the refund preview that exists today), Delete and Restore.
+- The good parts of today's Events pages are moved into this window: the change notice with its refund window, the cancel preview, ticket tiers, transfer and export. `pages/Events.tsx`, `EventCreate.tsx` and `EventDetail.tsx` are removed with the staff `/events` routes; event categories are managed in Business Setup next to service categories.
+
+### 6.7 Repeating (stage 2)
+
+- A schedule repeats on chosen weekdays every N weeks, from a start date, never ending, until a date or after a number of sessions (criterion 10).
+- A daily job (`event_schedules` in `jobs/job-registry.ts`) makes the sessions up to 12 weeks ahead, in the business's time zone, copying the schedule's settings, staff, resources and ticket tiers, and moves `made_until` forward. Saving a schedule makes its first sessions at once.
+- **This session**: changing or cancelling one session marks it `changed_from_schedule`. **This and later**: changes the schedule from that date (splitting it in two when its earlier sessions differ) and remakes the later sessions that have no registrations; sessions with registrations are changed in place and their people told (the change notice of 6.6).
+- Cancelling a schedule from a date cancels its later sessions, with the refunds of a cancelled event.
+
+### 6.8 Services (stage 3)
+
+- `svc_services` gains `needs_staff BOOLEAN NOT NULL DEFAULT true`; `max_capacity` becomes "people at the same time" (default 1); the resources a service needs stay in `svc_resource_requirements` (criterion 1).
+- `booking_type` is removed with its 71 uses on the server and 24 in the client (availability, booking, calendar, widget, catalogue, templates, imports): `resource` is `needs_staff = false` with a required resource; `shared` is a capacity above 1; `group` (a time the business sets) is now an event, so the Group sessions logic in availability goes.
+
+### 6.9 Paying (stage 4)
+
+- **Class passes and packages**: a package item can name an event category (`pkg_package_items.item_type = 'event'`, `category_id`), so "10 yoga classes" pays for any event in the Yoga category. A membership plan item can do the same (`mbr_plan_items`).
+- `benefits.service.ts` accepts an event registration as a target (`BenefitTarget.itemType = 'event'`), holding a use when the customer registers, using it when the event takes place or the place is paid, and releasing it on a cancellation within the rules (criterion 19).
+- **Drop-in**: checking in someone with nothing paid opens Checkout for the event line, as Take payment does today.
+- **Promo codes** apply to an event line like any other order line.
+
+### 6.10 Running (stage 5)
+
+- **Check-in**: today's registrations of events with check-in appear in the check-in screens, the kiosk and the customer's phone check-in beside their appointments (criterion 17).
+- **Waiting list**: when a place opens, the next person gets an email and in-app offer and their place is held (a registration `pending` with `hold_expires_at`, the hold length a business setting, default 4 hours). A job passes an offer not taken to the next person. The group size is kept on the waiting-list entry (criterion 18).
+- **Cancellation**: a staff cancellation refunds through the same path as a customer's (`cancelOwnRegistration`, generalised); late-cancel and no-show rules for events (a fee, or keeping the pass or credit) are business settings beside the appointment ones; no-shows are marked by a job after an event with check-in ends, never for events without check-in (criterion 19).
+- **Messages**: confirmation on registering, reminders at the business's Appointment reminders times (Settings → System), and the change and cancellation notices, through the email queue with the event email templates (criterion 20). The `TODO`s in `event-communications.service.ts` are replaced by these.
+
+### 6.11 Customers (stage 6)
+
+- The customer's event pages read events by business, with the new place, capacity and price settings.
+- The booking widget gains an Events step listing the business's upcoming events by category, and the website gains an events block for its pages (criterion 21).
+
+### 6.12 Build order for stage 1
+
+1. Migration: the `evt_events` columns, `evt_categories`, `evt_event_staff`, `evt_event_resources`; the removed columns and tables; test data cleared.
+2. Server: business scope and Bookings permissions on every event route; `busyTimes` used by availability, booking checks and event saving; `GET /bookings/calendar` with events.
+3. Client: the calendar drawing events; New Event and the event window with the moved parts of the Events pages; categories in Business Setup; the staff Events pages, route and menu entry removed.
+4. Tests: business scope, clash checks both ways, the calendar's events, registration and check-in settings.
 
 ## 7. Gap 7: Retail inventory (Requirement 7)
 

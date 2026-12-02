@@ -1,0 +1,29 @@
+# Phase 52: Post-MVP Features
+
+**Status**: 📋 Planned
+**Dependencies**: Phase 51 (Competitive Gaps), Phase 19 (Mobile App), Phase 22 (Community), Phase 21 (AI Features), Phase 47 (Inbox)
+
+---
+
+## Documents
+
+- **[requirements.md](./requirements.md)** - The four features, with the current state of each
+- **[tasks.md](./tasks.md)** - Per-feature work: confirm, specify, build, verify
+
+---
+
+## Overview
+
+Four of the competitive gaps found in Phase 51 are planned for after DayStream's first (MVP) release (owner, 3 Dec 2026). They were moved here unchanged so Phase 51 can close with the gaps the release needs, and nothing is specified twice.
+
+Each feature keeps the current state confirmed in Phase 51. Work on any of them starts by confirming that state again, because the code keeps moving.
+
+**Core Features**:
+- Staff mobile app
+- Video hosting and livestream
+- AI assistant and receptionist (finished in Phase 21)
+- Integrated phone
+
+---
+
+**Last Updated**: December 3, 2026

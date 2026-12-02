@@ -104,11 +104,79 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [ ] Build
 - [ ] Verify live and close with the owner
 
-## 6. Class scheduling depth (Requirement 6)
-- [ ] Confirm what classes already do (timetable, roster, waitlist promotion, late-cancel rules, pass credits)
-- [ ] Agree requirements and design
-- [ ] Build
-- [ ] Verify live and close with the owner
+## 6. Scheduled events: classes and events as one (Requirement 6)
+- [x] ✅ Confirm what events and classes already do (3 Dec 2026: business scope, calendar, recurrence, paying, running, staff screens, customers; recorded in Requirement 6's current state)
+- [x] ✅ Owner's direction (3 Dec 2026): classes and events are one feature; on the Bookings calendar with a New Event button, no staff Events page; each event set up on its own (staff, place or resource, capacity or none, free or paid); categories in place of types; the service Booking Type replaced; existing data is test data
+- [x] ✅ Agree requirements with the owner (3 Dec 2026: Requirement 6, 21 criteria; the owner may change direction as development goes on)
+- [x] ✅ Design (design.md section 6; reviewed by the owner, 3 Dec 2026)
+
+### 6.1 Stage 1: Foundation (criteria 3-9 and 11-17; design 6.2-6.6)
+- [x] ✅ Migration 203: evt_events business, category, place, capacity (no limit), registration, check-in, free, headcount; evt_categories; evt_event_staff; evt_event_resources; old columns and tables removed; test data cleared
+- [x] ✅ Server: every event route and query by business, under the Bookings permissions; categories in place of types; staff and resources on the event; headcount and people at the door; types, recurring templates, series, facilitators, the public calendar and the summary report removed; check-in by reference tied to its event, a transfer only to a customer of the business; tests/events-workshops, event-archive, event-change and customer-events rewritten (77 tests)
+- [ ] Server: busy times (appointments and events) used by availability, the booking checks and event saving; clash warnings
+- [ ] Server: the calendar returns events
+- [ ] Client: the calendar draws events (staff columns, Events column, strip for events without staff, Week and Month chips, filter pills, "+" offers New Event)
+- [ ] Client: New Event and the event window (details, who's coming, waiting list, messages, history, actions)
+- [ ] Client: event categories in Business Setup; the staff Events pages, route and menu entry removed
+- [ ] Tests: business scope, clash checks both ways, the calendar's events, registration and check-in settings
+- [ ] Verify stage 1 live with the owner
+
+### 6.2 Stage 2: Repeating (criterion 10; design 6.7)
+- [ ] Migration: evt_schedules (business, the event settings to copy, staff, resources and ticket prices, weekdays, every N weeks, start time, length, starts on, ends never / on a date / after N sessions, made until, status) with RLS; evt_events schedule_id, occurs_on and changed_from_schedule
+- [ ] Server: create, read, change and end a schedule (Bookings permissions, by business); its settings checked as an event's are
+- [ ] Server: make a schedule's sessions in the business's time zone, copying its settings, staff, resources and ticket prices; saving a schedule makes its first sessions at once
+- [ ] Server: a daily job (event_schedules) makes sessions up to 12 weeks ahead and moves made until forward
+- [ ] Server: change or cancel this session only (marked as changed from the schedule, so later schedule changes leave it)
+- [ ] Server: change this and later sessions (the schedule changes from that date, split in two when earlier sessions differ; later sessions without registrations are made again; sessions with registrations are changed in place and their people told)
+- [ ] Server: cancel a schedule from a date, cancelling its later sessions with the refunds of a cancelled event
+- [ ] Server: clash warnings for a schedule's sessions (staff and resources), listed before it is saved
+- [ ] Client: Repeat in the event window (weekdays, every N weeks, ends never / on / after), with the sessions it will make
+- [ ] Client: changing or cancelling a repeating session asks "this session" or "this and later sessions"
+- [ ] Client: repeating sessions marked on the calendar
+- [ ] Tests: weekdays and every N weeks, the three endings, the 12-week horizon and the job, time zone, this session, this and later (with and without registrations), cancelling from a date
+- [ ] Verify stage 2 live with the owner
+
+### 6.3 Stage 3: Services (criteria 1 and 2; design 6.8)
+- [ ] Migration: svc_services needs_staff (resource services set to no staff); max_capacity read as people at the same time; existing Group services removed (test data)
+- [ ] Server: availability and the booking checks use needs staff, the required resources and people at the same time; the Group sessions logic removed
+- [ ] Server: booking_type removed from the service API, the calendar, the booking widget, service templates, the catalogue, imports and export (71 uses)
+- [ ] Migration: booking_type dropped once nothing reads it
+- [ ] Client: Service Details shows Needs a staff member, Resources and People at the same time in place of the Booking Type; the Add service window the same
+- [ ] Client: New Appointment, the calendar, the booking widget and the package steps read the new settings (24 uses)
+- [ ] Tests: a service without staff booked on its resource; a service for several people at the same time; a service with staff and a resource; every existing booking test still passing
+- [ ] Verify stage 3 live with the owner
+
+### 6.4 Stage 4: Paying (criterion 9; design 6.9)
+- [ ] Migration: a package item and a membership plan item can name an event category; evt_registrations benefit_use_id
+- [ ] Server: a package or membership covers an event of its category: held when the customer registers, used when the event takes place or the place is paid, released by a cancellation within the rules
+- [ ] Server: an event's prices: ticket prices (as today), drop-in at the door, a class pass or package, membership credits; what a customer may use is shown with the event
+- [ ] Server: drop-in: checking in someone with nothing paid opens Checkout for the event line
+- [ ] Server: promo codes on an event line, as on any other line
+- [ ] Client: Package and membership plan items can choose an event category
+- [ ] Client: the event window's prices; registering a customer shows what they can pay with (ticket, pass, package, credits)
+- [ ] Client: Check in with nothing paid goes on to Checkout
+- [ ] Tests: a pass used and given back; membership credits within their allowance window; drop-in at check-in; a promo code on an event line; refunds of each
+- [ ] Verify stage 4 live with the owner
+
+### 6.5 Stage 5: Running (criteria 17-20; design 6.10)
+- [ ] Server: today's registrations of events with check-in in the check-in screens, the kiosk and the customer's phone check-in, beside their appointments
+- [ ] Server: waiting list: when a place opens, the next person is offered it by email and in-app and their place held (a business setting, 4 hours by default); a job passes an offer not taken to the next person; the group size kept on the waiting-list entry
+- [ ] Server: a staff cancellation refunds through the same path as a customer's
+- [ ] Server: late-cancel and no-show rules for events (a fee, or keeping the pass or credit) as business settings beside the appointment ones; a job marks no-shows after an event with check-in ends, never for an event without check-in
+- [ ] Server: messages: confirmation on registering, reminders at the business's Appointment reminders times, and the change and cancellation notices, through the email queue with event email templates; the unfinished messages in event-communications.service.ts replaced
+- [ ] Client: check-in screens and kiosk list event places
+- [ ] Client: the waiting list in the event window shows offers and when they run out
+- [ ] Client: Business Settings: the event waiting-list hold and the late-cancel and no-show rules for events
+- [ ] Client: Business Setup → Templates: the event email templates (confirmation, reminder, change, cancellation, waiting-list offer)
+- [ ] Tests: check-in from each screen; an offer sent, held, passed on and taken; a staff cancellation refunded; late-cancel and no-show rules with a fee and with a pass; each message queued once, and never for an event without registration
+- [ ] Verify stage 5 live with the owner
+
+### 6.6 Stage 6: Customers (criterion 21; design 6.11)
+- [ ] Client: the customer's event pages read events by business, with the new place, capacity, free or paid, and registration settings; an event without registration shows "just come"
+- [ ] Server and client: the booking widget gets an Events step: the business's upcoming events by category, registering and paying as on the customer's pages
+- [ ] Server and client: a website events block for the business's pages (CMS), listing upcoming events by category with a link to register
+- [ ] Tests: what a customer may see (their businesses only), registering a free and a paid event from the widget, the website block's events
+- [ ] Verify stage 6 live with the owner and close gap 6
 
 ## 7. Retail inventory (Requirement 7)
 - [x] ✅ Confirm current state (products and flat variants with SKU and price only; no stock, cost, supplier, reorder level or location; sales and refunds change no stock; AP not linked to products; no stock reports; COGS account unused)
@@ -133,19 +201,10 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Verify live and close with the owner (Checkout stock limit, Stock card, purchase orders to bills, accounting entries, low stock and the inventory reports; closed 19 Nov 2026)
 
 ## 8. Staff mobile app (Requirement 8)
-- [x] ✅ Confirm current state (19 Nov 2026: customer app is an unreleased Expo scaffold without push; web app not installable; the server already has schedule, customers, notes, forms, QR check-in, time clock, Inbox and notifications)
-- ⏸️ On hold (owner, 19 Nov 2026): set aside for now. When resumed, decide a native app (staff mode in the Expo app; testable in Expo Go, push needs a store build) or the web app made installable (testable over Wi-Fi; camera and push need an https tunnel)
-- [ ] Agree requirements
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 1, with its tasks and notes (owner, 3 Dec 2026)
 
 ## 9. Video hosting and livestream (Requirement 9)
-- ⏸️ On hold (owner, 19 Nov 2026): skipped for now. Matters most to class studios selling online memberships (Momence, Mindbody, Arketa); needs an outside video service (for example Mux, Cloudflare Stream or Vimeo) with usage-based cost
-- [ ] Confirm current state (course authoring, paid access) and choose a video provider
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 2, with its tasks and notes (owner, 3 Dec 2026)
 
 ## 10. Payroll payout (Requirement 10)
 - [ ] Confirm whether payout or filing exists, and choose build vs payroll provider
@@ -158,13 +217,10 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Tracked: finished in Phase 44 (closed with the owner, 25 Nov 2026)
 
 ## 12. AI assistant and receptionist (Requirement 12)
-- [ ] Tracked: finished in Phase 21
+- [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 3, with its tasks and notes (owner, 3 Dec 2026)
 
 ## 13. Integrated phone (Requirement 13)
-- [ ] Choose a telephony provider and agree requirements
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 4, with its tasks and notes (owner, 3 Dec 2026)
 
 ## 14. Tips (Requirement 14)
 - [x] ✅ Confirm current state (no tip support; order total, charge, receipt, ledger, commission, payroll and refunds recorded in requirements.md)
@@ -337,5 +393,5 @@ Not gap work: fixes found while testing the booking workflow (owner, 14 Nov 2026
 
 ---
 
-**Status**: 🟡 In Progress — gaps 1, 2 and 3 complete; gaps 4 (two-way SMS and WhatsApp) and 5 (book-and-pay links) wait for the owner's talk with David about SMS and WhatsApp; gap 6 (class scheduling depth) is next
+**Status**: 🟡 In Progress — gaps 1, 2, 3, 7, 11, 14, 15, 17, 18 and 19 complete, and the open items (21) and booking clean-up (22) closed; gaps 8, 9, 12 and 13 moved to Phase 52 (post-MVP; owner, 3 Dec 2026); gaps 4 (two-way SMS and WhatsApp) and 5 (book-and-pay links) wait for the owner's talk with David; gaps 6, 10, 16 and 20 open, 6 (class scheduling depth) next
 **Dependencies**: Phase 47, Phase 21, Phase 44, Phase 15, Phase 28
