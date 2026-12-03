@@ -1,3 +1,4 @@
+import { BookingTypeHelp } from '../components/services/BookingTypeHelp';
 import { DateInput } from '../design-system/components/forms/DateInput';
 import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 import { showMessage } from '../design-system/components/feedback/dialogs';
@@ -193,7 +194,7 @@ function ServiceForm({ service, categories, taxCategories, businessId, onUpdate 
             </select>
           </div>
           <div style={styles.formGroup}>
-            <label style={styles.label}>{t('shared.bookingType')}</label>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-xs)' }}><label style={styles.label}>{t('shared.bookingType')}</label><BookingTypeHelp /></span>
             <select style={{ ...styles.input, ...mark('booking_type') }} value={form.booking_type} onChange={(e) => setForm({ ...form, booking_type: e.target.value })}>
               <option value="individual">{t('shared.bookingType.individual')}</option>
               <option value="shared">{t('shared.bookingType.shared')}</option>

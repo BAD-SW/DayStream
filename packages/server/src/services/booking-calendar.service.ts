@@ -1,3 +1,4 @@
+import { serviceRules } from './booking-type-rules';
 import { adminPool } from '../db/pool';
 import { getAvailabilityCombinations } from './availability.service';
 import { staffWorkingOnDay } from './staff-working.service';
@@ -463,9 +464,9 @@ function cellOf(iso: string | Date, timezone: string): { day: string; cell: stri
 async function daySlotCapacity(businessId: string, date: string, timezone: string, rows: any[], serviceIds?: string[], closedDay = false, locationId?: string) {
   const filtered = serviceIds && serviceIds.length > 0;
   const { rows: svcs } = await adminPool.query(
-    `SELECT s.id, s.name, s.booking_type, s.max_capacity,
+    `SELECT s.id, s.name, s.booking_type, s.max_capacity, s.requires_dedicated_staff,
             (SELECT v.id FROM svc_variants v WHERE v.service_id = s.id AND v.status = 'active' ORDER BY v.display_order, v.duration, v.created_at LIMIT 1) AS variant_id,
-            CASE WHEN s.booking_type = 'resource' THEN 0 ELSE COALESCE(NULLIF((SELECT COUNT(*)::int FROM svc_staff ss WHERE ss.service_id = s.id), 0), (SELECT COUNT(DISTINCT sp.user_id)::int FROM stf_profiles sp JOIN usr_users u2 ON u2.id = sp.user_id WHERE u2.business_id = s.business_id AND sp.status = 'active' AND sp.user_id IS NOT NULL)) END AS staff_count
+            CASE WHEN s.requires_dedicated_staff = false THEN 0 ELSE COALESCE(NULLIF((SELECT COUNT(*)::int FROM svc_staff ss WHERE ss.service_id = s.id), 0), (SELECT COUNT(DISTINCT sp.user_id)::int FROM stf_profiles sp JOIN usr_users u2 ON u2.id = sp.user_id WHERE u2.business_id = s.business_id AND sp.status = 'active' AND sp.user_id IS NOT NULL)) END AS staff_count
        FROM svc_services s
       WHERE s.business_id = $1 AND s.status = 'active' ${filtered ? 'AND s.id = ANY($2::uuid[])' : ''}
       ORDER BY s.name`,
@@ -489,7 +490,9 @@ async function daySlotCapacity(businessId: string, date: string, timezone: strin
   const runningAt = (list: any[], t: number) => list.filter((r: any) => new Date(r.start_time).getTime() <= t && new Date(r.end_time).getTime() > t);
   const cellsOfDay = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
   for (const s of svcs) {
-    const places = s.booking_type === 'shared' || s.booking_type === 'group';
+    // Stage 3: a service without staff for several people counts places too (a float tank for 3).
+    const rules = serviceRules(s);
+    const places = s.booking_type === 'shared' || s.booking_type === 'group' || (!rules.needsStaff && rules.capacity > 1);
     const mine = live.filter((r: any) => r.service_id === s.id);
     const workingIds = new Set<string>(closedDay ? [] : onDay.byService[s.id] || []);
     for (const r of mine) if (r.staff_id) workingIds.add(r.staff_id);
@@ -504,7 +507,7 @@ async function daySlotCapacity(businessId: string, date: string, timezone: strin
           ppl = run.filter((r: any) => new Date(r.start_time).getTime() === latest).reduce((x: number, r: any) => x + (r.participant_count ?? 1), 0);
         }
         byCell[cell] = { booked: ppl, left: closedDay ? 0 : Math.max(0, (s.max_capacity || 1) - ppl) };
-      } else if (s.booking_type === 'resource') {
+      } else if (!rules.needsStaff) {
         byCell[cell] = { booked: run.length, left: closedDay || run.length ? 0 : 1 };
       } else {
         const busy = new Set(runningAt(live, t).map((r: any) => r.staff_id).filter(Boolean));
@@ -515,12 +518,12 @@ async function daySlotCapacity(businessId: string, date: string, timezone: strin
       }
     }
     slots[s.id] = byCell;
-    working[s.id] = s.booking_type === 'resource' ? 0 : workingIds.size;
+    working[s.id] = rules.needsStaff ? workingIds.size : 0;
     for (const id of workingIds) staffSeen.set(id, onDay.names.get(id) || staffSeen.get(id) || '');
   }
 
   return {
-    services: svcs.map((s: any) => ({ id: s.id, name: s.name, booking_type: s.booking_type, max_capacity: s.max_capacity, variant_id: s.variant_id, staff_count: s.staff_count, staff_working: working[s.id] ?? 0 })),
+    services: svcs.map((s: any) => ({ id: s.id, name: s.name, booking_type: s.booking_type, max_capacity: s.max_capacity, requires_dedicated_staff: s.requires_dedicated_staff !== false, variant_id: s.variant_id, staff_count: s.staff_count, staff_working: working[s.id] ?? 0 })),
     slots,
     // with the services each staff member does (the popup from a staff column shows only those, as in the hub)
     staff: [...staffSeen.entries()].map(([id, name]) => ({ id, name, service_ids: svcs.filter((x: any) => (onDay.byService[x.id] || []).includes(id) || live.some((r: any) => r.staff_id === id && r.service_id === x.id)).map((x: any) => x.id) })).sort((a, b) => a.name.localeCompare(b.name)),
@@ -595,7 +598,7 @@ async function monthServiceCapacity(
   );
   const filtered = serviceIds && serviceIds.length > 0;
   const { rows: services } = await adminPool.query(
-    `SELECT s.id, s.name, s.booking_type, s.max_capacity, s.default_duration,
+    `SELECT s.id, s.name, s.booking_type, s.max_capacity, s.default_duration, s.requires_dedicated_staff,
             -- no staff assigned = every active staff member can do it (same rule as availability)
             COALESCE(NULLIF((SELECT COUNT(*)::int FROM svc_staff ss JOIN usr_users u ON u.id = ss.user_id
               WHERE ss.service_id = s.id AND u.status = 'active'), 0), (SELECT COUNT(DISTINCT sp.user_id)::int FROM stf_profiles sp JOIN usr_users u2 ON u2.id = sp.user_id WHERE u2.business_id = s.business_id AND sp.status = 'active' AND sp.user_id IS NOT NULL)) AS staff_count
@@ -626,14 +629,15 @@ async function monthServiceCapacity(
   for (let d = new Date(startYMD + 'T12:00:00Z'); d.toISOString().slice(0, 10) < endYMD; d.setUTCDate(d.getUTCDate() + 1)) {
     const day = d.toISOString().slice(0, 10); const open = openMinutes(day);
     const list = services.map((s: any) => {
-      const places = s.booking_type === 'shared' || s.booking_type === 'group';
+      const rules = serviceRules(s);
+      const places = s.booking_type === 'shared' || s.booking_type === 'group' || (!rules.needsStaff && rules.capacity > 1);
       const b = booked.find((x: any) => x.day === day && x.service_id === s.id);
       const n = b ? (places ? b.people : b.bookings) : 0;
-      const units = places ? (s.max_capacity || 1) : s.booking_type === 'resource' ? 1 : (s.staff_count || 0);
+      const units = places ? rules.capacity : !rules.needsStaff ? 1 : (s.staff_count || 0);
       const fit = open === null ? null : Math.floor(open / Math.max(5, s.default_duration || 60));
       return { service_id: s.id, booked: n, capacity: fit === null ? null : units * fit };
     }).filter((x: any) => x.booked > 0 || (x.capacity ?? 0) > 0);
     byDay.set(day, list);
   }
-  return { services: services.map((s: any) => ({ id: s.id, name: s.name, booking_type: s.booking_type, unit: s.booking_type === 'shared' || s.booking_type === 'group' ? 'places' : 'sessions' })), byDay };
+  return { services: services.map((s: any) => { const r = serviceRules(s); return { id: s.id, name: s.name, booking_type: s.booking_type, unit: s.booking_type === 'shared' || s.booking_type === 'group' || (!r.needsStaff && r.capacity > 1) ? 'places' : 'sessions' }; }), byDay };
 }

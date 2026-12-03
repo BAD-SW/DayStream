@@ -65,7 +65,7 @@ async function makeBusiness(slug: string, name: string): Promise<TestBusiness> {
   const ownerId = await user('owner', 'business_owner');
   const staffId = await user('staff', 'business_staff');
   const { rows: res } = await adminPool.query(
-    `INSERT INTO res_resources (tenant_id, business_id, name) VALUES ($1, $2, 'Studio room') RETURNING id`, [TENANT_ID, id]);
+    `INSERT INTO res_resources (tenant_id, business_id, name, capacity) VALUES ($1, $2, 'Studio room', 15) RETURNING id`, [TENANT_ID, id]);
   const customerIds: string[] = [];
   for (let i = 1; i <= 4; i++) {
     const { rows: c } = await adminPool.query(
@@ -495,9 +495,38 @@ describe('Events & Workshops', () => {
   });
 
   describe('Staff and resources', () => {
+    it('takes at most as many people as its room holds, and never no limit in a room', async () => {
+      // The Studio room holds 15.
+      const noLimit = await makeEvent({ title: 'No limit in a room', resource_ids: [A.resourceId] });
+      expect(noLimit.statusCode).toBe(400);
+      expect(noLimit.body.error).toContain('Studio room holds 15');
+      expect((await makeEvent({ title: 'Too many', capacity: 16, resource_ids: [A.resourceId] })).statusCode).toBe(400);
+      const fits = await makeEvent({ title: 'Fits', capacity: 15, resource_ids: [A.resourceId] });
+      expect(fits.statusCode).toBe(201);
+      // Raising it above the room, or taking the limit off, is refused; a smaller number is fine.
+      const id = fits.body.data.id;
+      expect((await request('PUT', u(`/${id}`), { capacity: 20 }, A.token)).statusCode).toBe(400);
+      expect((await request('PUT', u(`/${id}`), { capacity: null }, A.token)).statusCode).toBe(400);
+      expect((await request('PUT', u(`/${id}`), { capacity: 8 }, A.token)).statusCode).toBe(200);
+      // Without the room, no limit is allowed again.
+      const free = await request('PUT', u(`/${id}`), { resource_ids: [], capacity: null }, A.token);
+      expect(free.statusCode).toBe(200);
+      expect(free.body.data.capacity).toBeNull();
+      // Adding the room back to a no-limit event is refused until it has a capacity.
+      expect((await request('PUT', u(`/${id}`), { resource_ids: [A.resourceId] }, A.token)).statusCode).toBe(400);
+    });
+
+    it('with several resources, is limited by the one that holds the most', async () => {
+      const speaker = (await adminPool.query(
+        `INSERT INTO res_resources (tenant_id, business_id, name, capacity) VALUES ($1, $2, 'Speaker', 1) RETURNING id`, [TENANT_ID, A.id])).rows[0].id;
+      const both = await makeEvent({ title: 'Room and speaker', capacity: 15, resource_ids: [A.resourceId, speaker] });
+      expect(both.statusCode).toBe(201);
+      expect((await makeEvent({ title: 'Speaker only', capacity: 2, resource_ids: [speaker] })).statusCode).toBe(400);
+    });
+
     it('saves staff and resources of the business and returns them', async () => {
       const { statusCode, body } = await makeEvent({
-        title: 'Staffed Event',
+        title: 'Staffed Event', capacity: 12,
         staff: [{ user_id: A.staffId, role: 'lead' }, { user_id: A.ownerId, role: 'assistant' }],
         resource_ids: [A.resourceId],
       });

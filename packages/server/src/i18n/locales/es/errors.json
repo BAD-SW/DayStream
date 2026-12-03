@@ -1663,5 +1663,6 @@
   "eventSchedule.cannotRepeatThisEvent": "Solo un evento en borrador o publicado puede repetirse",
   "eventSchedule.someNotCancelled": "{{count}} de {{total}} sesiones no se cancelaron: {{reason}}",
   "eventSchedule.dateTakenOnRestore": "Otra sesión de esta programación está ahora en esa fecha, así que esta no se puede restaurar",
-  "eventSchedule.notFound": "Programación no encontrada"
+  "eventSchedule.notFound": "Programación no encontrada",
+  "event.capacityOverResource": "{{name}} tiene capacidad para {{capacity}} personas, así que este evento puede admitir como máximo {{capacity}}"
 }

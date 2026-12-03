@@ -138,14 +138,14 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Verify stage 2 live with the owner (Dec 2026: repeating patterns, one session and this-and-later changes and cancels tested)
 
 ### 6.3 Stage 3: Services (criteria 1 and 2; design 6.8)
-- [ ] Tests first: today's availability and booking checks for Individual, Shared, Group and Resource services, with and without a room, pinned before anything changes
-- [ ] Migration 205: Resource services' Max Capacity set to what is bookable today (Float Therapy 3, Fire & Ice 1); open appointments of a service whose availability rules name one resource get that resource
-- [ ] Server: availability and the booking checks need a staff member only when Requires Dedicated Staff is ticked, whatever the Booking Type
-- [ ] Server: a Resource service's Max Capacity limits its people at the same time, beside its resource's capacity
-- [ ] Server and client: the calendar's staff columns and counts, the staff working list and New Appointment follow Requires Dedicated Staff
-- [ ] Client: a help button (?) next to the Booking Type label with a short definition of each type (Service Details, Add service), in English and Spanish
-- [ ] Tests: the Gym example (the Gym holds 10 across Personal Training and Private Gym Access; a trainer takes up to 3 at the same time; one Private Gym Access booking at a time); a service of each type without staff; every existing booking test still passing
-- [ ] Verify stage 3 live with the owner
+- [x] ✅ Tests first: today's availability and booking checks for Individual, Shared, Group and Resource services, with and without a room, pinned before anything changes
+- [x] ✅ Migration 205: a Resource service's Max Capacity above what its rooms hold lowered to it (Fire & Ice 1); open appointments of a service whose availability rules name one room get that room; Float Therapy set to 3 in the development data by hand
+- [x] ✅ Server: availability and the booking checks need a staff member only when Requires Dedicated Staff is ticked, whatever the Booking Type
+- [x] ✅ Server: a Resource service's Max Capacity limits its people at the same time, beside its resource's capacity
+- [x] ✅ Server and client: the calendar's staff columns and counts, the staff working list and New Appointment follow Requires Dedicated Staff
+- [x] ✅ Client: a help button (?) next to the Booking Type label with a short definition of each type (Service Details, Add service), in English and Spanish
+- [x] ✅ Tests: the Gym example (the Gym holds 10 across Personal Training and Private Gym Access; a trainer takes up to 3 at the same time; one Private Gym Access booking at a time); a service of each type without staff; every existing booking test still passing
+- [x] ✅ Verify stage 3 live with the owner (Dec 2026: the four Booking Types, the Gym example, events in a resource, the Month view)
 ### 6.4 Stage 4: Paying (criterion 9; design 6.9)
 - [ ] Migration: a package item and a membership plan item can name an event category; evt_registrations benefit_use_id
 - [ ] Server: a package or membership covers an event of its category: held when the customer registers, used when the event takes place or the place is paid, released by a cancellation within the rules

@@ -18,7 +18,7 @@ export async function staffWorkingOnDay(businessId: string, date: string, servic
   const { rows: biz } = await adminPool.query('SELECT scheduling_mode FROM sys_businesses WHERE id = $1', [businessId]);
   const mode = biz[0]?.scheduling_mode || 'availability';
 
-  const { rows: svcs } = await adminPool.query('SELECT id, booking_type FROM svc_services WHERE id = ANY($1::uuid[])', [serviceIds]);
+  const { rows: svcs } = await adminPool.query('SELECT id, booking_type, requires_dedicated_staff FROM svc_services WHERE id = ANY($1::uuid[])', [serviceIds]);
   const { rows: assigned } = await adminPool.query(
     `SELECT ss.service_id, ss.user_id, u.first_name, u.last_name
        FROM svc_staff ss JOIN usr_users u ON u.id = ss.user_id
@@ -65,7 +65,8 @@ export async function staffWorkingOnDay(businessId: string, date: string, servic
     };
   }
   for (const s of svcs) {
-    if (s.booking_type === 'resource') { byService[s.id] = []; continue; }
+    // No staff member is needed when Requires Dedicated Staff is unticked, whatever the type (stage 3).
+    if (s.requires_dedicated_staff === false) { byService[s.id] = []; continue; }
     const mine = assigned.filter((a: any) => a.service_id === s.id).map((a: any) => a.user_id);
     const eligible = mine.length ? [...new Set(mine)] : all.map((a: any) => a.user_id);
     byService[s.id] = (eligible as string[]).filter((id) => works(id) && (!atLocation || atLocation.has(id)));

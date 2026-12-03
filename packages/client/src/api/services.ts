@@ -25,6 +25,8 @@ export interface Service {
   buffer_after: number;
   max_capacity: number;
   online_booking_enabled: boolean;
+  /** Ticked: a staff member is needed and is busy for the whole appointment; unticked: no staff member (spec 51, gap 6, stage 3). */
+  requires_dedicated_staff?: boolean;
   /** Payment Rules: what booking the service asks of the customer's card (spec 51, gap 5). */
   payment_rule?: PaymentRule;
   display_order: number;

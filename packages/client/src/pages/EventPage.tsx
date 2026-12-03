@@ -14,7 +14,7 @@ import { ScopeDialog, SessionsNotice } from '../components/events/EventScope';
 import { blankRepeat, repeatChanged, repeatFromSchedule, repeatProblem, toRepeatInput, toScheduleTiers, weekdayOf } from '../components/events/repeatHelpers';
 import type { RepeatForm } from '../components/events/repeatHelpers';
 import {
-  checkInState, diffInput, errorText, fromWallMinutes, shiftEnd, tierQuantity, wallMinutes,
+  checkInState, diffInput, errorText, fitToRoom, fromWallMinutes, roomLimit, shiftEnd, tierQuantity, wallMinutes,
 } from '../components/events/eventHelpers';
 import type { TierRow } from '../components/events/eventHelpers';
 import * as eventsApi from '../api/events';
@@ -176,6 +176,8 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   const [categories, setCategories] = useState<EventCategory[]>([]);
   const [locations, setLocations] = useState<Location[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
+  // A capacity typed above what the event's resource holds was brought down to it: say so.
+  const [capped, setCapped] = useState(false);
   const [staffList, setStaffList] = useState<Array<{ userId: string; name: string }>>([]);
   const [taxes, setTaxes] = useState<TaxCategory[]>([]);
 
@@ -258,7 +260,11 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   const deleted = !!event?.deleted_at;
   const readOnly = mode === 'edit' && !!event && (deleted || event.status === 'cancelled' || event.status === 'completed');
   const checkIn = checkInState(form.registrationRequired, form.isFree, form.checkInChoice);
-  const problem = problemWith(form);
+  // An event in a room takes at most what the room holds, and never no limit (owner, Dec 2026).
+  const limit = roomLimit(resources, form.resourceIds, form.placeKind === 'outside');
+  const overRoom = !!limit && (form.noLimit || Math.floor(Number(form.capacity)) > limit.capacity);
+  const problem = problemWith(form) ?? (overRoom ? 'form.errCapacityRoom' : null);
+  const problemValues = limit ? { name: limit.name, capacity: limit.capacity } : {};
   const locationItems = locations;
   const roomItems = resources.filter((r) => !r.location_id || r.location_id === form.locationId);
   const statusKey = deleted ? 'deleted' : event?.status || 'draft';
@@ -346,7 +352,7 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
 
   /** Save: a session of a repeating event first asks which sessions the change is for. */
   const startSave = () => {
-    if (problem) { setError(t(problem)); return; }
+    if (problem) { setError(t(problem, problemValues)); return; }
     if (isSession) { setScopeAsk('save'); return; }
     void save('this');
   };
@@ -383,7 +389,7 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   };
 
   const save = async (scope: Scope) => {
-    if (problem) { setError(t(problem)); return; }
+    if (problem) { setError(t(problem, problemValues)); return; }
     setSaving(true); setError(''); setMessage('');
     try {
       if (mode === 'new') {
@@ -510,7 +516,12 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   };
   const setTier = (key: string, p: Partial<TierRow>) => patch({ tiers: form.tiers.map((x) => (x.key === key ? { ...x, ...p } : x)) });
   const addTier = () => patch({ tiers: [...form.tiers, { key: newKey(), name: '', price: 0, quantity: '', unlimited: true, eligibility: 'all', sold: 0 }] });
-  const toggleResource = (rid: string) => patch({ resourceIds: form.resourceIds.includes(rid) ? form.resourceIds.filter((x) => x !== rid) : [...form.resourceIds, rid] });
+  // Choosing a resource fits the capacity to it: no limit or more than it holds become what it holds.
+  const toggleResource = (rid: string) => {
+    const ids = form.resourceIds.includes(rid) ? form.resourceIds.filter((x) => x !== rid) : [...form.resourceIds, rid];
+    setCapped(false);
+    patch({ resourceIds: ids, ...fitToRoom(form.capacity, form.noLimit, roomLimit(resources, ids, form.placeKind === 'outside')) });
+  };
 
   if (loadError) return <div className="dsa evw" style={{ padding: 'var(--space-lg)', maxWidth: '1240px', margin: '0 auto' }}><p className="mk-warn" role="alert">{loadError}</p><button type="button" className="btn sec" onClick={() => navigate(back)}>{t('window.close')}</button></div>;
   if (loading) return <div className="dsa evw" style={{ padding: 'var(--space-lg)' }}><p className="mk-hint">{t('common:loading')}</p></div>;
@@ -708,14 +719,20 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
                 <div className="evw-grid evw-grid2">
                   <div className="mk-f">
                     <label className="mk-l" htmlFor="evw-capacity">{t('form.capacity')}</label>
-                    <input id="evw-capacity" type="number" min={1} value={form.noLimit ? '' : form.capacity} disabled={off || form.noLimit}
-                      onChange={(e) => patch({ capacity: e.target.value })} placeholder={form.noLimit ? t('form.noLimit') : ''} />
+                    <input id="evw-capacity" type="number" min={1} max={limit?.capacity} value={form.noLimit ? '' : form.capacity} disabled={off || form.noLimit}
+                      onChange={(e) => {
+                        // More than the resource holds becomes what it holds, straight away (owner, Dec 2026).
+                        const over = !!limit && Math.floor(Number(e.target.value)) > limit.capacity;
+                        setCapped(over);
+                        patch({ capacity: over && limit ? String(limit.capacity) : e.target.value });
+                      }} placeholder={form.noLimit ? t('form.noLimit') : ''} />
                   </div>
                   <label className="evw-check evw-check-end">
-                    <input type="checkbox" checked={form.noLimit} disabled={off} onChange={(e) => patch({ noLimit: e.target.checked, capacity: e.target.checked ? '' : form.capacity })} />
+                    <input type="checkbox" checked={form.noLimit} disabled={off || !!limit} onChange={(e) => patch({ noLimit: e.target.checked, capacity: e.target.checked ? '' : form.capacity })} />
                     <span>{t('form.noLimit')}</span>
                   </label>
                 </div>
+                {limit && <p className={capped || overRoom ? 'mk-warn' : 'mk-hint'} role="status">{t(capped ? 'form.roomCapped' : 'form.roomHolds', { name: limit.name, capacity: limit.capacity })}</p>}
                 <label className="evw-switch">
                   <input type="checkbox" role="switch" checked={form.registrationRequired} disabled={off} onChange={(e) => patch({ registrationRequired: e.target.checked })} />
                   <span>{t('form.registrationRequired')}<small>{form.registrationRequired ? t('form.registrationOn') : t('form.registrationOff')}</small></span>

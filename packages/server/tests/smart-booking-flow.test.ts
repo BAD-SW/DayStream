@@ -174,8 +174,8 @@ describe('Smart Booking Flow — DB-backed (feature 32)', () => {
     );
     // booking_type 'resource' — no staff assignment needed, isolates capacity gating logic.
     const { rows: svcRows } = await adminPool.query(
-      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, booking_type, max_capacity, created_by)
-       VALUES ($1, $2, 'Smart Booking Test Service', 'smart-booking-test-service', 'active', 60, 0, 'resource', 10, '00000000-0000-0000-0000-000000000010')
+      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, booking_type, max_capacity, requires_dedicated_staff, created_by)
+       VALUES ($1, $2, 'Smart Booking Test Service', 'smart-booking-test-service', 'active', 60, 0, 'resource', 10, false, '00000000-0000-0000-0000-000000000010')
        RETURNING id`,
       [BUSINESS_ID, catRows[0].id],
     );

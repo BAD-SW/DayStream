@@ -8,7 +8,7 @@ import { newAppointmentPath, editAppointmentPath } from './AppointmentPage';
 import * as bookingsApi from '../api/bookings';
 import { newEventPath, eventPath } from '../api/events';
 import type { CalendarEvent } from '../api/events';
-import { CustomerPicker, ServicePicker, OptionChips, ParticipantsField, useBookableServices, useCombos } from '../components/booking/AppointmentWindow';
+import { CustomerPicker, ServicePicker, OptionChips, ParticipantsField, needsStaff, useBookableServices, useCombos } from '../components/booking/AppointmentWindow';
 import type { AppointmentPrefill, SvcItem } from '../components/booking/AppointmentWindow';
 import { initials } from '../utils/zonedTime';
 import { Icon } from '../design-system/components/icons/Icon';
@@ -980,7 +980,7 @@ function NewBookingPopup({ businessId, timezone, draft, services, locationId: ca
   const locFree = [...new Map(atTime.filter((c) => c.location_id && (staffId === 'any' || c.staff_id === staffId)).map((c) => [c.location_id!, c.location_name || ''])).entries()];
   const loc = multiLoc ? (locationId && locFree.some(([id]) => id === locationId) ? locationId : null) : allLocs[0]?.[0] ?? null;
   const staffFree = [...new Map(atTime.filter((c) => c.staff_id && (!multiLoc || c.location_id === loc)).map((c) => [c.staff_id!, `${c.staff_first_name || ''} ${c.staff_last_name || ''}`.trim()])).entries()];
-  const hasStaff = !!svc && svc.booking_type !== 'resource' && combos.some((c) => c.staff_id);
+  const hasStaff = !!svc && needsStaff(svc) && combos.some((c) => c.staff_id);
   const pickedStaff = staffId !== 'any' && staffFree.some(([id]) => id === staffId) ? staffId : 'any';
   const chosen = atTime.find((c) => (!multiLoc || c.location_id === loc) && (pickedStaff === 'any' || c.staff_id === pickedStaff)) || null;
   const colStaffBusy = !!draft.staffId && staffId === draft.staffId && !!time && atTime.length > 0 && !staffFree.some(([id]) => id === draft.staffId);
@@ -1112,15 +1112,16 @@ function MonthView({ days, events = [], onEventClick, capacityDays = {}, service
         const ds = `${year}-${String(month + 1).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`;
         const h = dayHours[ds]; const closed = !!h && 'closed' in h;
         const info = byDay.get(ds); const count = info?.count || 0; const people = info?.people || count;
-        const all = capacityDays[ds] || []; const top = topServices(all).slice(0, 3); const more = all.length - top.length;
+        const dim = ds < todayStr; // a past day: what happened, no places left to offer (owner, Dec 2026)
+        const all = dim ? (capacityDays[ds] || []).filter((c) => c.booked > 0).map((c) => ({ ...c, capacity: null })) : capacityDays[ds] || [];
+        const top = topServices(all).slice(0, 3); const more = all.length - top.length;
         const col = (lead + i) % 7;
         const canAdd = !closed && ds >= todayStr && !!onNew;
-        const dim = ds < todayStr; // past days faded, as in the hub (David, 11 Nov 2026)
         return (
-          <div key={ds} className={`mday${ds === todayStr ? ' today' : ''}${dim ? ' dim' : ''}${openDay === ds ? ' up' : ''}${picked === ds ? ' pick' : ''}${closed ? ' shut' : ''}`} onClick={dim ? undefined : () => onDayClick(ds)} title={closed ? (h as any).reason : undefined}>
-            <button type="button" className="mnum" disabled={dim} aria-label={t('cal.openInDay', { date: ds })} onClick={(e) => { e.stopPropagation(); onDayClick(ds); }}>{i + 1}{ds === todayStr ? ' · today' : ''}</button>
+          <div key={ds} className={`mday${ds === todayStr ? ' today' : ''}${dim ? ' dim' : ''}${openDay === ds ? ' up' : ''}${picked === ds ? ' pick' : ''}${closed ? ' shut' : ''}`} onClick={() => onDayClick(ds)} title={closed ? (h as any).reason : undefined}>
+            <button type="button" className="mnum" aria-label={t('cal.openInDay', { date: ds })} onClick={(e) => { e.stopPropagation(); onDayClick(ds); }}>{i + 1}{ds === todayStr ? ' · today' : ''}</button>
             {canAdd && <button type="button" className="mplus" aria-label={t('cal.newBookingOn', { date: ds })} title={t('cal.newBookingOn', { date: ds })} onClick={(e) => { e.stopPropagation(); onNew!(ds, e); }}>+</button>}
-            {dim ? null : closed ? <span className="ln">{t('cal.closed')}</span> : (
+            {closed && !(dim && count > 0) ? <span className="ln">{t('cal.closed')}</span> : (
               <>
                 <span className="cnt">{t('cal.bookingCount', { count })}{people > count ? ` · ${t('cal.peopleCount', { count: people })}` : ''}</span>
                 {top.map(line)}
@@ -1167,8 +1168,10 @@ function MonthGrid({ capacityDays, events = [], onEventClick, services, days = [
   const total = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const ds = Array.from({ length: total }, (_, i) => `${year}-${String(month + 1).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`);
   const todayStr = zonedParts(new Date(), timezone).date;
-  const closed = (x: string) => { const h = dayHours[x]; return (!!h && 'closed' in h) || x < todayStr; };
   const count = (x: string) => days.find((y: any) => String(y.date).slice(0, 10) === x)?.count || 0;
+  // Closed by the opening hours; a past day shows what was booked (owner, Dec 2026), without places to offer.
+  const closed = (x: string) => { const h = dayHours[x]; return !!h && 'closed' in h && !(x < todayStr && count(x) > 0); };
+  const past = (x: string) => x < todayStr;
   const ids = new Set(services.map((s) => s.id));
   const people = (x: string) => (capacityDays[x] || []).filter((y) => ids.has(y.service_id)).reduce((a, y) => a + (y.booked || 0), 0);
   if (services.length === 0) return <p className="q-empty">{t('cal.noServices')}</p>;
@@ -1189,7 +1192,7 @@ function MonthGrid({ capacityDays, events = [], onEventClick, services, days = [
         <tbody>
           <tr>
             <th className="mxs">{t('cal.total')}</th>
-            {ds.map((x) => { if (closed(x)) return <td key={x} className="off">–</td>; const n = people(x); const b = count(x); return <td key={x}><button type="button" className="mxc" onClick={() => onDayClick(x)} title={n ? t('cal.openDayBooked', { date: dayLabel(x), n, bookings: t('cal.bookingCount', { count: b }) }) : t('cal.openDay', { date: dayLabel(x) })}>{n ? <b>{n}</b> : null}</button></td>; })}
+            {ds.map((x) => { if (closed(x)) return <td key={x} className="off">–</td>; const n = people(x); const b = count(x); return <td key={x} className={past(x) ? 'past' : undefined}><button type="button" className="mxc" onClick={() => onDayClick(x)} title={n ? t('cal.openDayBooked', { date: dayLabel(x), n, bookings: t('cal.bookingCount', { count: b }) }) : t('cal.openDay', { date: dayLabel(x) })}>{n ? <b>{n}</b> : null}</button></td>; })}
           </tr>
           {events.length > 0 && (
             <tr>
@@ -1199,7 +1202,7 @@ function MonthGrid({ capacityDays, events = [], onEventClick, services, days = [
                 const evs = eventsOnDay(events, x, timezone);
                 // one event: its window; several: the day
                 return (
-                  <td key={x}>
+                  <td key={x} className={past(x) ? 'past' : undefined}>
                     <button type="button" className="mxc" data-testid="grid-event-cell" onClick={() => (evs.length === 1 ? onEventClick?.(evs[0].id) : onDayClick(x))}
                       title={evs.length ? t('cal.eventsOn', { date: dayLabel(x), titles: evs.map((e) => e.title).join(', ') }) : t('cal.openDay', { date: dayLabel(x) })}
                       aria-label={evs.length ? t('cal.eventsOn', { date: dayLabel(x), titles: evs.map((e) => e.title).join(', ') }) : t('cal.openDay', { date: dayLabel(x) })}>
@@ -1216,10 +1219,10 @@ function MonthGrid({ capacityDays, events = [], onEventClick, services, days = [
               {ds.map((x) => {
                 if (closed(x)) return <td key={x} className="off">–</td>;
                 const c = (capacityDays[x] || []).find((y) => y.service_id === s.id);
-                const u = c?.booked || 0; const k = c?.capacity ?? null;
+                const u = c?.booked || 0; const k = past(x) ? null : c?.capacity ?? null;
                 const canBook = x >= todayStr && !!onNew;
                 return (
-                  <td key={x}>
+                  <td key={x} className={past(x) ? 'past' : undefined}>
                     <button type="button" className={`mxc ${capCls(u, k)}`} onClick={(e) => (canBook ? onNew!(x, s.id, e) : onDayClick(x))}
                       title={[k !== null ? t('cal.cellBookedOf', { date: dayLabel(x), name: s.name, booked: u, capacity: k, unit: s.unit }) : t('cal.cellBooked', { date: dayLabel(x), name: s.name, booked: u }), canBook ? t('cal.clickToBook', { name: s.name }) : ''].filter(Boolean).join(' ')}>
                       {u ? (k ? <><b>{u}</b><small>{k}</small></> : <b>{u}</b>) : null}

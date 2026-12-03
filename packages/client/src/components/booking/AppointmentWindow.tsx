@@ -38,7 +38,7 @@ import { getSelfCheckInLink } from '../../api/selfCheckIn';
 // - Services in pages of 6 (3 rows × 2), with search; options as chips; participants for shared rooms.
 // ============================================================
 
-export interface SvcItem { id: string; name: string; category_name?: string; booking_type: string; max_capacity: number | null; default_chart_group_id?: string | null; payment_rule: servicesApi.PaymentRule; variants: ServiceVariant[] }
+export interface SvcItem { id: string; name: string; category_name?: string; booking_type: string; max_capacity: number | null; /** Requires Dedicated Staff ticked (stage 3); left out: every type but Resource. */ needs_staff?: boolean; default_chart_group_id?: string | null; payment_rule: servicesApi.PaymentRule; variants: ServiceVariant[] }
 export interface Combo { start_time: string; end_time: string; location_id: string | null; location_name: string | null; staff_id?: string; staff_first_name?: string; staff_last_name?: string; capacity_remaining?: number }
 export interface AppointmentPrefill { date?: string; time?: string | null; serviceId?: string; variantId?: string; staffId?: string; locationId?: string; customer?: any; customerId?: string; walkIn?: boolean; walkInName?: string; participants?: number }
 
@@ -47,6 +47,8 @@ const dayLabel = (date: string, o: Intl.DateTimeFormatOptions = { weekday: 'shor
 const custName = (c: any) => (c ? `${c.first_name || ''} ${c.last_name || ''}`.trim() || c.display_name || c.email || c.phone || i18n.t('calendar:appt.noNameYet') : '');
 const staffName = (c: Combo) => `${c.staff_first_name || ''} ${c.staff_last_name || ''}`.trim();
 const places = (s?: SvcItem) => !!s && (s.booking_type === 'shared' || s.booking_type === 'group') && (s.max_capacity || 1) > 1;
+/** A staff member is needed only when Requires Dedicated Staff is ticked, whatever the type (spec 51, gap 6, stage 3). */
+export const needsStaff = (s: SvcItem) => s.needs_staff ?? s.booking_type !== 'resource';
 
 /** Active services with their active options, loaded once. */
 export function useBookableServices(businessId: string) {
@@ -59,7 +61,7 @@ export function useBookableServices(businessId: string) {
       const withV = await Promise.all(svcs.map(async (s) => {
         let vs: ServiceVariant[] = [];
         try { vs = (await servicesApi.getVariants(s.id)).filter((v) => !v.status || v.status === 'active'); } catch { vs = []; }
-        return { id: s.id, name: s.name, category_name: s.category_name, booking_type: s.booking_type, max_capacity: s.max_capacity ?? null, default_chart_group_id: s.default_chart_group_id ?? null, payment_rule: (s.payment_rule ?? 'no_card') as servicesApi.PaymentRule, variants: vs };
+        return { id: s.id, name: s.name, category_name: s.category_name, booking_type: s.booking_type, max_capacity: s.max_capacity ?? null, needs_staff: s.requires_dedicated_staff !== false, default_chart_group_id: s.default_chart_group_id ?? null, payment_rule: (s.payment_rule ?? 'no_card') as servicesApi.PaymentRule, variants: vs };
       }));
       if (!off) setList(withV.filter((s) => s.variants.length > 0).sort((a, b) => a.name.localeCompare(b.name)));
     }).catch(() => {});
@@ -401,7 +403,7 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
   const allLocs = new Map<string, string>();
   for (const c of [...dayCombos, ...listCombos]) if (c.location_id) allLocs.set(c.location_id, c.location_name || '');
   const multiLoc = allLocs.size > 1;
-  const hasStaff = !!svc && svc.booking_type !== 'resource' && (dayCombos.some((c) => c.staff_id) || listCombos.some((c) => c.staff_id) || !!booking?.staff_id);
+  const hasStaff = !!svc && needsStaff(svc) && (dayCombos.some((c) => c.staff_id) || listCombos.some((c) => c.staff_id) || !!booking?.staff_id);
 
   // what is free with the other choices (NA-7): locations for the staff chosen, staff for the location chosen
   const forLoc = dayCombos.filter((c) => staff === 'any' || c.staff_id === staff);

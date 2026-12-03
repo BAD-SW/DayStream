@@ -15,6 +15,8 @@ interface CreateServiceInput {
   bufferAfter?: number;
   maxCapacity?: number;
   onlineBookingEnabled?: boolean;
+  /** Left out: ticked, except for a Resource service (a room or equipment booked on its own needs no staff). */
+  requiresDedicatedStaff?: boolean;
   preparationNotes?: string;
   displayOrder?: number;
   taxCategoryId?: string;
@@ -93,8 +95,8 @@ export async function createService(input: CreateServiceInput) {
        booking_type, default_duration, buffer_before, buffer_after,
        max_capacity,
        online_booking_enabled, preparation_notes, display_order,
-       tax_category_id, cancellation_policy_id, created_by
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+       tax_category_id, cancellation_policy_id, created_by, requires_dedicated_staff
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
      RETURNING *`,
     [
       input.businessId, input.categoryId, input.name, slug,
@@ -108,6 +110,7 @@ export async function createService(input: CreateServiceInput) {
       input.displayOrder ?? 0,
       input.taxCategoryId || null, input.cancellationPolicyId || null,
       input.createdBy,
+      input.requiresDedicatedStaff ?? (input.bookingType || 'individual') !== 'resource',
     ],
   );
 

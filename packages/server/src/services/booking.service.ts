@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { peakParticipants } from './session-capacity';
+import { serviceRules } from './booking-type-rules';
 import { evaluateOnBooking } from './customer-lifecycle.service';
 import { adminPool } from '../db/pool';
 import { ColumnFilters, FilterableColumn, addColumnFilterConditions, columnValuesSql } from '../utils/column-filters';
@@ -157,7 +158,11 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
   const startTime = new Date(input.startTime);
   const endTime = new Date(startTime.getTime() + duration * 60 * 1000);
   const participantCount = input.participantCount && input.participantCount >= 1 ? Math.floor(input.participantCount) : 1;
-  if ((bookingType === 'shared' || bookingType === 'group') && participantCount > (service.max_capacity || 1)) {
+  // What the Booking Type and settings mean (spec 51, gap 6, stage 3): a staff member only when Requires
+  // Dedicated Staff is ticked; Shared, Group and Resource services take up to Max Capacity people.
+  const rules = serviceRules(service);
+  const { limitsPeople } = rules;
+  if (limitsPeople && participantCount > (service.max_capacity || 1)) {
     throw new BookingRuleError(msg('errors:booking.thisSessionTakesAtMostPeople', { value: service.max_capacity || 1 }));
   }
 
@@ -287,14 +292,17 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
 
   // Resolve staff (auto-assign if not provided for individual bookings)
   let staffId = input.staffId || null;
-  if (!staffId && bookingType === 'individual') {
+  if (!staffId && rules.assignsStaff) {
     staffId = await autoAssignStaff(input.serviceId, input.businessId, startTime, endTime, bufferBefore, bufferAfter);
     if (!staffId) throw new Error(msg('errors:booking.noStaffAvailableForTheSelected'));
   }
 
-  // Conflict detection (skip staff conflict for shared/group and non-dedicated services)
-  if (staffId && bookingType === 'individual' && service.requires_dedicated_staff !== false) {
-    const staffConflict = await checkStaffConflict(staffId, startTime, endTime, bufferBefore, bufferAfter);
+  // Conflict detection: a staff member who is needed is busy for the whole appointment. In a Shared or
+  // Group session, the other people of the same session do not make them busy (they take places instead);
+  // their other appointments and events do (spec 51, gap 6, stage 3).
+  if (staffId && rules.needsStaff) {
+    const session = rules.sharedStaff ? { serviceId: input.serviceId, sameStartOnly: !rules.overlaps, start: startTime } : undefined;
+    const staffConflict = await checkStaffConflict(staffId, startTime, endTime, bufferBefore, bufferAfter, session);
     if (staffConflict) throw new Error(msg('errors:booking.staffMemberHasAConflictingBooking'));
   }
 
@@ -362,20 +370,21 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
     }
   }
 
-  // For shared/group: check capacity
-  if (bookingType === 'shared' || bookingType === 'group') {
+  // For shared, group and resource services: check capacity (a Resource service counts overlapping bookings, as Shared does)
+  if (limitsPeople) {
     const capacity = service.max_capacity || 1;
-    // Shared rooms (CAL-17): people in the room at the same moment, whatever their start times.
+    // Shared rooms (CAL-17) and Resource services: people at the same moment, whatever their start times.
     // Group sessions: the bookings at the same start time.
+    const overlaps = rules.overlaps;
     const { rows: sessRows } = await adminPool.query(
       `SELECT start_time, end_time, participant_count FROM apt_bookings
        WHERE service_id = $1 AND business_id = $2
-         AND ${bookingType === 'shared' ? 'start_time < $5 AND end_time > $3' : 'start_time = $3'}
+         AND ${overlaps ? 'start_time < $5 AND end_time > $3' : 'start_time = $3'}
          AND status IN ('pending', 'confirmed', 'checked_in', 'in_progress')
          AND ($4::uuid IS NULL OR id <> $4)`,
-      [input.serviceId, input.businessId, startTime.toISOString(), excludedId(), ...(bookingType === 'shared' ? [endTime.toISOString()] : [])],
+      [input.serviceId, input.businessId, startTime.toISOString(), excludedId(), ...(overlaps ? [endTime.toISOString()] : [])],
     );
-    const taken = bookingType === 'shared' ? peakParticipants(sessRows, startTime, endTime) : sessRows.reduce((n: number, r: any) => n + (r.participant_count || 1), 0);
+    const taken = overlaps ? peakParticipants(sessRows, startTime, endTime) : sessRows.reduce((n: number, r: any) => n + (r.participant_count || 1), 0);
     if (taken + participantCount > capacity) {
       const left = Math.max(capacity - taken, 0);
       throw new Error(left === 0 ? 'Session is at full capacity' : `Only ${left} place(s) left in this session — exceeds its capacity`);
@@ -735,7 +744,15 @@ async function autoAssignStaff(
   return null;
 }
 
-async function checkStaffConflict(staffId: string, startTime: Date, endTime: Date, bufferBefore: number, bufferAfter: number): Promise<boolean> {
+/**
+ * Whether a staff member's time is taken: their appointments, events and held slots. `session`: the
+ * Shared or Group session being booked, whose own bookings (and holds) do not count: those of the same
+ * service at the same moment (Shared), or at the same start time (Group).
+ */
+async function checkStaffConflict(
+  staffId: string, startTime: Date, endTime: Date, bufferBefore: number, bufferAfter: number,
+  session?: { serviceId: string; sameStartOnly: boolean; start: Date },
+): Promise<boolean> {
   const blockStart = new Date(startTime.getTime() - bufferBefore * 60 * 1000);
   const blockEnd = new Date(endTime.getTime() + bufferAfter * 60 * 1000);
 
@@ -746,8 +763,9 @@ async function checkStaffConflict(staffId: string, startTime: Date, endTime: Dat
        AND end_time > $2
        AND status IN ('pending', 'confirmed', 'checked_in', 'in_progress')
        AND ($4::uuid IS NULL OR id <> $4)
+       AND NOT ($5::uuid IS NOT NULL AND service_id = $5 AND ($6::boolean = false OR start_time = $7::timestamptz))
      LIMIT 1`,
-    [staffId, blockStart.toISOString(), blockEnd.toISOString(), excludedId()],
+    [staffId, blockStart.toISOString(), blockEnd.toISOString(), excludedId(), session?.serviceId ?? null, session?.sameStartOnly ?? false, session?.start.toISOString() ?? null],
   );
 
   if (rows.length > 0) return true;
@@ -763,8 +781,9 @@ async function checkStaffConflict(staffId: string, startTime: Date, endTime: Dat
        AND start_time < $3
        AND end_time > $2
        AND expires_at > NOW()
+       AND NOT ($4::uuid IS NOT NULL AND service_id = $4 AND ($5::boolean = false OR start_time = $6::timestamptz))
      LIMIT 1`,
-    [staffId, blockStart.toISOString(), blockEnd.toISOString()],
+    [staffId, blockStart.toISOString(), blockEnd.toISOString(), session?.serviceId ?? null, session?.sameStartOnly ?? false, session?.start.toISOString() ?? null],
   );
 
   return holds.length > 0;

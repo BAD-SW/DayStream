@@ -1663,5 +1663,6 @@
   "eventSchedule.cannotRepeatThisEvent": "Only a draft or published event can repeat",
   "eventSchedule.someNotCancelled": "{{count}} of {{total}} sessions were not cancelled: {{reason}}",
   "eventSchedule.dateTakenOnRestore": "Another session of this schedule is now on that date, so this one cannot be restored",
-  "eventSchedule.notFound": "Schedule not found"
+  "eventSchedule.notFound": "Schedule not found",
+  "event.capacityOverResource": "{{name}} holds {{capacity}} people, so this event can take at most {{capacity}}"
 }

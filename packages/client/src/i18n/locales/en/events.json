@@ -37,7 +37,6 @@
   "window.status.cancelled": "Cancelled",
   "window.status.completed": "Completed",
   "window.status.deleted": "Deleted",
-
   "form.about": "About the event",
   "form.title": "Title",
   "form.category": "Category",
@@ -104,7 +103,6 @@
   "form.errPlaceName": "Give the place a name.",
   "form.errCapacity": "Enter a capacity of at least 1, or choose No limit.",
   "form.errTierName": "Give every ticket price a name.",
-
   "clash.title": "This clashes with other bookings",
   "clash.hint": "You can still save the event.",
   "clash.unnamed": "another booking",
@@ -115,7 +113,6 @@
   "clash.appointment": "An appointment ({{what}}) {{when}}",
   "clash.event": "The event {{what}} {{when}}",
   "clash.closed": "The location is closed at this time",
-
   "figures.title": "Figures",
   "figures.noLimit": "no limit",
   "figures.registered": "Registered · {{percent}} full",
@@ -125,7 +122,6 @@
   "figures.attendanceRate": "Attendance rate",
   "figures.waitingList": "Waiting list",
   "figures.cancellationRate": "Cancellation rate",
-
   "people.title_one": "Who's coming ({{count}})",
   "people.title_other": "Who's coming ({{count}})",
   "people.titleDoor": "Who's coming",
@@ -192,7 +188,6 @@
   "people.recent": "Recent",
   "people.found_one": "{{count}} found",
   "people.found_other": "{{count}} found",
-
   "messages.title": "Messages",
   "messages.subject": "Subject",
   "messages.message": "Message",
@@ -205,7 +200,6 @@
   "messages.none": "No messages sent yet.",
   "messages.recipients_one": "{{count}} recipient",
   "messages.recipients_other": "{{count}} recipients",
-
   "history.title": "History",
   "history.show": "Show history",
   "history.hide": "Hide history",
@@ -242,7 +236,6 @@
   "history.field.staff": "staff",
   "history.field.resources": "rooms and equipment",
   "history.field.other": "other details",
-
   "cancel.title": "Cancel this event?",
   "cancel.keep": "Keep it",
   "cancel.nobody": "Nobody is registered.",
@@ -255,7 +248,6 @@
   "cancel.waiting_one": "{{count}} person leaves the waiting list.",
   "cancel.waiting_other": "{{count}} people leave the waiting list.",
   "cancel.undone": "This cannot be undone.",
-
   "notice.title": "Tell the registered people?",
   "notice.subject": "Change to {{title}}",
   "notice.message": "Hello,\n\n{{title}} has changed. It now takes place on {{day}}, {{start}} – {{end}}{{place}}.\n\nIf you can no longer come, you can cancel from your account for a full refund until {{until}}.\n\nSee you there!",
@@ -266,9 +258,7 @@
   "notice.send_other": "Send to {{count}}",
   "notice.dontSend": "Don't send",
   "notice.sendFailed": "The message could not be sent.",
-
   "customer.noLimit": "No limit on places",
-
   "repeat.title": "Repeat",
   "repeat.repeats": "Repeat",
   "repeat.on": "Makes a session on each day below.",
@@ -353,5 +343,8 @@
   "later.noticePeople_other": "{{count}} people registered",
   "later.noticeSent": "Sent",
   "later.noticePartial": "Sent for {{sent}} of {{total}} sessions. {{reason}}",
-  "later.noticeMessage": "Hello,\n\n{{title}} has changed. It now takes place {{start}} – {{end}}{{place}}.\n\nIf you can no longer come, you can cancel from your account for a full refund for the next {{days}} days.\n\nSee you there!"
+  "later.noticeMessage": "Hello,\n\n{{title}} has changed. It now takes place {{start}} – {{end}}{{place}}.\n\nIf you can no longer come, you can cancel from your account for a full refund for the next {{days}} days.\n\nSee you there!",
+  "form.roomHolds": "{{name}} holds {{capacity}} people, so this event can take up to {{capacity}}. An event in a room always has a limit.",
+  "form.errCapacityRoom": "{{name}} holds {{capacity}} people, so this event can take at most {{capacity}}.",
+  "form.roomCapped": "{{name}} holds {{capacity}} people, so the capacity was set to {{capacity}}."
 }

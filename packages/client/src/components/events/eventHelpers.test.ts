@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { applyDisplayFormats } from '../../utils/displayFormats';
 import type { Clash } from '../../api/events';
 import {
-  changedGroups, checkInState, clashMessage, diffInput, errorText, fromWallMinutes, shiftEnd, tierQuantity, wallMinutes,
+  changedGroups, checkInState, clashMessage, diffInput, errorText, fitToRoom, fromWallMinutes, roomLimit, shiftEnd, tierQuantity, wallMinutes,
 } from './eventHelpers';
 
 describe('check-in rule (criterion 8)', () => {
@@ -84,5 +84,24 @@ describe('history', () => {
   it('groups the fields of an update in plain words and leaves out the clashes', () => {
     expect(changedGroups({ start_time: 'a', end_time: 'b', title: 'x', location_id: 'l', clashes: [] })).toEqual(['when', 'title', 'place']);
     expect(changedGroups(null)).toEqual([]);
+  });
+});
+
+describe('roomLimit and fitToRoom', () => {
+  const rooms = [{ id: 'gym', name: 'Gym', capacity: 10 }, { id: 'speaker', name: 'Speaker', capacity: 1 }];
+  it('is the resource that holds the most, and none outside or without resources', () => {
+    expect(roomLimit(rooms, ['gym', 'speaker'], false)).toEqual({ capacity: 10, name: 'Gym' });
+    expect(roomLimit(rooms, ['speaker'], false)).toEqual({ capacity: 1, name: 'Speaker' });
+    expect(roomLimit(rooms, [], false)).toBeNull();
+    expect(roomLimit(rooms, ['gym'], true)).toBeNull();
+  });
+  it('turns no limit, nothing or too many into what the room holds, and keeps a smaller number', () => {
+    const gym = { capacity: 10, name: 'Gym' };
+    expect(fitToRoom('', true, gym)).toEqual({ capacity: '10', noLimit: false });
+    expect(fitToRoom('35', false, gym)).toEqual({ capacity: '10', noLimit: false });
+    expect(fitToRoom('', false, gym)).toEqual({ capacity: '10', noLimit: false });
+    expect(fitToRoom('8', false, gym)).toEqual({ capacity: '8', noLimit: false });
+    expect(fitToRoom('35', false, null)).toEqual({ capacity: '35', noLimit: false });
+    expect(fitToRoom('', true, null)).toEqual({ capacity: '', noLimit: true });
   });
 });

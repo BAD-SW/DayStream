@@ -55,7 +55,7 @@ const u = (path: string) => `${path}${path.includes('?') ? '&' : '?'}business_id
 
 interface EventBody { id: string; clashes: Array<{ kind: string; who: { type: string; id: string } | null; what: string | null }> }
 async function createEvent(body: Record<string, unknown>): Promise<EventBody> {
-  const res = await request('POST', u('/api/v1/events'), { place_kind: 'location', location_id: locationId, ...body }, ownerToken);
+  const res = await request('POST', u('/api/v1/events'), { place_kind: 'location', location_id: locationId, capacity: 5, ...body }, ownerToken);
   expect(res.statusCode).toBe(201);
   return res.body.data as EventBody;
 }

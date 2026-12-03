@@ -124,6 +124,28 @@ export async function resolveSettings(businessId: string, input: EventInput, cur
 }
 
 /** Staff must work in the business; resources must be the business's (criteria 4 and 5). */
+/**
+ * An event held in a resource takes at most as many people as the resource holds, and cannot be "no limit"
+ * (owner, Dec 2026): a Zumba class in the Gym (10) takes up to 10. With several resources (the Gym and a sound
+ * system) the space is the one that holds the most.
+ */
+export async function resourceLimit(businessId: string, resourceIds?: string[] | null): Promise<{ capacity: number; name: string } | null> {
+  const ids = [...new Set((resourceIds ?? []).filter(Boolean))];
+  if (ids.length === 0) return null;
+  const { rows } = await adminPool.query<{ capacity: number; name: string }>(
+    `SELECT capacity, name FROM res_resources WHERE id::text = ANY($1::text[]) AND business_id = $2 ORDER BY capacity DESC, name LIMIT 1`,
+    [ids, businessId]);
+  return rows[0] ?? null;
+}
+
+export async function assertCapacityFitsResources(businessId: string, capacity: number | null, resourceIds?: string[] | null): Promise<void> {
+  const limit = await resourceLimit(businessId, resourceIds);
+  if (!limit) return;
+  if (capacity === null || capacity === undefined || Number(capacity) > limit.capacity) {
+    throw new EventChangeError(msg('errors:event.capacityOverResource', { name: limit.name, capacity: limit.capacity }));
+  }
+}
+
 export async function checkPeopleAndResources(businessId: string, staff?: EventStaffInput[], resourceIds?: string[]): Promise<void> {
   if (staff?.length) {
     const ids = [...new Set(staff.map((s) => s.user_id))];
@@ -192,6 +214,7 @@ export async function createEvent(tenantId: string, businessId: string, input: E
   const s = await resolveSettings(businessId, input);
   await assertCategory(input.category_id, businessId);
   await checkPeopleAndResources(businessId, input.staff, s.place_kind === 'location' ? input.resource_ids : []);
+  await assertCapacityFitsResources(businessId, s.capacity, s.place_kind === 'location' ? input.resource_ids : []);
   const client = await adminPool.connect();
   let id: string;
   try {
@@ -273,6 +296,10 @@ export async function updateEvent(id: string, tenantId: string, businessId: stri
   }
   if (input.category_id !== undefined) await assertCategory(input.category_id, businessId);
   await checkPeopleAndResources(businessId, input.staff, s.place_kind === 'location' ? input.resource_ids : []);
+  // The resources it will use: those given, else those it has.
+  const usesIds = s.place_kind !== 'location' ? [] : input.resource_ids !== undefined ? input.resource_ids
+    : (await adminPool.query<{ resource_id: string }>('SELECT resource_id::text AS resource_id FROM evt_event_resources WHERE event_id = $1', [id])).rows.map((r) => r.resource_id);
+  await assertCapacityFitsResources(businessId, s.capacity, usesIds);
 
   const changedTime = (k: 'start_time' | 'end_time') => new Date(s[k] as string).getTime() !== new Date(old[k]).getTime();
   const material = changedTime('start_time') || changedTime('end_time')

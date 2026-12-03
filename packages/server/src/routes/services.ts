@@ -367,6 +367,8 @@ const createServiceSchema = Joi.object({
   buffer_after: Joi.number().integer().min(0).max(120).default(0),
   max_capacity: Joi.number().integer().min(1).max(500).default(1),
   online_booking_enabled: Joi.boolean().default(true),
+  // Left out: ticked, except for a Resource service (stage 3: unticked means no staff member is needed).
+  requires_dedicated_staff: Joi.boolean(),
   preparation_notes: Joi.string().max(2000).allow('', null),
   display_order: Joi.number().integer().min(0).default(0),
   tax_category_id: Joi.string().uuid().allow(null),
@@ -413,6 +415,7 @@ servicesRouter.post('/', requirePermission('services:*'), validate(createService
       bufferAfter: req.body.buffer_after,
       maxCapacity: req.body.max_capacity,
       onlineBookingEnabled: req.body.online_booking_enabled,
+      requiresDedicatedStaff: req.body.requires_dedicated_staff,
       preparationNotes: req.body.preparation_notes,
       displayOrder: req.body.display_order,
       taxCategoryId: req.body.tax_category_id,

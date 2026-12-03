@@ -318,6 +318,7 @@ export async function createSchedule(tenantId: string, businessId: string, input
   const s: EventSettings = await events.resolveSettings(businessId, base);
   await assertCategory(base.category_id, businessId);
   await events.checkPeopleAndResources(businessId, base.staff, s.place_kind === 'location' ? base.resource_ids : []);
+  await events.assertCapacityFitsResources(businessId, s.capacity, s.place_kind === 'location' ? base.resource_ids : []);
   const first = timesOfEvent(base, timezone);
   const rule: Rule = { ...checkRepeat(input.repeat, first.date), starts_on: first.date };
   const settings = pickSettings({ ...base, ...s, check_in_required: s.check_in_required });
@@ -421,6 +422,7 @@ async function changeLater(sess: SessionRow, tenantId: string, businessId: strin
   const s = await events.resolveSettings(businessId, sample);
   if (body.input.category_id !== undefined) await assertCategory(body.input.category_id, businessId);
   await events.checkPeopleAndResources(businessId, staff, resourceIds);
+  await events.assertCapacityFitsResources(businessId, s.capacity, resourceIds);
   const split = sess.occurs_on! < t.date ? sess.occurs_on! : t.date;
   const startsOn = t.date;
   let ruleBase: Omit<Rule, 'starts_on'>;

@@ -118,3 +118,27 @@ export function tierQuantity(row: Pick<TierRow, 'quantity' | 'unlimited'>): numb
   const n = Math.floor(Number(row.quantity));
   return Number.isFinite(n) && n >= 1 ? n : null;
 }
+
+// ─── An event in a room takes at most what the room holds (owner, Dec 2026) ─────────────────
+
+export interface RoomLimit { capacity: number; name: string }
+
+/**
+ * The most people an event can take because of the resources it uses: the capacity of the one that holds the
+ * most (the Gym, not its sound system); null for an outside place or no resources.
+ */
+export function roomLimit(resources: ReadonlyArray<{ id: string; name: string; capacity: number }>, resourceIds: readonly string[], outside: boolean): RoomLimit | null {
+  if (outside || resourceIds.length === 0) return null;
+  let best: RoomLimit | null = null;
+  for (const r of resources) {
+    if (resourceIds.includes(r.id) && (!best || r.capacity > best.capacity)) best = { capacity: r.capacity, name: r.name };
+  }
+  return best;
+}
+
+/** The capacity fitted to the room: no limit or more than it holds become what it holds; a smaller number stays. */
+export function fitToRoom(capacity: string, noLimit: boolean, limit: RoomLimit | null): { capacity: string; noLimit: boolean } {
+  if (!limit) return { capacity, noLimit };
+  const n = Math.floor(Number(capacity));
+  return { capacity: noLimit || !(n >= 1) || n > limit.capacity ? String(limit.capacity) : capacity, noLimit: false };
+}

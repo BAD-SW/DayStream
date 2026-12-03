@@ -184,14 +184,14 @@ describe('Repeating events', () => {
     const fri = nextWeekday(5);
     const res = data(await request('POST', u('/schedules'), { event: yoga(fri, { title: 'Friday flow' }), repeat: { weekdays: [5], ends: 'after', ends_after: 4 } }, A.token));
     const rows = await sessionsOf(res.schedule.id);
-    const one = await request('PUT', u(`/${rows[1].id}`), { scope: 'this', capacity: 30 }, A.token);
+    const one = await request('PUT', u(`/${rows[1].id}`), { scope: 'this', capacity: 18 }, A.token);
     expect(one.statusCode).toBe(200);
-    expect(data(one).capacity).toBe(30);
+    expect(data(one).capacity).toBe(18);
     const later = await request('PUT', u(`/${rows[0].id}`), { scope: 'later', title: 'Friday flow (new name)', capacity: 15 }, A.token);
     expect(later.statusCode).toBe(200);
     const now = await sessionsOf(res.schedule.id);
     expect(now.map((r) => r.title)).toEqual(['Friday flow (new name)', 'Friday flow', 'Friday flow (new name)', 'Friday flow (new name)']);
-    expect(now[1].capacity).toBe(30);
+    expect(now[1].capacity).toBe(18);
     expect(now[1].changed_from_schedule).toBe(true);
   });
 
