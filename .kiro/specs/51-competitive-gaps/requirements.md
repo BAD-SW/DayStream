@@ -189,6 +189,8 @@ Customers
 
 21. THE system SHALL let customers see a business's upcoming events, register, pay and cancel within the business's rules, first on their own event pages and later in the booking widget and on the business's website.
 
+22. THE system SHALL list the business's events with its appointments in the staff Bookings list, in the same days and by date and time, with a choice of appointments, events or both; THE system SHALL apply the list's date and staff filters to events and leave events out when filtering on what only appointments have; an event line SHALL have no check-in, cancel or no-show buttons, and clicking it SHALL open the event to review or change it (owner, Dec 2026).
+
 **Owner's direction (15 Nov 2026)**: a class is scheduled by the business (date, time, place, instructor, capacity) and customers sign up to it; the first ones to sign up, up to the capacity, get a place. Customers do not choose a date and time themselves, as they do for a Group service in the appointment calendar today (it offers any free start time).
 
 **Owner's direction (3 Dec 2026)**: classes and events are one feature, not two. Any event can recur, appear in the same calendar as appointments, and be paid for in any of the ways a business offers (ticket, drop-in, class pass or package, membership credit). No separate Events page (/events) for staff: appointments and events or classes are on the same calendar, so any staff member sees both without changing screen, and a New Event button on the Bookings page (/bookings) creates one.

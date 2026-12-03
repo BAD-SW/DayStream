@@ -39,17 +39,17 @@ export function getPermissionsFromRole(rawRole: string): string[] {
     case 'system_admin': case 'system_support': case 'super_admin': return ['*:*'];
     case 'tenant_owner': return ['*:*'];
     case 'tenant_manager': return ['reports:read', 'settings:*'];
-    case 'business_owner': return ['services:*', 'bookings:*', 'staff:*', 'reports:*', 'settings:*', 'customers:*', 'resources:*', 'marketing:*', 'cms:*', 'integrations:*', 'checkin:*', 'events:*', 'community:*', 'inbox:*', 'clinical:*'];
-    case 'business_manager': case 'manager': return ['services:read', 'bookings:*', 'staff:read', 'reports:read', 'customers:*', 'schedule:*', 'checkin:*', 'events:read', 'inbox:*', 'clinical:*'];
+    case 'business_owner': return ['services:*', 'bookings:*', 'staff:*', 'reports:*', 'settings:*', 'customers:*', 'resources:*', 'marketing:*', 'cms:*', 'integrations:*', 'checkin:*', 'community:*', 'inbox:*', 'clinical:*'];
+    case 'business_manager': case 'manager': return ['services:read', 'bookings:*', 'staff:read', 'reports:read', 'customers:*', 'schedule:*', 'checkin:*', 'inbox:*', 'clinical:*'];
     // Front desk: as staff, plus the Inbox (THE-18).
-    case 'reception': return ['bookings:read', 'bookings:update', 'customers:read', 'schedule:read', 'checkin:*', 'events:read', 'inbox:*'];
+    case 'reception': return ['bookings:read', 'bookings:update', 'customers:read', 'schedule:read', 'checkin:*', 'inbox:*'];
     // Front-line staff — including job-title roles (reception, technician,
     // etc.) that the backend maps to the "Staff" permission set. Keep this in sync
     // with the server Staff role so the nav never shows modules the API will deny.
     // Technicians (and the older therapist and trainer roles) also use charts; the server admits them by job title.
     // Every role uses the Inbox (owner, 3 Dec 2026).
     case 'technician': case 'business_staff': case 'staff': case 'therapist': case 'trainer':
-      return ['bookings:read', 'bookings:update', 'customers:read', 'schedule:read', 'checkin:*', 'events:read', 'clinical:*', 'inbox:*'];
+      return ['bookings:read', 'bookings:update', 'customers:read', 'schedule:read', 'checkin:*', 'clinical:*', 'inbox:*'];
     case 'customer': return ['bookings:read', 'bookings:create'];
     // Unknown role → least privilege, not owner. Granting broad rights here is a
     // security/UX bug (it reveals manager-only modules like Timesheets).

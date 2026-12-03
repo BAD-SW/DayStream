@@ -1,3 +1,4 @@
+import { formatTime, formatDateTime } from '../utils/format';
 import { showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useCallback } from 'react';
 import { Button } from '../design-system/components/actions/Button';
@@ -935,7 +936,7 @@ function LogsPanel() {
           {logs.map((entry, i) => (
             <div key={i} style={styles.logEntry}>
               <span style={{ ...styles.logLevel, color: levelColor(entry.level) }}>{entry.level.toUpperCase()}</span>
-              <span style={styles.logTime}>{new Date(entry.timestamp).toLocaleTimeString()}</span>
+              <span style={styles.logTime}>{formatTime(entry.timestamp)}</span>
               <span style={styles.logMsg}>{entry.message}</span>
             </div>
           ))}
@@ -1154,7 +1155,7 @@ function QueryHistoryPanel() {
             </div>
             {logs.map((log) => (
               <div key={log.id} style={{ ...styles.tableRow, cursor: 'pointer' }} onClick={() => setSelectedLog(log)}>
-                <span style={{ width: '100px', flexShrink: 0, fontSize: 'var(--font-size-sm)' }}>{new Date(log.created_at).toLocaleTimeString()}</span>
+                <span style={{ width: '100px', flexShrink: 0, fontSize: 'var(--font-size-sm)' }}>{formatTime(log.created_at)}</span>
                 <span style={{ width: '70px', flexShrink: 0 }}>{methodBadge(log.method)}</span>
                 <span style={{ flex: 1, minWidth: 0, fontFamily: 'monospace', fontSize: 'var(--font-size-sm)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' as const }}>{log.path}</span>
                 <span style={{ width: '55px', flexShrink: 0, textAlign: 'center' as const }}>{statusBadge(log.status_code)}</span>
@@ -1184,7 +1185,7 @@ function QueryHistoryPanel() {
               <button style={styles.closeBtn} onClick={() => setSelectedLog(null)}>&times;</button>
             </div>
             <div style={styles.detailBody}>
-              <div style={styles.detailRow}><span style={styles.detailLabel}>Date/Time</span><span style={styles.detailValue}>{new Date(selectedLog.created_at).toLocaleString()}</span></div>
+              <div style={styles.detailRow}><span style={styles.detailLabel}>Date/Time</span><span style={styles.detailValue}>{formatDateTime(selectedLog.created_at)}</span></div>
               <div style={styles.detailRow}><span style={styles.detailLabel}>Method</span><span style={styles.detailValue}>{selectedLog.method}</span></div>
               <div style={styles.detailRow}><span style={styles.detailLabel}>Path</span><span style={{ ...styles.detailValue, wordBreak: 'break-all' as const }}>{selectedLog.path}</span></div>
               <div style={styles.detailRow}><span style={styles.detailLabel}>Status Code</span><span style={styles.detailValue}>{selectedLog.status_code}</span></div>

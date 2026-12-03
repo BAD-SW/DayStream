@@ -123,3 +123,23 @@
 .dsc .mxc.cp-low { background: color-mix(in srgb, var(--warn) 16%, transparent); }
 .dsc .mxc.cp-full { background: var(--idle-bg); }
 .dsc .mxc.pick { outline: 2px solid var(--accent); }
+
+/* Scheduled events (spec 51 gap 6): calm, distinct from appointments by a double left stripe and a diamond marker */
+.dsc .sdot.evdot { background: var(--idle); border-radius: 2px; transform: rotate(45deg) scale(.8); }
+.dsc .bk2.ev { border-left-style: double; border-left-width: 5px; }
+.dsc .bk2.ev .evm, .dsc .evchip .evm { color: var(--sc); font-size: var(--font-size-xs); }
+.dsc .cal2 .evs-l { display: flex; align-items: center; justify-content: flex-end; height: auto; line-height: normal; font-size: var(--font-size-xs); color: var(--muted); border-bottom: 1px solid var(--line); }
+.dsc .cal2 .evs { display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--space-xs); padding: var(--space-xs); min-width: 0; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--bg); }
+.dsc .evs-solo { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-bottom: var(--space-sm); }
+.dsc .evchip { all: unset; box-sizing: border-box; cursor: pointer; max-width: 100%; border-radius: var(--radius-md); border-left: 3px double var(--sc); background: color-mix(in srgb, var(--sc) 17%, var(--surface)); color: var(--fg); font: var(--font-weight-medium) var(--font-size-xs)/1.25 var(--font-family); padding: var(--space-xs) var(--space-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsc .evchip:hover, .dsc .evchip:focus-visible { outline: 2px solid var(--accent); }
+.dsc .mday .evcnt { color: var(--fg); }
+.dsc .mday .mev { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: var(--space-xs); min-width: 0; border-radius: var(--radius-sm); border-left: 3px double var(--sc); padding: 0 var(--space-xs); background: color-mix(in srgb, var(--sc) 17%, var(--surface)); color: var(--fg); }
+.dsc .mday .mev .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dsc .mday .mev .sdot { display: none; }
+.dsc .mday .mev:hover, .dsc .mday .mev:focus-visible { outline: 2px solid var(--accent); }
+/* the "+" choice: New appointment or New event */
+.dsc .plus-back { position: fixed; inset: 0; z-index: 20; }
+.dsc .plus-menu { position: fixed; z-index: 21; display: grid; padding: var(--space-xs); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-xl); }
+.dsc .plus-menu button { all: unset; box-sizing: border-box; cursor: pointer; min-height: 44px; display: flex; align-items: center; padding: 0 var(--space-md); border-radius: var(--radius-md); font: var(--font-weight-semibold) var(--font-size-sm) var(--font-family); color: var(--fg); }
+.dsc .plus-menu button:hover, .dsc .plus-menu button:focus-visible { background: var(--soft); outline: none; box-shadow: var(--shadow-focus); }

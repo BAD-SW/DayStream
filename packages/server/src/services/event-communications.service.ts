@@ -36,7 +36,7 @@ async function logCommunication(record: CommunicationRecord) {
  */
 export async function sendConfirmation(registrationId: string) {
   const { rows } = await adminPool.query(
-    `SELECT er.*, e.title AS event_title, e.start_time, e.location_name, e.tenant_id,
+    `SELECT er.*, e.title AS event_title, e.start_time, COALESCE((SELECT name FROM sys_locations WHERE id = e.location_id), e.place_name) AS location_name, e.tenant_id,
             c.first_name, c.last_name, c.email
      FROM evt_registrations er
      JOIN evt_events e ON e.id = er.event_id

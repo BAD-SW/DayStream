@@ -24,6 +24,7 @@ import { LineBenefitPicker } from '../components/LineBenefitPicker';
 import { getLocations } from '../api/locations';
 import type { Location } from '../api/locations';
 import { getLocationStock } from '../api/inventory';
+import { DateInput } from '../design-system/components/forms/DateInput';
 
 /** On hand of a tracked product (or variant) at the order's location; null when stock is not tracked. */
 type StockInfo = { onHand: number; low: boolean };
@@ -1178,7 +1179,7 @@ function InlineAddItem({ orderId, offerings, staffList, customerId, stockOf, max
           <input style={{ ...styles.inlineSelect, minWidth: '180px' }} placeholder={t('co.add.recipientEmail')} value={giftRecipientEmail} onChange={(e) => setGiftRecipientEmail(e.target.value)} />
           <label style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
             {t('co.add.expires')}
-            <input type="date" style={{ ...styles.inlineSelect, minWidth: '150px' }} value={giftExpiry} onChange={(e) => setGiftExpiry(e.target.value)} />
+            <DateInput style={{ ...styles.inlineSelect, minWidth: '150px' }} value={giftExpiry} onChange={(val) => setGiftExpiry(val)} />
           </label>
           <div style={{ display: 'flex', gap: '4px' }}>
             <Button size="sm" onClick={handleAdd} loading={saving} disabled={giftAmount <= 0}>{t('co.add.add')}</Button>

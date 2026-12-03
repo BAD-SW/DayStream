@@ -1,36 +1,99 @@
 import { apiClient } from './client';
 
+// Events of a business (spec 51, gap 6): on the Bookings calendar beside appointments, each set up on
+// its own (staff, place or resources, capacity or no limit, registration, check-in, free or paid).
+// The apiClient adds the active business_id to every call.
+
+export type PlaceKind = 'location' | 'outside';
+export type EventStatus = 'draft' | 'published' | 'cancelled' | 'completed';
+
+export interface EventStaff { user_id: string; role: 'lead' | 'assistant'; name: string | null }
+export interface EventResource { resource_id: string; name: string }
+
 export interface Event {
+  id: string; tenant_id: string; business_id: string;
+  title: string; slug: string; description: string | null;
+  category_id: string | null; category_name: string | null; category_colour: string | null;
+  start_time: string; end_time: string;
+  place_kind: PlaceKind; location_id: string | null; location_name: string | null;
+  place_name: string | null; place_address: string | null;
+  /** null: no limit on the number of people. */
+  capacity: number | null;
+  registration_required: boolean; check_in_required: boolean; is_free: boolean;
+  /** People counted at an event without registration. */
+  headcount: number | null;
+  status: EventStatus;
+  tax_category_id: string | null; cover_image_path: string | null; tags: string[] | null;
+  cancellation_policy: string | null;
   /** Set while the event is deleted (archived); it can be restored. */
-  deleted_at?: string | null;
-  id: string; tenant_id: string; event_type_id: string; title: string;
-  slug: string; description: string | null; start_time: string; end_time: string;
-  location_name: string | null; capacity: number; status: string;
-  cover_image_path: string | null; tags: string[]; registrations_count: number;
-  event_type_name: string;
+  deleted_at: string | null;
+  /** After a date, time or place change with people registered: they may cancel for a full refund until then. */
+  change_refund_until: string | null;
+  registered: number; registrations_count: number; checked_in: number; waiting: number;
+  staff: EventStaff[]; resources: EventResource[];
 }
 
-export async function getEvents(params?: Record<string, any>) {
-  const res = await apiClient.get('/v1/events', { params });
-  return { data: res.data.data as Event[], meta: res.data.meta };
+/** What an event clashes with (a warning; the event is saved anyway). */
+export interface Clash {
+  kind: 'appointment' | 'event' | 'closed';
+  who: { type: 'staff' | 'resource'; id: string; name: string } | null;
+  what: string | null; start_time: string | null; end_time: string | null;
+  booking_id?: string; event_id?: string;
 }
-export async function createEvent(data: Record<string, any>) {
+
+/** A date, time or place change with people registered (decision 14). */
+export interface MaterialChange { registrations: number; refund_until: string; refund_days: number }
+
+/** The result of saving an event: the event, what it clashes with and, after a material change, the notice to offer. */
+export interface SavedEvent extends Event { clashes: Clash[]; material_change?: MaterialChange }
+
+export interface EventInput {
+  title?: string; description?: string | null; category_id?: string | null;
+  start_time?: string; end_time?: string;
+  place_kind?: PlaceKind; location_id?: string | null; place_name?: string | null; place_address?: string | null;
+  capacity?: number | null; registration_required?: boolean; check_in_required?: boolean; is_free?: boolean;
+  tax_category_id?: string | null; cover_image_path?: string | null; tags?: string[] | null; cancellation_policy?: string | null;
+  staff?: Array<{ user_id: string; role?: 'lead' | 'assistant' }>;
+  resource_ids?: string[];
+}
+
+export interface EventListParams {
+  category_id?: string; status?: string; from?: string; to?: string; search?: string; staff_id?: string;
+  deleted?: boolean; page?: number; limit?: number;
+}
+export interface ListMeta { page: number; limit: number; total: number }
+
+export async function getEvents(params?: EventListParams): Promise<{ data: Event[]; meta: ListMeta }> {
+  const res = await apiClient.get('/v1/events', { params });
+  return { data: res.data.data, meta: res.data.meta };
+}
+export async function getEvent(id: string): Promise<Event> {
+  const res = await apiClient.get(`/v1/events/${id}`); return res.data.data;
+}
+export async function createEvent(data: EventInput): Promise<SavedEvent> {
   const res = await apiClient.post('/v1/events', data); return res.data.data;
 }
-export async function getEvent(id: string) {
-  const res = await apiClient.get(`/v1/events/${id}`); return res.data.data as Event;
-}
-export async function updateEvent(id: string, data: Record<string, any>) {
+export async function updateEvent(id: string, data: EventInput): Promise<SavedEvent> {
   const res = await apiClient.put(`/v1/events/${id}`, data); return res.data.data;
 }
-export async function publishEvent(id: string) {
+/** What an event at this time would clash with, before it is saved; `event_id` leaves the event itself out. */
+export async function checkClashes(data: {
+  start_time: string; end_time: string; staff_ids: string[]; resource_ids: string[];
+  location_id?: string | null; event_id?: string | null;
+}): Promise<Clash[]> {
+  const res = await apiClient.post('/v1/events/check-clashes', data); return res.data.data;
+}
+export async function setHeadcount(id: string, headcount: number | null): Promise<Event> {
+  const res = await apiClient.put(`/v1/events/${id}/headcount`, { headcount }); return res.data.data;
+}
+export async function publishEvent(id: string): Promise<Event> {
   const res = await apiClient.put(`/v1/events/${id}/publish`); return res.data.data;
 }
 /** Back to draft, only while nobody is registered or waiting (decision 14). */
-export async function unpublishEvent(id: string) {
+export async function unpublishEvent(id: string): Promise<Event> {
   const res = await apiClient.put(`/v1/events/${id}/unpublish`); return res.data.data;
 }
-export async function cancelEvent(id: string) {
+export async function cancelEvent(id: string): Promise<Event> {
   const res = await apiClient.put(`/v1/events/${id}/cancel`); return res.data.data;
 }
 /** What cancelling the event will do: registrations cancelled, paid tickets refunded (and where to). */
@@ -45,126 +108,134 @@ export async function deleteEvent(id: string): Promise<Event> {
 export async function restoreEvent(id: string): Promise<Event> {
   const res = await apiClient.put(`/v1/events/${id}/restore`); return res.data.data;
 }
-export async function getEventTypes() {
-  const res = await apiClient.get('/v1/events/types'); return res.data.data;
+
+// ── History ──────────────────────────────────────────────────────────────────
+
+export interface EventHistoryEntry {
+  id: string; at: string;
+  /** event.created, event.updated, event.published, event.unpublished, event.cancelled, event.deleted, event.restored, event.completed */
+  action: string;
+  /** The staff member; null when the system did it. */
+  who: string | null;
+  details: (Record<string, unknown> & { clashes?: Clash[] }) | null;
 }
-export async function getTiers(eventId: string) {
-  const res = await apiClient.get(`/v1/events/${eventId}/tickets`); return res.data.data;
+export async function getEventHistory(id: string): Promise<EventHistoryEntry[]> {
+  const res = await apiClient.get(`/v1/events/${id}/history`); return res.data.data;
 }
-export async function createTier(eventId: string, data: Record<string, any>) {
-  const res = await apiClient.post(`/v1/events/${eventId}/tickets`, data); return res.data.data;
+
+// ── Categories (Business Setup) ──────────────────────────────────────────────
+
+export interface EventCategory {
+  id: string; business_id: string; name: string; description: string | null; colour: string | null;
+  display_order: number; status: 'active' | 'archived';
+  /** Events in the category (not deleted). */
+  events: number;
 }
-export async function getRegistrations(eventId: string, params?: Record<string, any>) {
-  const res = await apiClient.get(`/v1/events/${eventId}/registrations`, { params });
-  return { data: res.data.data, meta: res.data.meta };
-}
-export async function registerForEvent(eventId: string, data: Record<string, any>) {
-  const res = await apiClient.post(`/v1/events/${eventId}/register`, data); return res.data.data;
-}
-export async function getWaitlist(eventId: string) {
-  const res = await apiClient.get(`/v1/events/${eventId}/waitlist`); return res.data.data;
-}
-export async function getAttendees(eventId: string) {
-  const res = await apiClient.get(`/v1/events/${eventId}/attendees`); return res.data.data;
-}
-export async function checkInQr(eventId: string, referenceNumber: string) {
-  const res = await apiClient.post(`/v1/events/${eventId}/check-in/qr`, { reference_number: referenceNumber });
+export async function getEventCategories(opts?: { archived?: boolean }): Promise<EventCategory[]> {
+  const res = await apiClient.get('/v1/events/categories', { params: opts?.archived ? { archived: 'true' } : undefined });
   return res.data.data;
 }
-export async function getEventReport(eventId: string) {
-  const res = await apiClient.get(`/v1/events/${eventId}/reports`); return res.data.data;
+export async function createEventCategory(data: { name: string; description?: string | null; colour?: string | null; display_order?: number }): Promise<EventCategory> {
+  const res = await apiClient.post('/v1/events/categories', data); return res.data.data;
 }
-export async function getEventsSummary(params?: Record<string, any>) {
-  const res = await apiClient.get('/v1/events/reports/summary', { params }); return res.data.data;
-}
-export async function getSeries() {
-  const res = await apiClient.get('/v1/events/series'); return res.data.data;
-}
-export async function getRecurringTemplates() {
-  const res = await apiClient.get('/v1/events/recurring'); return res.data.data;
-}
-export async function getCommunications(eventId: string) {
-  const res = await apiClient.get(`/v1/events/${eventId}/communications`); return res.data.data;
-}
-export async function sendCommunication(eventId: string, data: Record<string, any>) {
-  const res = await apiClient.post(`/v1/events/${eventId}/communications`, data); return res.data.data;
+/** Archive a category with `status: 'archived'`; its events keep it. */
+export async function updateEventCategory(id: string, data: { name?: string; description?: string | null; colour?: string | null; display_order?: number; status?: 'active' | 'archived' }): Promise<EventCategory> {
+  const res = await apiClient.put(`/v1/events/categories/${id}`, data); return res.data.data;
 }
 
-// Export attendees
-export async function exportAttendees(eventId: string) {
-  const res = await apiClient.get(`/v1/events/${eventId}/attendees/export`, { responseType: 'blob' });
-  return res.data;
-}
+// ── Ticket prices ────────────────────────────────────────────────────────────
 
-// Facilitators
-export async function getFacilitators(eventId: string) {
-  const res = await apiClient.get(`/v1/events/${eventId}/facilitators`); return res.data.data;
+export type TierEligibility = 'all' | 'members_only' | 'first_time';
+export interface TicketTier {
+  id: string; event_id: string; name: string; description: string | null;
+  /** cents */
+  price: number; quantity_available: number | null; sold_count: number; eligibility_type: TierEligibility;
 }
-export async function addFacilitator(eventId: string, data: Record<string, any>) {
-  const res = await apiClient.post(`/v1/events/${eventId}/facilitators`, data); return res.data.data;
+export async function getTiers(eventId: string): Promise<TicketTier[]> {
+  const res = await apiClient.get(`/v1/events/${eventId}/tickets`); return res.data.data;
 }
-export async function removeFacilitator(eventId: string, facilitatorId: string) {
-  await apiClient.delete(`/v1/events/${eventId}/facilitators/${facilitatorId}`);
+export async function createTier(eventId: string, data: { name: string; price: number; quantity_available?: number | null; eligibility_type?: TierEligibility }): Promise<TicketTier> {
+  const res = await apiClient.post(`/v1/events/${eventId}/tickets`, data); return res.data.data;
 }
-
-// Ticket CRUD
-export async function updateTier(eventId: string, tierId: string, data: Record<string, any>) {
+export async function updateTier(eventId: string, tierId: string, data: { name?: string; price?: number; quantity_available?: number | null }): Promise<TicketTier> {
   const res = await apiClient.put(`/v1/events/${eventId}/tickets/${tierId}`, data); return res.data.data;
 }
-export async function deleteTier(eventId: string, tierId: string) {
+export async function deleteTier(eventId: string, tierId: string): Promise<void> {
   await apiClient.delete(`/v1/events/${eventId}/tickets/${tierId}`);
 }
 
-// Recurring events
-export async function getRecurringEvent(id: string) {
-  const res = await apiClient.get(`/v1/events/recurring/${id}`); return res.data.data;
-}
-export async function updateRecurringEvent(id: string, data: Record<string, any>) {
-  const res = await apiClient.put(`/v1/events/recurring/${id}`, data); return res.data.data;
-}
-export async function deleteRecurringEvent(id: string) {
-  await apiClient.delete(`/v1/events/recurring/${id}`);
-}
-export async function generateRecurringInstances(id: string) {
-  const res = await apiClient.post(`/v1/events/recurring/${id}/generate`); return res.data.data;
-}
-export async function cancelRecurringEvent(id: string) {
-  const res = await apiClient.put(`/v1/events/recurring/${id}/cancel`); return res.data.data;
-}
+// ── Who's coming ─────────────────────────────────────────────────────────────
 
-// Registration actions
-export async function cancelRegistration(registrationId: string) {
+export interface Registration {
+  id: string; event_id: string; customer_id: string; ticket_tier_id: string | null; tier_name: string | null;
+  status: 'pending' | 'confirmed' | 'cancelled' | 'attended' | 'no_show' | string;
+  reference_number: string; group_size: number; pay_at: 'online' | 'reception' | null;
+  /** 'door': recorded at the door of an event without registration. */
+  source: 'registered' | 'door';
+  checked_in_at: string | null; first_name: string | null; last_name: string | null; email: string | null;
+}
+export async function getRegistrations(eventId: string, params?: { status?: string; page?: number; limit?: number }): Promise<{ data: Registration[]; meta: ListMeta }> {
+  const res = await apiClient.get(`/v1/events/${eventId}/registrations`, { params });
+  return { data: res.data.data, meta: res.data.meta };
+}
+/** Staff register a customer of the event's business; 202 with `waitlisted` when the event is full. */
+export async function registerForEvent(eventId: string, data: {
+  customer_id: string; ticket_tier_id?: string | null; group_size?: number; pay_at?: 'online' | 'reception'; source?: 'registered' | 'door';
+}): Promise<Registration & { waitlisted?: boolean; position?: number; payment?: OnlinePayment }> {
+  const res = await apiClient.post(`/v1/events/${eventId}/register`, data); return res.data.data;
+}
+export async function cancelRegistration(registrationId: string): Promise<Registration> {
   const res = await apiClient.put(`/v1/events/registrations/${registrationId}/cancel`); return res.data.data;
 }
-export async function checkInRegistration(registrationId: string) {
+export async function checkInRegistration(registrationId: string): Promise<Registration> {
   const res = await apiClient.put(`/v1/events/registrations/${registrationId}/check-in`); return res.data.data;
 }
-export async function transferRegistration(registrationId: string, data: Record<string, any>) {
-  const res = await apiClient.put(`/v1/events/registrations/${registrationId}/transfer`, data); return res.data.data;
+/** Give the place to another customer of the event's business. */
+export async function transferRegistration(registrationId: string, customerId: string): Promise<Registration> {
+  const res = await apiClient.put(`/v1/events/registrations/${registrationId}/transfer`, { customer_id: customerId }); return res.data.data;
+}
+export async function checkInByReference(eventId: string, referenceNumber: string): Promise<Registration> {
+  const res = await apiClient.post(`/v1/events/${eventId}/check-in/qr`, { reference_number: referenceNumber });
+  return res.data.data;
+}
+export async function exportAttendees(eventId: string): Promise<Blob> {
+  const res = await apiClient.get(`/v1/events/${eventId}/attendees/export`, { responseType: 'blob' });
+  return res.data;
+}
+/** Reception: open the ticket's order so it can be paid through checkout. */
+export async function openRegistrationCheckout(registrationId: string): Promise<{ order_id: string; business_id: string }> {
+  const res = await apiClient.post(`/v1/events/registrations/${registrationId}/checkout`);
+  return res.data.data;
 }
 
-// Event series
-export async function updateSeries(id: string, data: Record<string, any>) {
-  const res = await apiClient.put(`/v1/events/series/${id}`, data); return res.data.data;
+export interface WaitlistEntry {
+  id: string; event_id: string; customer_id: string; position: number; status: 'waiting' | 'notified' | string;
+  first_name: string | null; last_name: string | null; email: string | null; created_at: string;
 }
-export async function deleteSeries(id: string) {
-  await apiClient.delete(`/v1/events/series/${id}`);
+export async function getWaitlist(eventId: string): Promise<WaitlistEntry[]> {
+  const res = await apiClient.get(`/v1/events/${eventId}/waitlist`); return res.data.data;
 }
-
-// Event types
-export async function createEventType(data: Record<string, any>) {
-  const res = await apiClient.post('/v1/events/types', data); return res.data.data;
-}
-export async function updateEventType(id: string, data: Record<string, any>) {
-  const res = await apiClient.put(`/v1/events/types/${id}`, data); return res.data.data;
-}
-export async function deleteEventType(id: string) {
-  await apiClient.delete(`/v1/events/types/${id}`);
-}
-
-// Waitlist
-export async function confirmWaitlist(waitlistId: string) {
+export async function confirmWaitlist(waitlistId: string): Promise<WaitlistEntry> {
   const res = await apiClient.put(`/v1/events/waitlist/${waitlistId}/confirm`); return res.data.data;
+}
+
+// ── Messages and figures ─────────────────────────────────────────────────────
+
+export interface Communication {
+  id: string; subject: string; content: string; communication_type: string; recipient_count: number | string; sent_at: string;
+}
+export async function getCommunications(eventId: string): Promise<Communication[]> {
+  const res = await apiClient.get(`/v1/events/${eventId}/communications`); return res.data.data;
+}
+export async function sendCommunication(eventId: string, data: { subject: string; content: string }): Promise<Communication> {
+  const res = await apiClient.post(`/v1/events/${eventId}/communications`, data); return res.data.data;
+}
+export interface EventReport {
+  registrations?: { confirmed?: number; cancelled?: number; total?: number };
+  revenue?: number; attendanceRate?: number; capacityUtilization?: number; waitlistSize?: number; cancellationRate?: number;
+}
+export async function getEventReport(eventId: string): Promise<EventReport> {
+  const res = await apiClient.get(`/v1/events/${eventId}/reports`); return res.data.data;
 }
 
 // ── Events for customers (THE-20) ────────────────────────────────────────────
@@ -175,9 +246,15 @@ export interface CustomerTier {
 }
 export interface CustomerEventSummary {
   id: string; slug: string; title: string; description: string | null;
-  start_time: string; end_time: string; location_name: string | null; event_type_name: string | null;
+  start_time: string; end_time: string;
+  /** The location's name, or the outside place's. */
+  location_name: string | null; place_kind: PlaceKind; place_address: string | null;
+  category_name: string | null;
   host_business_id: string | null; host_business_name: string | null; timezone: string; currency: string;
-  capacity: number; places_left: number; from_price: number | null; tiers: CustomerTier[];
+  /** null: no limit. */
+  capacity: number | null; places_left: number | null;
+  is_free: boolean; registration_required: boolean;
+  from_price: number | null; tiers: CustomerTier[];
   my_status?: 'registered' | 'awaiting_payment' | 'waitlisted' | null;
 }
 export interface CustomerRegistration {
@@ -204,14 +281,14 @@ export interface OnlinePayment {
   order_id: string; provider_reference: string; client_secret: string | null; publishable_key?: string; amount: number; currency: string;
 }
 
-export async function getCustomerEvents() {
-  const res = await apiClient.get('/v1/events/customer/events'); return res.data.data as CustomerEventSummary[];
+export async function getCustomerEvents(): Promise<CustomerEventSummary[]> {
+  const res = await apiClient.get('/v1/events/customer/events'); return res.data.data;
 }
-export async function getCustomerEvent(id: string) {
-  const res = await apiClient.get(`/v1/events/customer/events/${id}`); return res.data.data as CustomerEventDetail;
+export async function getCustomerEvent(id: string): Promise<CustomerEventDetail> {
+  const res = await apiClient.get(`/v1/events/customer/events/${id}`); return res.data.data;
 }
-export async function getMyEvents() {
-  const res = await apiClient.get('/v1/events/customer/my-events'); return res.data.data as MyEventRow[];
+export async function getMyEvents(): Promise<MyEventRow[]> {
+  const res = await apiClient.get('/v1/events/customer/my-events'); return res.data.data;
 }
 export async function payRegistration(registrationId: string, providerReference: string) {
   const res = await apiClient.post(`/v1/events/customer/registrations/${registrationId}/pay`, { provider_reference: providerReference });
@@ -224,8 +301,33 @@ export async function cancelMyRegistration(registrationId: string) {
 export async function leaveWaitlist(waitlistId: string) {
   const res = await apiClient.delete(`/v1/events/customer/waitlist/${waitlistId}`); return res.data.data;
 }
-/** Reception: open the ticket's order so it can be paid through checkout. */
-export async function openRegistrationCheckout(registrationId: string) {
-  const res = await apiClient.post(`/v1/events/registrations/${registrationId}/checkout`);
-  return res.data.data as { order_id: string; business_id: string };
+
+// ── Calendar ─────────────────────────────────────────────────────────────────
+
+/** An event as GET /bookings/calendar returns it, in `events` beside the appointments. */
+export interface CalendarEvent {
+  id: string; title: string; status: EventStatus; start_time: string; end_time: string;
+  category_id: string | null; category_name: string | null; category_colour: string | null;
+  place_kind: PlaceKind; location_id: string | null; location_name: string | null;
+  staff: Array<{ user_id: string; name: string | null; role: string }>;
+  resources: Array<{ resource_id: string; name: string }>;
+  capacity: number | null; registered: number; checked_in: number; headcount: number | null;
+  registration_required: boolean; check_in_required: boolean; is_free: boolean;
+}
+
+// ── Addresses ────────────────────────────────────────────────────────────────
+
+/** The New Event window, prefilled, returning to `returnTo` (a /bookings… address). */
+export function newEventPath(p: { date?: string; time?: string | null; staffId?: string; locationId?: string }, returnTo: string): string {
+  const q = new URLSearchParams();
+  if (p.date) q.set('date', p.date);
+  if (p.time) q.set('time', p.time);
+  if (p.staffId) q.set('staff', p.staffId);
+  if (p.locationId) q.set('location', p.locationId);
+  q.set('return', returnTo);
+  return `/bookings/events/new?${q.toString()}`;
+}
+/** An event's window, returning to `returnTo`. */
+export function eventPath(id: string, returnTo: string): string {
+  return `/bookings/events/${id}?return=${encodeURIComponent(returnTo)}`;
 }

@@ -335,7 +335,7 @@ describe('Calendar 11 Nov 2026 design', () => {
       />,
     );
     const g = container.querySelector('.gh') as HTMLElement;
-    expect(g.textContent).toBe('New · Massage 90 min09:30–11:00');
+    expect(g.textContent).toBe('New · Massage 90 min9:30 AM–11:00 AM');
     expect(g.style.height).toBe(`${(90 / 30) * 30 - 4}px`);
   });
 

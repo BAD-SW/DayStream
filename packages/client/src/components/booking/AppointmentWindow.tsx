@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation, Trans } from 'react-i18next';
 import i18n from '../../i18n';
-import { formatDay, formatDate } from '../../utils/format';
+import { formatDay, formatDate, formatClock, formatClockMinutes } from '../../utils/format';
+import { weekStart, weekdayOrder } from '../../utils/displayFormats';
 import * as bookingsApi from '../../api/bookings';
 import * as servicesApi from '../../api/services';
 import * as customersApi from '../../api/customers';
@@ -428,7 +429,7 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
   const groups: Array<[string, number, number]> = [['morning', 0, 720], ['afternoon', 720, 1020], ['evening', 1020, 1440]];
 
   const price = variant ? variant.price * (places(svc) ? parts : 1) : 0;
-  const when = chosen && variant && date ? `${dayLabel(date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${time}–${hhmm(toMin(time!) + variant.duration)}` : '';
+  const when = chosen && variant && date ? `${dayLabel(date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${formatClock(time!)}–${formatClockMinutes(toMin(time!) + variant.duration)}` : '';
   const whoBits = chosen ? [chosen.staff_id ? staffName(chosen) : '', multiLoc ? chosen.location_name || '' : ''].filter(Boolean).join(' · ') : '';
   const cName = walk ? (walkName || t('appt.walkIn')) : custName(customer);
 
@@ -515,7 +516,7 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
 
   // month grid
   const first = new Date(month + '-01T12:00:00Z');
-  const lead = (first.getUTCDay() + 6) % 7;
+  const lead = (first.getUTCDay() - weekStart() + 7) % 7;
   const nDays = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
   const shiftMonth = (n: number) => { const d = new Date(month + '-15T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); setMonth(d.toISOString().slice(0, 7)); };
 
@@ -580,7 +581,7 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
               <button type="button" className="arr" disabled={lockMove || walkInToday} onClick={() => shiftMonth(1)} aria-label={t('appt.nextMonth')}>›</button>
             </div>
             <div className="q-grid">
-              {Array.from({ length: 7 }, (_, i) => <span key={i} className="q-dow">{dayLabel(addDays('2024-01-01', i), { weekday: 'short' })}</span>)}
+              {weekdayOrder().map((wd) => <span key={wd} className="q-dow">{dayLabel(addDays('2024-01-01', (wd + 6) % 7), { weekday: 'short' })}</span>)}
               {Array.from({ length: lead }, (_, i) => <span key={'l' + i} />)}
               {Array.from({ length: nDays }, (_, i) => {
                 const d = `${month}-${String(i + 1).padStart(2, '0')}`;
@@ -611,14 +612,14 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
                         {ts.map((tm) => {
                           const arr = byTime.get(tm)!;
                           const sub = places(svc) ? t('appt.placesCount', { count: Math.max(...arr.map((c) => c.capacity_remaining ?? 0)) }) : hasStaff && staff === 'any' ? t('appt.staffCount', { count: new Set(arr.map((c) => c.staff_id)).size }) : '';
-                          return <button key={tm} type="button" className="ch q-time" aria-pressed={time === tm} disabled={lockMove && time !== tm} onClick={() => { setTime(tm); setPick(null); }}>{tm}{sub && <small>{sub}</small>}</button>;
+                          return <button key={tm} type="button" className="ch q-time" aria-pressed={time === tm} disabled={lockMove && time !== tm} onClick={() => { setTime(tm); setPick(null); }}>{formatClock(tm)}{sub && <small>{sub}</small>}</button>;
                         })}
                       </div>
                     )];
                   })}
                 </div>
               ) : <p className="mk-warn">{t('appt.nothingFreeDay')}</p>}
-              {time && dayLoaded && !atTime.length && <p className="mk-warn">{t(hasStaff ? (multiLoc ? 'appt.notFreeStaffLocation' : 'appt.notFreeStaff') : (multiLoc ? 'appt.notFreeLocation' : 'appt.notFree'), { time, service: svc.name, option: variant?.name })}</p>}
+              {time && dayLoaded && !atTime.length && <p className="mk-warn">{t(hasStaff ? (multiLoc ? 'appt.notFreeStaffLocation' : 'appt.notFreeStaff') : (multiLoc ? 'appt.notFreeLocation' : 'appt.notFree'), { time: formatClock(time), service: svc.name, option: variant?.name })}</p>}
               {time && hasStaff && staff === 'any' && atTime.length > 0 && (
                 <div className="q-pick">
                   <span className="q-lab">{t('appt.with')}</span>
@@ -660,7 +661,7 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
                           <div className="chips">
                             {cs.map((c) => { const tm = lhm(c.start_time); return (
                               <button key={c.start_time} type="button" className="ch q-time" aria-pressed={date === d && time === tm && (!c.staff_id || pick === c.staff_id)} disabled={lockMove}
-                                onClick={() => { setDate(d); setMonth(d.slice(0, 7)); setTime(tm); if (c.staff_id) setPick(c.staff_id); if (c.location_id && multiLoc) setLoc(c.location_id); setView('cal'); }}>{tm}</button>
+                                onClick={() => { setDate(d); setMonth(d.slice(0, 7)); setTime(tm); if (c.staff_id) setPick(c.staff_id); if (c.location_id && multiLoc) setLoc(c.location_id); setView('cal'); }}>{formatClock(tm)}</button>
                             ); })}
                           </div>
                         </div>

@@ -507,7 +507,7 @@ The calendar redesign made `/bookings` open the calendar for staff, which hid th
 
 ## 6. Gap 6: Scheduled events (Requirement 6)
 
-Requirements: requirements.md, Requirement 6 (criteria 1-21). An appointment is requested by a customer; an event is started by the business, which sets the time and place and invites customers (owner, 3 Dec 2026). Everything that exists for events today is test data, so tables are changed in place and nothing is converted.
+Requirements: requirements.md, Requirement 6 (criteria 1-22). An appointment is requested by a customer; an event is started by the business, which sets the time and place and invites customers (owner, 3 Dec 2026). Everything that exists for events today is test data, so tables are changed in place and nothing is converted.
 
 ### 6.1 Stages
 

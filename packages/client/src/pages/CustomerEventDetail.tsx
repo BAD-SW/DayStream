@@ -15,6 +15,7 @@ import * as eventsApi from '../api/events';
 import { apiClient } from '../api/client';
 import type { CustomerEventDetail as Detail, CustomerRegistration, OnlinePayment } from '../api/events';
 import { eventDateParts, refundWording } from './CustomerEvents';
+import { errorText } from '../components/events/eventHelpers';
 import './CustomerEvents.css';
 
 function hoursWording(h: number, t: TFunction) {
@@ -46,7 +47,7 @@ export function CustomerEventDetail() {
       const first = data.tiers.find((x) => x.available);
       setTierId((cur) => (cur && data.tiers.some((x) => x.id === cur && x.available) ? cur : first?.id || ''));
       if (!data.pay_options.online) setPayAt('reception');
-    } catch (e: any) { setError(e?.response?.data?.error || t('eventDetail.loadFailed')); }
+    } catch (e: unknown) { setError(errorText(e, t('eventDetail.loadFailed'))); }
     finally { setLoading(false); }
   }, [id]);
   useEffect(() => { load(); }, [load]);
@@ -58,24 +59,26 @@ export function CustomerEventDetail() {
   const s = eventDateParts(ev.start_time, tz);
   const e = eventDateParts(ev.end_time, tz);
   const tier = ev.tiers.find((x) => x.id === tierId);
-  const paid = !!tier && tier.price > 0;
+  const paid = !ev.is_free && !!tier && tier.price > 0;
   const subtotal = (tier?.price || 0) * people;
   const tax = paid ? Math.round(subtotal * ev.tax_rate / 10000) : 0;
-  const full = ev.places_left <= 0;
-  const maxPeople = Math.max(1, Math.min(10, full ? 10 : ev.places_left, tier?.places_left ?? 10));
+  const full = ev.places_left !== null && ev.places_left <= 0;
+  const maxPeople = Math.max(1, Math.min(10, full || ev.places_left === null ? 10 : ev.places_left, tier?.places_left ?? 10));
   const active = ev.my_registrations.filter((r) => r.status === 'confirmed' || r.status === 'pending');
   const waiting = ev.my_waitlist[0];
 
   // My own customer record for registering: the API resolves the person's record at the
   // hosting business; the one sent is the person's record at their own business.
+  // A free event has no tickets: it registers without a ticket_tier_id.
+  const needsTier = !(ev.is_free && ev.tiers.length === 0);
   const register = async () => {
-    if (!tier) return;
+    if (needsTier && !tier) return;
     setBusy(true); setError('');
     try {
       const me = await apiClient.get('/v1/profile/customer');
       const customerId = me.data.data?.id;
       const out = await eventsApi.registerForEvent(ev.id, {
-        customer_id: customerId, ticket_tier_id: tier.id, group_size: people, pay_at: paid ? payAt : undefined,
+        customer_id: customerId, ticket_tier_id: needsTier ? tier?.id : undefined, group_size: people, pay_at: paid ? payAt : undefined,
       });
       if (out.waitlisted) {
         setDone({ title: t('eventDetail.waitlistTitle'), text: t('eventDetail.waitlistText', { title: ev.title, position: out.position }) });
@@ -87,7 +90,7 @@ export function CustomerEventDetail() {
         setDone({ title: t('eventDetail.registeredTitle'), text: t('eventDetail.registeredText', { title: ev.title, date: s.date, time: s.time }) });
       }
       await load();
-    } catch (err: any) { setError(err?.response?.data?.error || t('eventDetail.registerFailed')); }
+    } catch (err: unknown) { setError(errorText(err, t('eventDetail.registerFailed'))); }
     finally { setBusy(false); }
   };
 
@@ -99,7 +102,7 @@ export function CustomerEventDetail() {
       setPayment(null);
       setDone({ title: t('eventDetail.registeredTitle'), text: t('eventDetail.paidText', { title: ev.title, date: s.date, time: s.time, amount: formatCurrency(payment.session.amount, ev.currency) }) });
       await load();
-    } catch (err: any) { setError(err?.response?.data?.error || t('eventDetail.payFailed')); await load(); }
+    } catch (err: unknown) { setError(errorText(err, t('eventDetail.payFailed'))); await load(); }
     finally { setBusy(false); }
   };
 
@@ -114,7 +117,7 @@ export function CustomerEventDetail() {
           : t('eventDetail.released', { title: ev.title }),
       });
       await load();
-    } catch (err: any) { setError(err?.response?.data?.error || t('eventDetail.cancelFailed')); }
+    } catch (err: unknown) { setError(errorText(err, t('eventDetail.cancelFailed'))); }
   };
 
   const policy = ev.cancellation.allowed && ev.cancellation.hours_before !== null
@@ -127,12 +130,12 @@ export function CustomerEventDetail() {
       {error && <Alert variant="error">{error}</Alert>}
       <div className="cev-detail">
         <div className="cev-panel">
-          {ev.event_type_name && <span className="cev-type">{ev.event_type_name}</span>}
+          {ev.category_name && <span className="cev-type">{ev.category_name}</span>}
           <h1 className="cev-title" style={{ fontSize: 'var(--page-title-size)' }}>{ev.title}</h1>
           <dl className="cev-facts">
             <dt>{t('eventDetail.date')}</dt><dd>{s.date}</dd>
             <dt>{t('eventDetail.time')}</dt><dd>{s.time}–{e.time}</dd>
-            {ev.location_name && <><dt>{t('eventDetail.location')}</dt><dd>{ev.location_name}</dd></>}
+            {ev.location_name && <><dt>{t('eventDetail.location')}</dt><dd>{ev.location_name}{ev.place_address ? <><br />{ev.place_address}</> : null}</dd></>}
             {ev.host_business_name && businessId !== ev.host_business_id && <><dt>{t('eventDetail.hostedBy')}</dt><dd>{ev.host_business_name}</dd></>}
           </dl>
           <h2 className="cev-h">{t('eventDetail.about')}</h2>
@@ -204,10 +207,10 @@ export function CustomerEventDetail() {
             <>
               <div className="cev-row" style={{ marginTop: 0 }}>
                 <h2 className="cev-h" style={{ margin: 0 }}>{t('eventDetail.register')}</h2>
-                <span className={full || ev.places_left <= 5 ? 'cev-spots cev-spots--low' : 'cev-spots'}>{full ? t('events.fullWaitlist') : t('events.spotsLeft', { count: ev.places_left })}</span>
+                <span className={full || (ev.places_left !== null && ev.places_left <= 5) ? 'cev-spots cev-spots--low' : 'cev-spots'}>{full ? t('events.fullWaitlist') : ev.places_left === null ? t('events:customer.noLimit') : t('events.spotsLeft', { count: ev.places_left })}</span>
               </div>
-              <span className="cev-label">{t('eventDetail.ticket')}</span>
-              <div className="cev-tiers" role="radiogroup" aria-label={t('eventDetail.ticket')}>
+              {needsTier && <span className="cev-label">{t('eventDetail.ticket')}</span>}
+              {needsTier && <div className="cev-tiers" role="radiogroup" aria-label={t('eventDetail.ticket')}>
                 {ev.tiers.length === 0 && <p className="cev-small">{t('eventDetail.noTickets')}</p>}
                 {ev.tiers.map((tr) => (
                   <label key={tr.id} className={`cev-tier${tr.id === tierId ? ' cev-tier--on' : ''}${tr.available ? '' : ' cev-tier--off'}`}>
@@ -218,7 +221,7 @@ export function CustomerEventDetail() {
                     <span>{tr.price > 0 ? formatCurrency(tr.price, ev.currency) : t('events.free')}</span>
                   </label>
                 ))}
-              </div>
+              </div>}
               <label className="cev-label" htmlFor="cev-people">{t('eventDetail.people')}</label>
               <select id="cev-people" className="cev-select" style={{ width: '100%' }} value={people} onChange={(x) => setPeople(Number(x.target.value))}>
                 {Array.from({ length: maxPeople }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n === 1 ? t('eventDetail.justMe') : n}</option>)}
@@ -243,7 +246,7 @@ export function CustomerEventDetail() {
                   </label>
                 </div>
               )}
-              <Button onClick={register} loading={busy} disabled={!tier} style={{ width: '100%' }}>
+              <Button onClick={register} loading={busy} disabled={needsTier && !tier} style={{ width: '100%' }}>
                 {full ? t('events.joinWaitlist') : paid && payAt === 'online' ? t('eventDetail.continueToPayment') : t('eventDetail.register')}
               </Button>
               <p className="cev-small">{t('eventDetail.fullNote')}</p>

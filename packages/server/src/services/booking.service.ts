@@ -752,6 +752,10 @@ async function checkStaffConflict(staffId: string, startTime: Date, endTime: Dat
 
   if (rows.length > 0) return true;
 
+  // An event the staff member is assigned to takes their time (spec 51, gap 6, criterion 14).
+  const { staffEventClash } = await import('./busy-times.service');
+  if (await staffEventClash(staffId, blockStart, blockEnd)) return true;
+
   // Also check slot holds
   const { rows: holds } = await adminPool.query(
     `SELECT id FROM apt_slot_holds
@@ -778,6 +782,10 @@ async function getResourceRemainingCapacity(resourceId: string, startTime: Date,
     'SELECT capacity FROM res_resources WHERE id = $1', [resourceId],
   );
   const capacity = resRows[0]?.capacity || 1;
+
+  // An event using the resource takes all of it (spec 51, gap 6, criterion 14).
+  const { resourceEventClash } = await import('./busy-times.service');
+  if (await resourceEventClash(resourceId, startTime, endTime)) return 0;
 
   // Get overlapping bookings
   const { rows: overlapping } = await adminPool.query(

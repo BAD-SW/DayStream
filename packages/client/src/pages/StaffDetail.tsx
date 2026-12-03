@@ -1,3 +1,5 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 import { askConfirm } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,20 +17,14 @@ import * as staffApi from '../api/staff';
 import * as payrollApi from '../api/payroll';
 import { formatDateOnly } from '../utils/date';
 import { formatCurrency } from '../utils/currency';
-import { formatDay, formatNumber, formatTime as formatClock, formatDateTime } from '../utils/format';
+import { weekdayOrder } from '../utils/displayFormats';
+import { formatDay, formatNumber, formatClock, formatDateTime } from '../utils/format';
 import type { StaffProfile, Qualification, AvailabilityPattern, AvailabilityOverride } from '../api/staff';
 import { BOOKINGS_VIEW_OPTIONS } from '../api/bookingsView';
 import type { BookingsView } from '../api/bookingsView';
 
 type Tab = 'profile' | 'qualifications' | 'availability' | 'calendar' | 'compensation';
 
-/** Format a time string (HH:mm or HH:mm:ss) in the format of the language shown */
-function formatTime(time: string): string {
-  const [h, m] = time.split(':');
-  const date = new Date();
-  date.setHours(parseInt(h), parseInt(m), 0);
-  return formatClock(date);
-}
 
 /** Labels on a row of a list kept as a draft. */
 function RowTags<T>({ row, edited }: { row: DraftRow<T>; edited?: boolean }) {
@@ -217,7 +213,7 @@ function ProfileTab({ staff, onUpdate }: { staff: StaffProfile; onUpdate: (s: St
           </div>
           <div style={styles.formGroup}>
             <label style={styles.label}>{t('create.hireDate')}</label>
-            <input type="date" style={{ ...styles.input, ...mark('hire_date') }} value={form.hire_date} onChange={(e) => setForm({ ...form, hire_date: e.target.value })} />
+            <DateInput style={{ ...styles.input, ...mark('hire_date') }} value={form.hire_date} onChange={(v) => setForm({ ...form, hire_date: v })} />
           </div>
         </div>
       </div>
@@ -306,8 +302,8 @@ function QualificationsTab({ staffId }: { staffId: string }) {
             <div style={styles.formGroup}><label style={styles.label}>{t('qual.name')}</label><input style={styles.input} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
             <div style={styles.formGroup}><label style={styles.label}>{t('qual.issuingBody')}</label><input style={styles.input} value={form.issuing_body} onChange={(e) => setForm({ ...form, issuing_body: e.target.value })} /></div>
             <div style={styles.formGroup}><label style={styles.label}>{t('qual.certNumber')}</label><input style={styles.input} value={form.certification_number} onChange={(e) => setForm({ ...form, certification_number: e.target.value })} /></div>
-            <div style={styles.formGroup}><label style={styles.label}>{t('qual.dateObtained')}</label><input type="date" style={styles.input} value={form.date_obtained} onChange={(e) => setForm({ ...form, date_obtained: e.target.value })} /></div>
-            <div style={styles.formGroup}><label style={styles.label}>{t('qual.expiryDate')}</label><input type="date" style={styles.input} value={form.expiry_date} onChange={(e) => setForm({ ...form, expiry_date: e.target.value })} /></div>
+            <div style={styles.formGroup}><label style={styles.label}>{t('qual.dateObtained')}</label><DateInput style={styles.input} value={form.date_obtained} onChange={(v) => setForm({ ...form, date_obtained: v })} /></div>
+            <div style={styles.formGroup}><label style={styles.label}>{t('qual.expiryDate')}</label><DateInput style={styles.input} value={form.expiry_date} onChange={(v) => setForm({ ...form, expiry_date: v })} /></div>
             <div style={styles.formGroup}>
               <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--font-size-sm)', fontWeight: 500, color: 'var(--color-text)', cursor: 'pointer', paddingTop: '20px' }}>
                 <input type="checkbox" checked={form.show_on_directory} onChange={(e) => setForm({ ...form, show_on_directory: e.target.checked })} style={{ width: '16px', height: '16px' }} /> {t('qual.showPublicly')}
@@ -485,8 +481,8 @@ function AvailabilityTab({ staffId }: { staffId: string }) {
             <h4 style={{ ...styles.cardTitle, fontSize: 'var(--font-size-base)' }}>{editingPatternKey ? t('avail.editPattern') : t('avail.newPattern')}</h4>
             <div style={styles.formGrid}>
               <div style={styles.formGroup}><label style={styles.label}>{t('avail.patternName')}</label><input style={styles.input} value={patternForm.name} onChange={(e) => setPatternForm({ ...patternForm, name: e.target.value })} /></div>
-              <div style={styles.formGroup}><label style={styles.label}>{t('avail.effectiveFromReq')}</label><input type="date" style={styles.input} value={patternForm.effective_from} onChange={(e) => setPatternForm({ ...patternForm, effective_from: e.target.value })} /></div>
-              <div style={styles.formGroup}><label style={styles.label}>{t('avail.effectiveTo')}</label><input type="date" style={styles.input} value={patternForm.effective_to} onChange={(e) => setPatternForm({ ...patternForm, effective_to: e.target.value })} placeholder={t('avail.ongoing')} /></div>
+              <div style={styles.formGroup}><label style={styles.label}>{t('avail.effectiveFromReq')}</label><DateInput style={styles.input} value={patternForm.effective_from} onChange={(v) => setPatternForm({ ...patternForm, effective_from: v })} /></div>
+              <div style={styles.formGroup}><label style={styles.label}>{t('avail.effectiveTo')}</label><DateInput style={styles.input} value={patternForm.effective_to} onChange={(v) => setPatternForm({ ...patternForm, effective_to: v })} aria-label={t('avail.effectiveTo')} /></div>
               <div style={styles.formGroup}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--font-size-sm)', fontWeight: 500, color: 'var(--color-text)', cursor: 'pointer', paddingTop: '20px' }}>
                   <input type="checkbox" checked={patternForm.is_default} onChange={(e) => setPatternForm({ ...patternForm, is_default: e.target.checked })} style={{ width: '16px', height: '16px' }} /> {t('avail.defaultPattern')}
@@ -496,7 +492,8 @@ function AvailabilityTab({ staffId }: { staffId: string }) {
 
             <div style={{ marginTop: 'var(--space-md)' }}>
               <label style={{ ...styles.label, marginBottom: '8px', display: 'block' }}>{t('avail.workingHours')}</label>
-              {dayNames.map((day, idx) => {
+              {weekdayOrder().map((idx) => {
+                const day = dayNames[idx];
                 const daySlots = patternSlots.filter((s) => s.day_of_week === idx);
                 return (
                   <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', minHeight: '36px' }}>
@@ -509,9 +506,9 @@ function AvailabilityTab({ staffId }: { staffId: string }) {
                           const slotIndex = patternSlots.indexOf(slot);
                           return (
                             <div key={slotIndex} style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                              <input type="time" style={{ ...styles.input, width: '110px', padding: '6px 8px', fontSize: 'var(--font-size-sm)' }} value={slot.start_time} onChange={(e) => updateSlot(slotIndex, 'start_time', e.target.value)} />
+                              <QuarterTimeInput aria-label={t('avail.startTime')} style={{ ...styles.input, width: '110px', padding: '6px 8px', fontSize: 'var(--font-size-sm)' }} value={slot.start_time} onChange={(v) => updateSlot(slotIndex, 'start_time', v)} />
                               <span style={{ color: 'var(--color-text-muted)' }}>–</span>
-                              <input type="time" style={{ ...styles.input, width: '110px', padding: '6px 8px', fontSize: 'var(--font-size-sm)' }} value={slot.end_time} onChange={(e) => updateSlot(slotIndex, 'end_time', e.target.value)} />
+                              <QuarterTimeInput aria-label={t('avail.endTime')} style={{ ...styles.input, width: '110px', padding: '6px 8px', fontSize: 'var(--font-size-sm)' }} value={slot.end_time} onChange={(v) => updateSlot(slotIndex, 'end_time', v)} />
                               <button style={styles.iconBtn} onClick={() => removeSlot(slotIndex)} title={t('detail.remove')}>×</button>
                             </div>
                           );
@@ -559,7 +556,7 @@ function AvailabilityTab({ staffId }: { staffId: string }) {
                         <div style={{ color: 'var(--color-text-muted)' }}>{t('avail.off')}</div>
                       ) : (
                         slots.map((s, i) => (
-                          <div key={i} style={{ color: 'var(--color-success, #2E7D32)' }}>{formatTime(s.start_time)}-{formatTime(s.end_time)}</div>
+                          <div key={i} style={{ color: 'var(--color-success, #2E7D32)' }}>{formatClock(s.start_time)}-{formatClock(s.end_time)}</div>
                         ))
                       )}
                     </div>
@@ -580,7 +577,7 @@ function AvailabilityTab({ staffId }: { staffId: string }) {
         {showOverrideForm && (
           <div style={{ ...styles.card, background: 'var(--color-background)', marginBottom: 'var(--space-md)' }}>
             <div style={styles.formGrid}>
-              <div style={styles.formGroup}><label style={styles.label}>{t('detail.dateRequired')}</label><input type="date" style={styles.input} value={overrideForm.override_date} onChange={(e) => setOverrideForm({ ...overrideForm, override_date: e.target.value })} /></div>
+              <div style={styles.formGroup}><label style={styles.label}>{t('detail.dateRequired')}</label><DateInput style={styles.input} value={overrideForm.override_date} onChange={(v) => setOverrideForm({ ...overrideForm, override_date: v })} /></div>
               <div style={styles.formGroup}>
                 <label style={styles.label}>{t('avail.overrideType')}</label>
                 <select style={styles.input} value={overrideForm.override_type} onChange={(e) => setOverrideForm({ ...overrideForm, override_type: e.target.value as any })}>
@@ -593,8 +590,8 @@ function AvailabilityTab({ staffId }: { staffId: string }) {
             </div>
             {overrideForm.override_type !== 'remove' && (
               <div style={{ ...styles.formGrid, marginTop: 'var(--space-sm)' }}>
-                <div style={styles.formGroup}><label style={styles.label}>{t('avail.startTime')}</label><input type="time" style={styles.input} value={overrideForm.start_time} onChange={(e) => setOverrideForm({ ...overrideForm, start_time: e.target.value })} /></div>
-                <div style={styles.formGroup}><label style={styles.label}>{t('avail.endTime')}</label><input type="time" style={styles.input} value={overrideForm.end_time} onChange={(e) => setOverrideForm({ ...overrideForm, end_time: e.target.value })} /></div>
+                <div style={styles.formGroup}><label style={styles.label}>{t('avail.startTime')}</label><QuarterTimeInput aria-label={t('avail.startTime')} style={styles.input} value={overrideForm.start_time} onChange={(v) => setOverrideForm({ ...overrideForm, start_time: v })} /></div>
+                <div style={styles.formGroup}><label style={styles.label}>{t('avail.endTime')}</label><QuarterTimeInput aria-label={t('avail.endTime')} style={styles.input} value={overrideForm.end_time} onChange={(v) => setOverrideForm({ ...overrideForm, end_time: v })} /></div>
               </div>
             )}
             <p style={{ ...styles.emptyText, marginTop: 'var(--space-sm)' }}>{t('detail.savedWithPage')}</p>
@@ -615,7 +612,7 @@ function AvailabilityTab({ staffId }: { staffId: string }) {
                   <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', textDecoration: r.deleted ? 'line-through' : 'none' }}>
                     <strong style={{ color: 'var(--color-text)' }}>{formatDateOnly(o.override_date)}</strong>
                     {o.override_type === 'remove' ? <Badge variant="warning">{t('avail.badgeDayOff')}</Badge> : o.override_type === 'add' ? <Badge variant="success">{t('avail.badgeExtra')}</Badge> : <Badge variant="info">{t('avail.badgeModified')}</Badge>}
-                    {o.override_type !== 'remove' && o.start_time && <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-success, #2E7D32)' }}>{formatTime(o.start_time)}–{formatTime(o.end_time!)}</span>}
+                    {o.override_type !== 'remove' && o.start_time && <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-success, #2E7D32)' }}>{formatClock(o.start_time)}–{formatClock(o.end_time!)}</span>}
                     {o.reason && <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-muted)' }}>({o.reason})</span>}
                     <RowTags row={r} />
                   </div>
@@ -951,11 +948,11 @@ function CompensationTab({ userId }: { userId: string | null }) {
             )}
             <div style={styles.formGroup}>
               <label style={styles.label}>{t('avail.effectiveFromReq')}</label>
-              <input type="date" style={styles.input} value={form.effective_from} onChange={(e) => setForm({ ...form, effective_from: e.target.value })} />
+              <DateInput style={styles.input} value={form.effective_from} onChange={(v) => setForm({ ...form, effective_from: v })} />
             </div>
             <div style={styles.formGroup}>
               <label style={styles.label}>{t('avail.effectiveTo')}</label>
-              <input type="date" style={styles.input} value={form.effective_to} onChange={(e) => setForm({ ...form, effective_to: e.target.value })} />
+              <DateInput style={styles.input} value={form.effective_to} onChange={(v) => setForm({ ...form, effective_to: v })} />
             </div>
           </div>
           <p style={{ ...styles.emptyText, marginTop: 'var(--space-sm)' }}>{t('detail.savedWithPage')}</p>

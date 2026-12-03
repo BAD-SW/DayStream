@@ -7,6 +7,7 @@ import { BusinessSettingsProvider } from './context/BusinessSettingsContext';
 import { ThemeProvider } from './design-system/themes/ThemeProvider';
 import { App } from './App';
 import { LanguageSync } from './components/LanguageSync';
+import { FormatsSync } from './components/FormatsSync';
 import { DialogHost } from './design-system/components/feedback/DialogHost';
 import { applyCachedBaseTheme } from './context/ThemeManager';
 import './i18n';
@@ -26,6 +27,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <AuthProvider>
         <ContextProvider>
           <LanguageSync />
+          <FormatsSync />
           <BusinessSettingsProvider>
             <ThemeProvider>
               <App />

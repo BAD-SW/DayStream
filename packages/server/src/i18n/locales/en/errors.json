@@ -1637,5 +1637,21 @@
   "translation.invalidLanguage": "That language is not one of this business's languages.",
   "translation.noKey": "Translation is not set up: the platform has no Google API key.",
   "translation.refused": "The translation service refused the request. It may be over its daily limit; try again later.",
-  "translation.failed": "The translation could not be made. Try again."
+  "translation.failed": "The translation could not be made. Try again.",
+  "event.titleRequired": "The event needs a title.",
+  "event.timesRequired": "Choose when the event starts and ends.",
+  "event.capacityInvalid": "The number of people must be a whole number of 1 or more, or no limit.",
+  "event.placeNameRequired": "Name the place where the event is held.",
+  "event.locationRequired": "Choose the location where the event is held, or an outside place.",
+  "event.locationNotFound": "Choose one of this business's locations.",
+  "event.paidEventNeedsCheckIn": "A paid event checks people in, so they can pay at the door.",
+  "event.resourceNotFound": "Choose resources of this business.",
+  "event.headcountInvalid": "The headcount must be a whole number of 0 or more.",
+  "eventCategories.nameRequired": "The category needs a name.",
+  "eventCategories.colourInvalid": "Choose a colour.",
+  "eventCategories.nameTaken": "There is already a category called {{name}}.",
+  "eventCategories.notFound": "Category not found",
+  "eventRegistration.chooseAPrice": "Choose one of the prices of this event.",
+  "events.businessIdRequired": "business_id is required",
+  "events.taxCategoryNotFound": "Tax category not found"
 }

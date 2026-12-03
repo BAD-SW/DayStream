@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { formatDate } from '../../utils/format';
+import { weekStart, weekdayOrder } from '../../utils/displayFormats';
 import './DayPicker.css';
 
 export type DayStatus = 'available' | 'unavailable' | 'closed';
@@ -14,9 +15,9 @@ interface DayPickerProps {
   onRetry?: () => void;
 }
 
-/** Short weekday names, Sunday first, in the language shown (2026-01-04 is a Sunday). */
+/** Short weekday names in the person's week order, in the language shown (2026-01-04 is a Sunday). */
 function weekdayLabels(): string[] {
-  return Array.from({ length: 7 }, (_, i) => formatDate(new Date(2026, 0, 4 + i), { weekday: 'short' }));
+  return weekdayOrder().map((wd) => formatDate(new Date(2026, 0, 4 + wd), { weekday: 'short' }));
 }
 
 /** Maps a day's status to the CSS variable that colours its cell. */
@@ -54,7 +55,7 @@ function monthLabel(month: string): string {
 
 function buildGridCells(viewedMonth: string): Array<string | null> {
   const [year, mon] = viewedMonth.split('-').map(Number);
-  const leading = new Date(year, mon - 1, 1).getDay(); // 0=Sun
+  const leading = (new Date(year, mon - 1, 1).getDay() - weekStart() + 7) % 7;
   const daysInMonth = new Date(year, mon, 0).getDate();
   const cells: Array<string | null> = [];
   for (let i = 0; i < leading; i++) cells.push(null);

@@ -14,6 +14,11 @@ interface RegisterInput {
    * card is confirmed; 'reception' holds it until the event starts. Default 'reception'.
    */
   payAt?: 'online' | 'reception';
+  /**
+   * 'door': a person staff record at an event without registration, as they arrive (criterion 7);
+   * they are checked in at once when the event checks in.
+   */
+  source?: 'registered' | 'door';
 }
 
 /** A registration that takes a place: confirmed, or pending and still held. */
@@ -66,9 +71,16 @@ export async function registerForEvent(
        WHERE event_id = $1 AND ${HOLDS_PLACE}`,
       [eventId],
     );
-    if (countRows[0].count + groupSize > event.capacity) {
+    // No capacity: no limit on the number of people (criterion 6).
+    if (event.capacity !== null && countRows[0].count + groupSize > event.capacity) {
       await client.query('ROLLBACK');
       throw new Error(msg('errors:eventRegistration.eventIsAtCapacity'));
+    }
+
+    // A paid event is registered for with one of its prices (criterion 9).
+    if (!event.is_free && !input.ticketTierId) {
+      await client.query('ROLLBACK');
+      throw new Error(msg('errors:eventRegistration.chooseAPrice'));
     }
 
     // Check ticket tier availability if specified
@@ -104,11 +116,13 @@ export async function registerForEvent(
       : payAt === 'online' ? new Date(Date.now() + ONLINE_HOLD_MS).toISOString()
       : new Date(event.start_time).toISOString();
 
+    const source = input.source === 'door' ? 'door' : 'registered';
+    const checkedInNow = source === 'door' && event.check_in_required;
     const { rows } = await client.query(
       `INSERT INTO evt_registrations (
          event_id, customer_id, ticket_tier_id, reference_number,
-         status, group_size, attendee_info, hold_expires_at, pay_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         status, group_size, attendee_info, hold_expires_at, pay_at, source, checked_in_at, check_in_method
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        RETURNING *`,
       [
         eventId,
@@ -120,6 +134,9 @@ export async function registerForEvent(
         input.attendeeInfo ? JSON.stringify(input.attendeeInfo) : null,
         holdExpiresAt,
         payAt,
+        source,
+        checkedInNow ? new Date().toISOString() : null,
+        checkedInNow ? 'manual' : null,
       ],
     );
 
@@ -192,6 +209,8 @@ export async function transferRegistration(id: string, newCustomerId: string, te
      FROM evt_events e
      WHERE er.id = $1 AND er.event_id = e.id AND e.tenant_id = $3
        AND er.status = 'confirmed'
+       -- the new person is a customer of the event's business (spec 51, gap 6, criterion 12)
+       AND EXISTS (SELECT 1 FROM cus_customers c WHERE c.id::text = $2 AND c.business_id = e.business_id AND c.status = 'active')
      RETURNING er.*`,
     [id, newCustomerId, tenantId],
   );

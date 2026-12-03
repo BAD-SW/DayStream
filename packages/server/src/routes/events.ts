@@ -7,10 +7,8 @@ import { adminPool } from '../db/pool';
 import { requirePermission } from '../auth/permissions';
 import { validate } from '../middleware/validate';
 import { success, error } from '../utils/response';
-import * as eventTypesService from '../services/event-types.service';
+import * as categoriesService from '../services/event-categories.service';
 import * as eventService from '../services/event.service';
-import * as recurringService from '../services/recurring-events.service';
-import * as seriesService from '../services/event-series.service';
 import * as ticketsService from '../services/event-tickets.service';
 import * as registrationService from '../services/event-registration.service';
 import * as waitlistService from '../services/event-waitlist.service';
@@ -22,63 +20,28 @@ import { msg, isMessage, messageHas } from '../i18n';
 
 export const eventsRouter = Router();
 
-// ============================================================
-// Public Calendar (no auth required)
-// ============================================================
-
-eventsRouter.get('/calendar', async (req: Request, res: Response) => {
-  try {
-    const tenantId = req.query.tenant_id as string;
-    if (!tenantId) { error(res, msg('errors:events.tenantIdRequired'), 'VALIDATION_ERROR', 400); return; }
-    const result = await eventService.getEvents(tenantId, {
-      status: 'published',
-      startDate: req.query.start_date as string || new Date().toISOString(),
-      eventTypeId: req.query.event_type_id as string,
-      search: req.query.search as string,
-      page: req.query.page ? parseInt(req.query.page as string, 10) : 1,
-      limit: req.query.limit ? parseInt(req.query.limit as string, 10) : 20,
-    });
-    const visible = result.events.map((e: any) => ({
-      id: e.id, slug: e.slug, title: e.title, description: e.description, start_time: e.start_time, end_time: e.end_time,
-      location_name: e.location_name, capacity: e.capacity, tags: e.tags, event_type_id: e.event_type_id, status: e.status,
-    }));
-    success(res, visible, { page: result.page, limit: result.limit, total: result.total });
-  } catch (err: any) { console.error('Failed to load calendar', err?.message || err); error(res, msg('errors:events.failedToLoadCalendar'), 'INTERNAL_ERROR', 500); }
-});
-
-eventsRouter.get('/calendar/:slug', async (req: Request, res: Response) => {
-  try {
-    const tenantId = req.query.tenant_id as string;
-    if (!tenantId) { error(res, msg('errors:events.tenantIdRequired'), 'VALIDATION_ERROR', 400); return; }
-    const { rows } = await (await import('../db/pool')).adminPool.query(
-      `SELECT e.*, et.name AS event_type_name FROM evt_events e
-       LEFT JOIN evt_types et ON et.id = e.event_type_id
-       WHERE e.slug = $1 AND e.tenant_id = $2 AND e.status = 'published' AND e.deleted_at IS NULL`, [req.params.slug, tenantId]);
-    if (rows.length === 0) { error(res, msg('errors:events.eventNotFound'), 'NOT_FOUND', 404); return; }
-    // Load tiers
-    const tiers = await ticketsService.getTiers(rows[0].id);
-    success(res, { ...rows[0], tiers });
-  } catch (err: any) { console.error('Failed to load event', err?.message || err); error(res, msg('errors:events.failedToLoadEvent'), 'INTERNAL_ERROR', 500); }
-});
-
-// ============================================================
-// Authenticated routes
-// ============================================================
-
 eventsRouter.use(authenticate);
 eventsRouter.use(tenantContext);
 
-// Events belong to an organisation. Every record addressed by id on these routes must be one of
-// the caller's organisation, or it does not exist for them. (Registrations, attendees and
-// tickets of any organisation's event could be read and changed by its id.)
+// Every event belongs to one business (spec 51, gap 6, criterion 12). A record addressed by id on these
+// routes must be of the business the request works in (its business_id, which tenantContext has checked
+// the caller may use), or it does not exist for them. A customer's own routes (/customer/...) check the
+// customer's records themselves.
 const UUID = /^[0-9a-f-]{36}$/i;
-function inOwnTenant(sql: string, what: string) {
+function requestBusinessId(req: Request): string | null {
+  const id = (req.query.business_id || req.body?.business_id) as string | undefined;
+  return id && UUID.test(id) ? id : null;
+}
+function inOwnBusiness(sql: string, what: string) {
   return (req: Request, res: Response, next: NextFunction, id: string): void => {
     (async () => {
       const authReq = req as AuthenticatedRequest;
-      const { rows } = UUID.test(id || '') ? await adminPool.query(sql, [id]) : { rows: [] as any[] };
+      const { rows } = UUID.test(id || '') ? await adminPool.query(sql, [id]) : { rows: [] as Array<{ tenant_id: string; business_id: string }> };
+      const row = rows[0];
       const scope = await callerScope(authReq.user.sub);
-      if (!rows[0] || (scope?.level !== 'system' && rows[0].tenant_id !== authReq.tenantId)) {
+      const sameTenant = !!row && (scope?.level === 'system' || row.tenant_id === authReq.tenantId);
+      const customerRoute = req.path.startsWith('/customer/');
+      if (!sameTenant || (!customerRoute && row.business_id !== requestBusinessId(req))) {
         res.status(404).json({ error: msg('errors:events.notFound', { what }), code: 'NOT_FOUND' });
         return;
       }
@@ -86,14 +49,21 @@ function inOwnTenant(sql: string, what: string) {
     })().catch(next);
   };
 }
-eventsRouter.param('id', inOwnTenant(
-  `SELECT tenant_id FROM evt_events WHERE id = $1 UNION ALL SELECT tenant_id FROM evt_recurring_templates WHERE id = $1
-   UNION ALL SELECT tenant_id FROM evt_series WHERE id = $1 UNION ALL SELECT tenant_id FROM evt_types WHERE id = $1`, 'Event'));
-eventsRouter.param('rid', inOwnTenant('SELECT e.tenant_id FROM evt_registrations r JOIN evt_events e ON e.id = r.event_id WHERE r.id = $1', 'Registration'));
-eventsRouter.param('wid', inOwnTenant('SELECT e.tenant_id FROM evt_waitlist w JOIN evt_events e ON e.id = w.event_id WHERE w.id = $1', 'Waitlist entry'));
+eventsRouter.param('id', inOwnBusiness('SELECT tenant_id, business_id FROM evt_events WHERE id = $1', 'Event'));
+eventsRouter.param('cid', inOwnBusiness('SELECT tenant_id, business_id FROM evt_categories WHERE id = $1', 'Category'));
+eventsRouter.param('rid', inOwnBusiness('SELECT e.tenant_id, e.business_id FROM evt_registrations r JOIN evt_events e ON e.id = r.event_id WHERE r.id = $1', 'Registration'));
+eventsRouter.param('wid', inOwnBusiness('SELECT e.tenant_id, e.business_id FROM evt_waitlist w JOIN evt_events e ON e.id = w.event_id WHERE w.id = $1', 'Waitlist entry'));
 
+/** The business of a staff request (required on the staff routes). */
+function businessOf(req: Request, res: Response): string | null {
+  const id = requestBusinessId(req);
+  if (!id) error(res, msg('errors:events.businessIdRequired'), 'VALIDATION_ERROR', 400);
+  return id;
+}
+
+// Events are part of Bookings (gap 6): staff who may change bookings manage events.
 const canManageEvents = (req: Request): boolean =>
-  ((req as AuthenticatedRequest).user.permissions || []).some((p: string) => p === 'events:*' || p === '*:*');
+  ((req as AuthenticatedRequest).user.permissions || []).some((p: string) => p === 'bookings:*' || p === '*:*');
 
 function customerEventError(res: Response, err: any, fallback: string): void {
   if (err instanceof customerEvents.CustomerEventError) { error(res, err.message, err.code, err.status); return; }
@@ -209,7 +179,7 @@ eventsRouter.delete('/customer/waitlist/:wid', async (req: Request, res: Respons
 
 // Reception takes the payment of a place held for payment at reception: the ticket's order
 // is opened in the hosting business and paid through checkout, which confirms the place.
-eventsRouter.post('/registrations/:rid/checkout', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.post('/registrations/:rid/checkout', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
     const authReq = req as AuthenticatedRequest;
     const { rows } = await adminPool.query('SELECT status, ticket_tier_id FROM evt_registrations WHERE id = $1', [req.params.rid]);
@@ -220,140 +190,43 @@ eventsRouter.post('/registrations/:rid/checkout', requirePermission('events:*'),
 });
 
 // ============================================================
-// Event Types (before /:id)
+// Categories (before /:id): a business's own, in place of event types (criterion 11)
 // ============================================================
 
-eventsRouter.get('/types', requirePermission('events:read'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const types = await eventTypesService.getEventTypes(authReq.tenantId);
-    success(res, types);
-  } catch (err: any) { console.error('Failed to list event types', err?.message || err); error(res, msg('errors:events.failedToListEventTypes'), 'INTERNAL_ERROR', 500); }
+function categoryError(res: Response, err: unknown, fallback: string): void {
+  if (err instanceof categoriesService.EventCategoryError) { error(res, err.message, err.code, err.status); return; }
+  console.error(fallback, (err as Error)?.message || err);
+  error(res, fallback, 'INTERNAL_ERROR', 500);
+}
+
+eventsRouter.get('/categories', requirePermission('bookings:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try { success(res, await categoriesService.listCategories(businessId, { includeArchived: req.query.archived === 'true' })); }
+  catch (err) { categoryError(res, err, 'Failed to list categories'); }
 });
 
-eventsRouter.post('/types', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const type = await eventTypesService.createEventType(authReq.tenantId, req.body);
-    success(res, type, undefined, 201);
-  } catch (err: any) {
-    if ((isMessage(err.message, 'errors:customers.failedToGetPossibleDuplicates') || err.message?.includes('duplicate')) || messageHas(err.message, 'unique')) error(res, msg('errors:events.aTypeWithThisNameAlready'), 'DUPLICATE', 409);
-    else if (err.code === 'NAME_REQUIRED') error(res, err.message, 'VALIDATION_ERROR', 400);
-    else { console.error('Failed to create event type', err?.message || err); error(res, msg('errors:events.failedToCreateType'), 'INTERNAL_ERROR', 500); }
-  }
+eventsRouter.post('/categories', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const authReq = req as AuthenticatedRequest;
+  try { success(res, await categoriesService.createCategory(authReq.tenantId, businessId, req.body, authReq.user.sub), undefined, 201); }
+  catch (err) { categoryError(res, err, 'Failed to create the category'); }
 });
 
-eventsRouter.put('/types/:id', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.put('/categories/:cid', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const authReq = req as AuthenticatedRequest;
   try {
-    const authReq = req as AuthenticatedRequest;
-    const type = await eventTypesService.updateEventType(req.params.id, authReq.tenantId, req.body);
-    if (!type) { error(res, msg('errors:events.typeNotFound'), 'NOT_FOUND', 404); return; }
-    success(res, type);
-  } catch (err: any) { console.error('Failed to update type', err?.message || err); error(res, msg('errors:events.failedToUpdateType'), 'INTERNAL_ERROR', 500); }
-});
-
-// ============================================================
-// Recurring Events (before /:id)
-// ============================================================
-
-eventsRouter.get('/recurring', requirePermission('events:read'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const templates = await recurringService.getTemplates(authReq.tenantId);
-    success(res, templates);
-  } catch (err: any) { console.error('Failed to list templates', err?.message || err); error(res, msg('errors:events.failedToListTemplates'), 'INTERNAL_ERROR', 500); }
-});
-
-eventsRouter.post('/recurring', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const template = await recurringService.createTemplate({ ...req.body, tenantId: authReq.tenantId, createdBy: authReq.user.sub });
-    success(res, template, undefined, 201);
-  } catch (err: any) { console.error('Failed to create template', err?.message || err); error(res, msg('errors:events.failedToCreateTemplate'), 'INTERNAL_ERROR', 500); }
-});
-
-eventsRouter.put('/recurring/:id', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const template = await recurringService.updateTemplate(req.params.id, authReq.tenantId, req.body);
-    if (!template) { error(res, msg('errors:events.templateNotFound'), 'NOT_FOUND', 404); return; }
-    success(res, template);
-  } catch (err: any) { console.error('Failed to update template', err?.message || err); error(res, msg('errors:events.failedToUpdateTemplate'), 'INTERNAL_ERROR', 500); }
-});
-
-eventsRouter.put('/recurring/:id/cancel', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const template = await recurringService.cancelTemplate(req.params.id, authReq.tenantId);
-    success(res, template);
-  } catch (err: any) { error(res, err.message || 'Failed to cancel', 'NOT_FOUND', 404); }
-});
-
-eventsRouter.post('/recurring/:id/generate', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const instances = await recurringService.generateInstances(req.params.id, authReq.tenantId);
-    success(res, instances, undefined, 201);
-  } catch (err: any) { error(res, err.message || 'Failed to generate', 'INTERNAL_ERROR', 500); }
-});
-
-// ============================================================
-// Event Series (before /:id)
-// ============================================================
-
-eventsRouter.get('/series', requirePermission('events:read'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const series = await seriesService.getSeries(authReq.tenantId);
-    success(res, series);
-  } catch (err: any) { console.error('Failed to list series', err?.message || err); error(res, msg('errors:events.failedToListSeries'), 'INTERNAL_ERROR', 500); }
-});
-
-eventsRouter.post('/series', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const s = await seriesService.createSeries(authReq.tenantId, req.body);
-    success(res, s, undefined, 201);
-  } catch (err: any) { console.error('Failed to create series', err?.message || err); error(res, msg('errors:events.failedToCreateSeries'), 'INTERNAL_ERROR', 500); }
-});
-
-eventsRouter.get('/series/:id', requirePermission('events:read'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const s = await seriesService.getSeriesById(req.params.id, authReq.tenantId);
-    if (!s) { error(res, msg('errors:events.seriesNotFound'), 'NOT_FOUND', 404); return; }
-    success(res, s);
-  } catch (err: any) { console.error('Failed to get series', err?.message || err); error(res, msg('errors:events.failedToGetSeries'), 'INTERNAL_ERROR', 500); }
-});
-
-eventsRouter.put('/series/:id', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const s = await seriesService.updateSeries(req.params.id, authReq.tenantId, req.body);
-    if (!s) { error(res, msg('errors:events.seriesNotFound'), 'NOT_FOUND', 404); return; }
-    success(res, s);
-  } catch (err: any) { console.error('Failed to update series', err?.message || err); error(res, msg('errors:events.failedToUpdateSeries'), 'INTERNAL_ERROR', 500); }
-});
-
-// ============================================================
-// Reports (before /:id)
-// ============================================================
-
-eventsRouter.get('/reports/summary', requirePermission('events:read'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const startDate = req.query.start_date as string || new Date(Date.now() - 30 * 86400000).toISOString();
-    const endDate = req.query.end_date as string || new Date().toISOString();
-    const summary = await reportsService.getEventsSummary(authReq.tenantId, startDate, endDate);
-    success(res, summary);
-  } catch (err: any) { console.error('Failed to get summary', err?.message || err); error(res, msg('errors:events.failedToGetSummary'), 'INTERNAL_ERROR', 500); }
+    const category = await categoriesService.updateCategory(req.params.cid, authReq.tenantId, businessId, req.body, authReq.user.sub);
+    if (!category) { error(res, msg('errors:eventCategories.notFound'), 'NOT_FOUND', 404); return; }
+    success(res, category);
+  } catch (err) { categoryError(res, err, 'Failed to save the category'); }
 });
 
 // ============================================================
 // Registration management (before /:id to avoid conflict)
 // ============================================================
 
-eventsRouter.put('/registrations/:rid/cancel', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.put('/registrations/:rid/cancel', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
     const authReq = req as AuthenticatedRequest;
     const reg = await registrationService.cancelRegistration(req.params.rid, authReq.tenantId);
@@ -362,7 +235,7 @@ eventsRouter.put('/registrations/:rid/cancel', requirePermission('events:*'), as
   } catch (err: any) { error(res, err.message || 'Failed to cancel', 'NOT_FOUND', 404); }
 });
 
-eventsRouter.put('/registrations/:rid/transfer', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.put('/registrations/:rid/transfer', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
     const authReq = req as AuthenticatedRequest;
     const reg = await registrationService.transferRegistration(req.params.rid, req.body.customer_id, authReq.tenantId);
@@ -370,7 +243,7 @@ eventsRouter.put('/registrations/:rid/transfer', requirePermission('events:*'), 
   } catch (err: any) { error(res, err.message || 'Failed to transfer', 'NOT_FOUND', 404); }
 });
 
-eventsRouter.put('/registrations/:rid/check-in', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.put('/registrations/:rid/check-in', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
     const reg = await checkinService.checkInManual(req.params.rid);
     success(res, reg);
@@ -379,7 +252,7 @@ eventsRouter.put('/registrations/:rid/check-in', requirePermission('events:*'), 
 
 // Waitlist confirm
 // A paid ticket is held as "pending" until it is paid; staff confirm it when the money is in.
-eventsRouter.put('/registrations/:rid/confirm', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.put('/registrations/:rid/confirm', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try { success(res, await registrationService.confirmRegistration(req.params.rid)); }
   catch (err: any) { error(res, err.message || 'Failed to confirm', 'CONFLICT', 409); }
 });
@@ -398,178 +271,192 @@ eventsRouter.put('/waitlist/:wid/confirm', async (req: Request, res: Response) =
 });
 
 // ============================================================
-// Event CRUD
+// Events: one business's, with their settings, staff and resources (criteria 3-12)
 // ============================================================
 
-eventsRouter.get('/', requirePermission('events:read'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const result = await eventService.getEvents(authReq.tenantId, {
-      eventTypeId: req.query.event_type_id as string,
-      status: req.query.status as string,
-      startDate: req.query.start_date as string,
-      endDate: req.query.end_date as string,
-      search: req.query.search as string,
-      deleted: req.query.deleted === 'true',
-      page: req.query.page ? parseInt(req.query.page as string, 10) : 1,
-      limit: req.query.limit ? parseInt(req.query.limit as string, 10) : 20,
-    });
-    success(res, result.events, { page: result.page, limit: result.limit, total: result.total });
-  } catch (err: any) { console.error('Failed to list events', err?.message || err); error(res, msg('errors:events.failedToListEvents'), 'INTERNAL_ERROR', 500); }
-});
+function eventError(res: Response, err: unknown, fallback: string): void {
+  if (err instanceof eventService.EventChangeError) { error(res, err.message, err.code, err.status); return; }
+  if (err instanceof categoriesService.EventCategoryError) { error(res, err.message, err.code, err.status); return; }
+  console.error(fallback, (err as Error)?.message || err);
+  error(res, fallback, 'INTERNAL_ERROR', 500);
+}
 
-// An event's tax category must be one of a business of the organisation (THE-20).
-async function taxCategoryProblem(req: Request): Promise<string | null> {
+const staffSchema = Joi.object({ user_id: Joi.string().uuid().required(), role: Joi.string().valid('lead', 'assistant') });
+const eventFields = {
+  title: Joi.string().trim().min(1).max(200),
+  description: Joi.string().allow('', null).max(10000),
+  category_id: Joi.string().uuid().allow(null, ''),
+  start_time: Joi.string().isoDate(),
+  end_time: Joi.string().isoDate(),
+  place_kind: Joi.string().valid('location', 'outside'),
+  location_id: Joi.string().uuid().allow(null, ''),
+  place_name: Joi.string().allow('', null).max(200),
+  place_address: Joi.string().allow('', null).max(500),
+  capacity: Joi.number().integer().min(1).allow(null),
+  registration_required: Joi.boolean(),
+  check_in_required: Joi.boolean(),
+  is_free: Joi.boolean(),
+  tax_category_id: Joi.string().uuid().allow(null, ''),
+  cover_image_path: Joi.string().allow('', null).max(500),
+  tags: Joi.array().items(Joi.string().max(50)).max(20).allow(null),
+  cancellation_policy: Joi.string().allow('', null).max(2000),
+  staff: Joi.array().items(staffSchema).max(20),
+  resource_ids: Joi.array().items(Joi.string().uuid()).max(20),
+};
+const createEventSchema = Joi.object({ ...eventFields, title: eventFields.title.required(), start_time: eventFields.start_time.required(), end_time: eventFields.end_time.required(), business_id: Joi.string().uuid() });
+const updateEventSchema = Joi.object({ ...eventFields, business_id: Joi.string().uuid() }).min(1);
+
+// An event's tax category must be one of its business's (THE-20).
+async function taxCategoryProblem(req: Request, businessId: string): Promise<string | null> {
   const id = req.body.tax_category_id;
   if (id === undefined || id === null || id === '') return null;
   const { rows } = UUID.test(id) ? await adminPool.query(
-    `SELECT 1 FROM svc_tax_categories tc JOIN sys_businesses b ON b.id = tc.business_id WHERE tc.id = $1 AND b.tenant_id = $2`,
-    [id, (req as AuthenticatedRequest).tenantId]) : { rows: [] as any[] };
-  return rows.length ? null : 'Tax category not found';
+    'SELECT 1 FROM svc_tax_categories WHERE id = $1 AND business_id = $2', [id, businessId]) : { rows: [] as unknown[] };
+  return rows.length ? null : msg('errors:events.taxCategoryNotFound');
 }
 
-eventsRouter.post('/', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.get('/', requirePermission('bookings:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
   try {
-    const authReq = req as AuthenticatedRequest;
-    // Every event has a type (evt_events.event_type_id is required).
-    if (!req.body.event_type_id || !UUID.test(String(req.body.event_type_id))) { error(res, msg('errors:events.chooseAnEventType'), 'VALIDATION_ERROR', 400); return; }
-    const taxProblem = await taxCategoryProblem(req);
-    if (taxProblem) { error(res, taxProblem, 'VALIDATION_ERROR', 400); return; }
-    const event = await eventService.createEvent({
-      tenantId: authReq.tenantId, eventTypeId: req.body.event_type_id,
-      title: req.body.title, description: req.body.description,
-      startTime: req.body.start_time, endTime: req.body.end_time,
-      locationId: req.body.location_id, locationName: req.body.location_name,
-      capacity: req.body.capacity, minAttendees: req.body.min_attendees,
-      tags: req.body.tags, customFields: req.body.custom_fields,
-      cancellationPolicy: req.body.cancellation_policy,
-      coverImagePath: req.body.cover_image_path, createdBy: authReq.user.sub,
-      taxCategoryId: req.body.tax_category_id || null,
+    const result = await eventService.getEvents(businessId, {
+      categoryId: req.query.category_id as string, status: req.query.status as string,
+      from: req.query.from as string, to: req.query.to as string, search: req.query.search as string,
+      staffId: req.query.staff_id as string, deleted: req.query.deleted === 'true',
+      page: req.query.page ? parseInt(req.query.page as string, 10) : 1,
+      limit: req.query.limit ? parseInt(req.query.limit as string, 10) : 50,
     });
-    success(res, event, undefined, 201);
-  } catch (err: any) { console.error('Failed to create event', err?.message || err); error(res, msg('errors:events.failedToCreateEvent'), 'INTERNAL_ERROR', 500); }
+    success(res, result.events, { page: result.page, limit: result.limit, total: result.total });
+  } catch (err) { eventError(res, err, msg('errors:events.failedToListEvents')); }
 });
 
-eventsRouter.get('/:id', requirePermission('events:read'), async (req: Request, res: Response) => {
+eventsRouter.post('/', requirePermission('bookings:*'), validate(createEventSchema), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const authReq = req as AuthenticatedRequest;
   try {
-    const authReq = req as AuthenticatedRequest;
-    const event = await eventService.getEventById(req.params.id, authReq.tenantId);
-    if (!event) { error(res, msg('errors:events.eventNotFound'), 'NOT_FOUND', 404); return; }
-    success(res, event);
-  } catch (err: any) { console.error('Failed to get event', err?.message || err); error(res, msg('errors:events.failedToGetEvent'), 'INTERNAL_ERROR', 500); }
-});
-
-eventsRouter.put('/:id', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const taxProblem = await taxCategoryProblem(req);
+    const taxProblem = await taxCategoryProblem(req, businessId);
     if (taxProblem) { error(res, taxProblem, 'VALIDATION_ERROR', 400); return; }
-    const updates = req.body.tax_category_id === '' ? { ...req.body, tax_category_id: null } : req.body;
-    const event = await eventService.updateEvent(req.params.id, authReq.tenantId, updates, authReq.user.sub);
+    success(res, await eventService.createEvent(authReq.tenantId, businessId, req.body, authReq.user.sub), undefined, 201);
+  } catch (err) { eventError(res, err, msg('errors:events.failedToCreateEvent')); }
+});
+
+// What an event at this time would clash with, before it is saved (criterion 14: a warning, never a refusal).
+const clashCheckSchema = Joi.object({
+  business_id: Joi.string().uuid(),
+  start_time: Joi.string().isoDate().required(),
+  end_time: Joi.string().isoDate().required(),
+  staff_ids: Joi.array().items(Joi.string().uuid()).max(20).default([]),
+  resource_ids: Joi.array().items(Joi.string().uuid()).max(20).default([]),
+  location_id: Joi.string().uuid().allow(null, ''),
+  event_id: Joi.string().uuid().allow(null, ''),
+});
+eventsRouter.post('/check-clashes', requirePermission('bookings:*'), validate(clashCheckSchema), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try {
+    const { eventClashes } = await import('../services/busy-times.service');
+    success(res, await eventClashes({
+      businessId, start: req.body.start_time, end: req.body.end_time,
+      staffIds: req.body.staff_ids, resourceIds: req.body.resource_ids,
+      locationId: req.body.location_id || null, excludeEventId: req.body.event_id || null,
+    }));
+  } catch (err) { eventError(res, err, msg('errors:events.failedToGetEvent')); }
+});
+
+eventsRouter.get('/:id', requirePermission('bookings:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try {
+    const event = await eventService.getEventById(req.params.id, businessId);
     if (!event) { error(res, msg('errors:events.eventNotFound'), 'NOT_FOUND', 404); return; }
     success(res, event);
-  } catch (err: any) {
-    if (err instanceof eventService.EventChangeError) { error(res, err.message, 'VALIDATION_ERROR', 400); return; }
-    console.error('Failed to update event', err?.message || err); error(res, msg('errors:events.failedToUpdateEvent'), 'INTERNAL_ERROR', 500);
-  }
+  } catch (err) { eventError(res, err, msg('errors:events.failedToGetEvent')); }
+});
+
+eventsRouter.put('/:id', requirePermission('bookings:*'), validate(updateEventSchema), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const authReq = req as AuthenticatedRequest;
+  try {
+    const taxProblem = await taxCategoryProblem(req, businessId);
+    if (taxProblem) { error(res, taxProblem, 'VALIDATION_ERROR', 400); return; }
+    const { business_id: _b, ...input } = req.body;
+    void _b;
+    const event = await eventService.updateEvent(req.params.id, authReq.tenantId, businessId, input, authReq.user.sub);
+    if (!event) { error(res, msg('errors:events.eventNotFound'), 'NOT_FOUND', 404); return; }
+    success(res, event);
+  } catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
+});
+
+// People counted at an event without registration (criterion 7).
+eventsRouter.put('/:id/headcount', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try {
+    const value = req.body.headcount === null || req.body.headcount === '' ? null : Number(req.body.headcount);
+    const event = await eventService.setHeadcount(req.params.id, businessId, value);
+    if (!event) { error(res, msg('errors:events.eventNotFound'), 'NOT_FOUND', 404); return; }
+    success(res, event);
+  } catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
 // Back to draft, only while nobody is registered or waiting (decision 14).
-eventsRouter.put('/:id/unpublish', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    success(res, await eventService.unpublishEvent(req.params.id, authReq.tenantId));
-  } catch (err: any) {
-    if (err instanceof eventService.EventChangeError) { error(res, err.message, 'VALIDATION_ERROR', 400); return; }
-    console.error('Failed to unpublish event', err?.message || err); error(res, msg('errors:events.failedToUnpublishEvent'), 'INTERNAL_ERROR', 500);
-  }
+eventsRouter.put('/:id/unpublish', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try { success(res, await eventService.unpublishEvent(req.params.id, (req as AuthenticatedRequest).tenantId, businessId, (req as AuthenticatedRequest).user.sub)); }
+  catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
-eventsRouter.put('/:id/publish', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const event = await eventService.publishEvent(req.params.id, authReq.tenantId);
-    success(res, event);
-  } catch (err: any) { error(res, err.message || 'Failed to publish', 'VALIDATION_ERROR', 400); }
+eventsRouter.put('/:id/publish', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try { success(res, await eventService.publishEvent(req.params.id, (req as AuthenticatedRequest).tenantId, businessId, (req as AuthenticatedRequest).user.sub)); }
+  catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
-eventsRouter.get('/:id/cancel-preview', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    success(res, await eventService.cancelPreview(req.params.id, authReq.tenantId));
-  } catch (err: any) { error(res, err.message || 'Failed to load', 'NOT_FOUND', 404); }
+eventsRouter.get('/:id/cancel-preview', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try { success(res, await eventService.cancelPreview(req.params.id, businessId)); }
+  catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
-eventsRouter.put('/:id/cancel', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const event = await eventService.cancelEvent(req.params.id, authReq.tenantId, authReq.user.sub);
-    success(res, event);
-  } catch (err: any) { error(res, err.message || 'Failed to cancel', 'VALIDATION_ERROR', 400); }
+eventsRouter.put('/:id/cancel', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const authReq = req as AuthenticatedRequest;
+  try { success(res, await eventService.cancelEvent(req.params.id, authReq.tenantId, businessId, authReq.user.sub)); }
+  catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
-// Delete = archive, restorable; refused while the event has registrations or a waiting list.
-eventsRouter.delete('/:id', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    success(res, await eventService.archiveEvent(req.params.id, authReq.tenantId, authReq.user.sub));
-  } catch (err: any) {
-    if (err instanceof eventService.EventArchiveError) { error(res, err.message, err.code, err.status); return; }
-    console.error('Failed to delete event', err?.message || err); error(res, msg('errors:events.failedToDeleteEvent'), 'INTERNAL_ERROR', 500);
-  }
+// Delete archives the event (it can be restored); refused while people are registered or waiting.
+eventsRouter.delete('/:id', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const authReq = req as AuthenticatedRequest;
+  try { success(res, await eventService.archiveEvent(req.params.id, authReq.tenantId, businessId, authReq.user.sub)); }
+  catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
-eventsRouter.put('/:id/restore', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    success(res, await eventService.restoreEvent(req.params.id, authReq.tenantId, authReq.user.sub));
-  } catch (err: any) {
-    if (err instanceof eventService.EventArchiveError) { error(res, err.message, err.code, err.status); return; }
-    console.error('Failed to restore event', err?.message || err); error(res, msg('errors:events.failedToRestoreEvent'), 'INTERNAL_ERROR', 500);
-  }
+eventsRouter.put('/:id/restore', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const authReq = req as AuthenticatedRequest;
+  try { success(res, await eventService.restoreEvent(req.params.id, authReq.tenantId, businessId, authReq.user.sub)); }
+  catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
-eventsRouter.put('/:id/complete', requirePermission('events:*'), async (req: Request, res: Response) => {
+// The event's history (design 6.6): what was done to it and by whom, newest first.
+eventsRouter.get('/:id/history', requirePermission('bookings:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
   try {
-    const authReq = req as AuthenticatedRequest;
-    const event = await eventService.completeEvent(req.params.id, authReq.tenantId);
-    success(res, event);
-  } catch (err: any) { error(res, err.message || 'Failed to complete', 'VALIDATION_ERROR', 400); }
+    const entries = await eventService.eventHistory(req.params.id, businessId);
+    if (!entries) { error(res, msg('errors:events.eventNotFound'), 'NOT_FOUND', 404); return; }
+    success(res, entries);
+  } catch (err) { eventError(res, err, msg('errors:events.failedToGetEvent')); }
 });
 
-// Facilitators
-eventsRouter.get('/:id/facilitators', requirePermission('events:read'), async (req: Request, res: Response) => {
-  try {
-    const authReq = req as AuthenticatedRequest;
-    const event = await eventService.getEventById(req.params.id, authReq.tenantId);
-    if (!event) { error(res, msg('errors:events.eventNotFound'), 'NOT_FOUND', 404); return; }
-    success(res, await eventService.getFacilitators(req.params.id));
-  } catch (err: any) { console.error('Failed to list facilitators', err?.message || err); error(res, msg('errors:events.failedToListFacilitators'), 'INTERNAL_ERROR', 500); }
-});
-
-eventsRouter.post('/:id/facilitators', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const f = await eventService.addFacilitator(req.params.id, req.body.staff_id, req.body.role || 'facilitator');
-    success(res, f, undefined, 201);
-  } catch (err: any) {
-    if (err?.status === 400) { error(res, err.message, 'VALIDATION_ERROR', 400); return; }
-    console.error('Failed to add facilitator', err?.message || err); error(res, msg('errors:events.failedToAddFacilitator'), 'INTERNAL_ERROR', 500);
-  }
-});
-
-eventsRouter.delete('/:id/facilitators/:fid', requirePermission('events:*'), async (req: Request, res: Response) => {
-  try {
-    const deleted = await eventService.removeFacilitator(req.params.fid, req.params.id);
-    if (!deleted) { error(res, msg('errors:events.facilitatorNotFound'), 'NOT_FOUND', 404); return; }
-    success(res, { deleted: true });
-  } catch (err: any) { console.error('Failed to remove facilitator', err?.message || err); error(res, msg('errors:events.failedToRemoveFacilitator'), 'INTERNAL_ERROR', 500); }
+eventsRouter.put('/:id/complete', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try { success(res, await eventService.completeEvent(req.params.id, (req as AuthenticatedRequest).tenantId, businessId)); }
+  catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
 // ============================================================
 // Ticket Tiers
 // ============================================================
 
-eventsRouter.get('/:id/tickets', requirePermission('events:read'), async (req: Request, res: Response) => {
+eventsRouter.get('/:id/tickets', requirePermission('bookings:read'), async (req: Request, res: Response) => {
   try {
     const tiers = await ticketsService.getTiers(req.params.id);
     success(res, tiers);
@@ -578,7 +465,7 @@ eventsRouter.get('/:id/tickets', requirePermission('events:read'), async (req: R
 
 const ELIGIBILITY = ['all', 'members_only', 'first_time', 'custom'];
 
-eventsRouter.post('/:id/tickets', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.post('/:id/tickets', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
     if (req.body.eligibility_type !== undefined && !ELIGIBILITY.includes(req.body.eligibility_type)) {
       error(res, msg('errors:events.eligibilityTypeMustBeOneOf', { ELIGIBILITY: ELIGIBILITY.join(', ') }), 'VALIDATION_ERROR', 400); return;
@@ -594,7 +481,7 @@ eventsRouter.post('/:id/tickets', requirePermission('events:*'), async (req: Req
   } catch (err: any) { console.error('Failed to create tier', err?.message || err); error(res, msg('errors:events.failedToCreateTier'), 'INTERNAL_ERROR', 500); }
 });
 
-eventsRouter.put('/:id/tickets/:tid', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.put('/:id/tickets/:tid', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
     const tier = await ticketsService.updateTier(req.params.tid, req.params.id, req.body);
     if (!tier) { error(res, msg('errors:events.tierNotFound'), 'NOT_FOUND', 404); return; }
@@ -602,7 +489,7 @@ eventsRouter.put('/:id/tickets/:tid', requirePermission('events:*'), async (req:
   } catch (err: any) { console.error('Failed to update tier', err?.message || err); error(res, msg('errors:events.failedToUpdateTier'), 'INTERNAL_ERROR', 500); }
 });
 
-eventsRouter.delete('/:id/tickets/:tid', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.delete('/:id/tickets/:tid', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
     const deleted = await ticketsService.deleteTier(req.params.tid, req.params.id);
     if (!deleted) { error(res, msg('errors:events.tierNotFound'), 'NOT_FOUND', 404); return; }
@@ -624,9 +511,12 @@ eventsRouter.post('/:id/register', async (req: Request, res: Response) => {
     const own = await ownCustomerIds(req);
     const customerId = req.body.customer_id as string;
     if (!canManageEvents(req) && !own.includes(customerId)) { error(res, msg('errors:events.youCanRegisterYourselfOnly'), 'FORBIDDEN', 403); return; }
+    // Staff register a customer of the event's business (criterion 12); a customer registers themself.
     const { rows: person } = UUID.test(customerId || '') ? await adminPool.query(
-      `SELECT 1 FROM cus_customers c JOIN sys_businesses b ON b.id = c.business_id WHERE c.id = $1 AND b.tenant_id = $2 AND c.status = 'active'`,
-      [customerId, authReq.tenantId]) : { rows: [] as any[] };
+      `SELECT 1 FROM cus_customers c JOIN sys_businesses b ON b.id = c.business_id
+        WHERE c.id = $1 AND b.tenant_id = $2 AND c.status = 'active'
+          AND ($3::boolean = false OR c.business_id = (SELECT business_id FROM evt_events WHERE id = $4))`,
+      [customerId, authReq.tenantId, canManageEvents(req), req.params.id]) : { rows: [] as unknown[] };
     if (person.length === 0) { error(res, msg('errors:events.customerNotFound'), 'NOT_FOUND', 404); return; }
     const groupSize = req.body.group_size === undefined ? 1 : req.body.group_size;
     if (!Number.isInteger(groupSize) || groupSize < 1 || groupSize > 20) { error(res, msg('errors:events.groupSizeMustBeBetween1'), 'VALIDATION_ERROR', 400); return; }
@@ -653,6 +543,7 @@ eventsRouter.post('/:id/register', async (req: Request, res: Response) => {
       const reg = await registrationService.registerForEvent(req.params.id, {
         customerId: registrant, ticketTierId: req.body.ticket_tier_id,
         attendeeInfo: req.body.attendee_info, groupSize, payAt,
+        source: !byCustomer && req.body.source === 'door' ? 'door' : 'registered',
       });
       let payment: any = null;
       if (paid && payAt === 'online') {
@@ -695,7 +586,7 @@ eventsRouter.post('/:id/register', async (req: Request, res: Response) => {
   }
 });
 
-eventsRouter.get('/:id/registrations', requirePermission('events:read'), async (req: Request, res: Response) => {
+eventsRouter.get('/:id/registrations', requirePermission('bookings:read'), async (req: Request, res: Response) => {
   try {
     const result = await registrationService.getRegistrations(req.params.id, {
       status: req.query.status as string, customerId: req.query.customer_id as string,
@@ -710,7 +601,7 @@ eventsRouter.get('/:id/registrations', requirePermission('events:read'), async (
 // Waitlist
 // ============================================================
 
-eventsRouter.get('/:id/waitlist', requirePermission('events:read'), async (req: Request, res: Response) => {
+eventsRouter.get('/:id/waitlist', requirePermission('bookings:read'), async (req: Request, res: Response) => {
   try {
     const waitlist = await waitlistService.getWaitlist(req.params.id);
     success(res, waitlist);
@@ -721,21 +612,21 @@ eventsRouter.get('/:id/waitlist', requirePermission('events:read'), async (req: 
 // Check-In
 // ============================================================
 
-eventsRouter.post('/:id/check-in/qr', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.post('/:id/check-in/qr', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
-    const reg = await checkinService.checkInByReference(req.body.reference_number);
+    const reg = await checkinService.checkInByReference(req.body.reference_number, req.params.id);
     success(res, reg);
   } catch (err: any) { error(res, err.message || 'Check-in failed', 'NOT_FOUND', 404); }
 });
 
-eventsRouter.get('/:id/attendees', requirePermission('events:read'), async (req: Request, res: Response) => {
+eventsRouter.get('/:id/attendees', requirePermission('bookings:read'), async (req: Request, res: Response) => {
   try {
     const attendees = await checkinService.getAttendees(req.params.id);
     success(res, attendees);
   } catch (err: any) { console.error('Failed to get attendees', err?.message || err); error(res, msg('errors:events.failedToGetAttendees'), 'INTERNAL_ERROR', 500); }
 });
 
-eventsRouter.get('/:id/attendees/export', requirePermission('events:read'), async (req: Request, res: Response) => {
+eventsRouter.get('/:id/attendees/export', requirePermission('bookings:read'), async (req: Request, res: Response) => {
   try {
     const data = await reportsService.exportAttendeeList(req.params.id);
     success(res, data);
@@ -746,14 +637,14 @@ eventsRouter.get('/:id/attendees/export', requirePermission('events:read'), asyn
 // Communications
 // ============================================================
 
-eventsRouter.post('/:id/communications', requirePermission('events:*'), async (req: Request, res: Response) => {
+eventsRouter.post('/:id/communications', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
     const record = await commsService.sendAdHoc(req.params.id, req.body.subject, req.body.content);
     success(res, record, undefined, 201);
   } catch (err: any) { console.error('Failed to send', err?.message || err); error(res, msg('errors:events.failedToSend'), 'INTERNAL_ERROR', 500); }
 });
 
-eventsRouter.get('/:id/communications', requirePermission('events:read'), async (req: Request, res: Response) => {
+eventsRouter.get('/:id/communications', requirePermission('bookings:read'), async (req: Request, res: Response) => {
   try {
     const history = await commsService.getCommunicationHistory(req.params.id);
     success(res, history);
@@ -764,7 +655,7 @@ eventsRouter.get('/:id/communications', requirePermission('events:read'), async 
 // Reports (per-event)
 // ============================================================
 
-eventsRouter.get('/:id/reports', requirePermission('events:read'), async (req: Request, res: Response) => {
+eventsRouter.get('/:id/reports', requirePermission('bookings:read'), async (req: Request, res: Response) => {
   try {
     const report = await reportsService.getEventReport(req.params.id);
     success(res, report);

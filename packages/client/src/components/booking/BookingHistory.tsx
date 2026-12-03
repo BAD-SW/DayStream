@@ -15,7 +15,7 @@ interface Entry {
   text: string; lines: string[]; reason: string | null; early: boolean;
 }
 
-const when = (iso: string) => formatDateTime(iso, undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const when = (iso: string) => formatDateTime(iso, undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 export function BookingHistory({ bookingId, businessId, refreshKey }: { bookingId: string; businessId: string; refreshKey?: unknown }) {
   const { t } = useTranslation('calendar');

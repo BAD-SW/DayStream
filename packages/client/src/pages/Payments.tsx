@@ -1,3 +1,4 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation, Trans } from 'react-i18next';
@@ -441,10 +442,10 @@ export function Payments() {
                         <>
                           {/* Refundable charges filters */}
                           <div style={{ display: 'flex', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
-                            <input type="date" style={{ ...styles.input, maxWidth: '140px', padding: '4px 8px', fontSize: 'var(--font-size-sm)' }} value={refundableFilters.date_from}
-                              onChange={(e) => setRefundableFilters({ ...refundableFilters, date_from: e.target.value })} title={t('common:dateRange.fromDate')} />
-                            <input type="date" style={{ ...styles.input, maxWidth: '140px', padding: '4px 8px', fontSize: 'var(--font-size-sm)' }} value={refundableFilters.date_to}
-                              onChange={(e) => setRefundableFilters({ ...refundableFilters, date_to: e.target.value })} title={t('common:dateRange.toDate')} />
+                            <DateInput style={{ ...styles.input, maxWidth: '140px', padding: '4px 8px', fontSize: 'var(--font-size-sm)' }} value={refundableFilters.date_from}
+                              onChange={(v) => setRefundableFilters({ ...refundableFilters, date_from: v })} title={t('common:dateRange.fromDate')} />
+                            <DateInput style={{ ...styles.input, maxWidth: '140px', padding: '4px 8px', fontSize: 'var(--font-size-sm)' }} value={refundableFilters.date_to}
+                              onChange={(v) => setRefundableFilters({ ...refundableFilters, date_to: v })} title={t('common:dateRange.toDate')} />
                             <select style={{ ...styles.input, maxWidth: '140px', padding: '4px 8px', fontSize: 'var(--font-size-sm)' }} value={refundableFilters.payment_method}
                               onChange={(e) => setRefundableFilters({ ...refundableFilters, payment_method: e.target.value })}>
                               <option value="">{t('record.allMethods')}</option>

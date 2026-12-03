@@ -270,5 +270,20 @@
   "community.respond": "Respond",
   "community.enterResponse": "Enter your response:",
   "community.moderationFailed": "Moderation failed",
-  "community.responseFailed": "Response failed"
+  "community.responseFailed": "Response failed",
+  "bookings.newEvent": "New event",
+  "bookings.show.label": "Show",
+  "bookings.show.both": "Both",
+  "bookings.show.appointments": "Appointments",
+  "bookings.show.events": "Events",
+  "bookings.event.tag": "Event",
+  "bookings.event.registered": "{{count}} / {{capacity}} registered",
+  "bookings.event.registeredNoLimit": "{{count}} registered · no limit",
+  "bookings.event.noRegistration": "No registration",
+  "bookings.event.headcount_one": "{{count}} person counted",
+  "bookings.event.headcount_other": "{{count}} people counted",
+  "bookings.event.status.draft": "Draft",
+  "bookings.event.status.published": "Published",
+  "bookings.event.status.cancelled": "Cancelled",
+  "bookings.event.status.completed": "Completed"
 }

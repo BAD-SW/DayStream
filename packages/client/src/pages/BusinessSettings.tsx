@@ -27,6 +27,9 @@ import { SUPPORTED_LANGUAGES, LANGUAGE_DETAILS } from '@daystream/shared';
 import { getBusinessLanguages, setBusinessLanguages } from '../api/translations';
 import { rememberBusinessLanguages } from '../context/useBusinessLanguages';
 import { formatDateTime } from '../utils/format';
+import { DateInput } from '../design-system/components/forms/DateInput';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
+import { weekdayOrder } from '../utils/displayFormats';
 
 type SettingsTab = 'system' | 'lifecycle' | 'leads' | 'inbox' | 'people-lists' | 'processes' | 'kiosk' | 'notifications' | 'payment-methods' | 'integrations' | 'booking-widget' | 'appearance';
 
@@ -472,7 +475,7 @@ function PayrollFrequencySettings() {
           </div>
           <div>
             <label style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)', display: 'block', marginBottom: '4px' }}>{t('business.payroll.periodStart')}</label>
-            <input type="date" value={draft.value.startDate} onChange={(e) => draft.setValue({ ...draft.value, startDate: e.target.value })} style={{ padding: '6px 10px', border: '1px solid var(--color-border)', borderRadius: '4px', fontSize: 'var(--font-size-sm)', ...fieldMark(draft.changed((v) => v.startDate)) }} />
+            <DateInput value={draft.value.startDate} onChange={(val) => draft.setValue({ ...draft.value, startDate: val })} style={{ padding: '6px 10px', border: '1px solid var(--color-border)', borderRadius: '4px', fontSize: 'var(--font-size-sm)', ...fieldMark(draft.changed((v) => v.startDate)) }} />
           </div>
         </div>
       </div>
@@ -602,8 +605,7 @@ function LifecycleSettings() {
 
           <div style={styles.field}>
             <label style={styles.label}>{t('business.lifecycle.evalTime')}</label>
-            <input style={{ ...styles.input, ...fieldMark(draft.changed((v) => v.run_time)) }} type="time" value={config.run_time}
-              onChange={(e) => setConfig({ ...config, run_time: e.target.value })} />
+            <QuarterTimeInput style={{ ...styles.input, ...fieldMark(draft.changed((v) => v.run_time)) }} aria-label={t('business.lifecycle.evalTime')} value={config.run_time} onChange={(val) => setConfig({ ...config, run_time: val })} />
             <span style={styles.helper}>{t('business.lifecycle.evalTimeHelp')}</span>
           </div>
         </>
@@ -616,8 +618,7 @@ function LifecycleSettings() {
 // Processes Settings
 // ============================================================
 
-// Sunday = 0. The short day names come from business.processes.dayShort.<index>.
-const DAY_INDEXES = [0, 1, 2, 3, 4, 5, 6];
+// Sunday = 0 (as stored). The short day names come from business.processes.dayShort.<index>; the buttons follow the person's week order.
 
 function ProcessesSettings() {
   const { t } = useTranslation('settings');
@@ -780,10 +781,10 @@ function ProcessesSettings() {
                 <div style={{ padding: '8px 16px 12px', borderTop: '1px solid var(--color-border)', background: 'var(--color-background)' }}>
                   <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
                     <label style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>{t('business.processes.from')}
-                      <input style={{ ...styles.input, marginLeft: '4px', maxWidth: '150px' }} type="date" value={runForm.dateFrom} onChange={(e) => setRunForm({ ...runForm, dateFrom: e.target.value })} />
+                      <DateInput style={{ ...styles.input, marginLeft: '4px', maxWidth: '150px' }} value={runForm.dateFrom} onChange={(val) => setRunForm({ ...runForm, dateFrom: val })} />
                     </label>
                     <label style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>{t('business.processes.to')}
-                      <input style={{ ...styles.input, marginLeft: '4px', maxWidth: '150px' }} type="date" value={runForm.dateTo} onChange={(e) => setRunForm({ ...runForm, dateTo: e.target.value })} />
+                      <DateInput style={{ ...styles.input, marginLeft: '4px', maxWidth: '150px' }} value={runForm.dateTo} onChange={(val) => setRunForm({ ...runForm, dateTo: val })} />
                     </label>
                     {/* Posting Date applies only to revenue recognition. Recurring
                         charges (billing_process) raise a real card charge "now" — the
@@ -791,7 +792,7 @@ function ProcessesSettings() {
                         reconcile with Stripe, so no posting-date override is offered. */}
                     {proc.type === 'revenue_recognition' && (
                       <label style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>{t('business.processes.postingDate')}
-                        <input style={{ ...styles.input, marginLeft: '4px', maxWidth: '150px' }} type="date" value={runForm.postingDate} onChange={(e) => setRunForm({ ...runForm, postingDate: e.target.value })} />
+                        <DateInput style={{ ...styles.input, marginLeft: '4px', maxWidth: '150px' }} value={runForm.postingDate} onChange={(val) => setRunForm({ ...runForm, postingDate: val })} />
                       </label>
                     )}
                     <button style={{ ...styles.input, maxWidth: 'none', padding: '4px 14px', cursor: 'pointer', fontSize: 'var(--font-size-sm)', fontWeight: 600, color: 'var(--color-primary)' }} onClick={executeRun} disabled={running}>
@@ -870,12 +871,12 @@ function ProcessesSettings() {
                       </div>
                       <div>
                         <label style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>{t('business.processes.time')}</label>
-                        <input style={{ ...styles.input, marginLeft: '4px', maxWidth: '100px' }} type="time" value={scheduleForm.schedule_time} onChange={(e) => setScheduleForm({ ...scheduleForm, schedule_time: e.target.value })} />
+                        <QuarterTimeInput style={{ ...styles.input, marginLeft: '4px', maxWidth: '100px' }} aria-label={t('business.processes.time')} value={scheduleForm.schedule_time} onChange={(val) => setScheduleForm({ ...scheduleForm, schedule_time: val })} />
                       </div>
                       {scheduleForm.frequency === 'weekly' && (
                         <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
                           <label style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)', marginRight: '4px' }}>{t('business.processes.days')}</label>
-                          {DAY_INDEXES.map((i) => {
+                          {weekdayOrder().map((i) => {
                             const selected = (scheduleForm.day_of_week || []).includes(i);
                             return (
                               <button key={i} type="button" style={{ padding: '2px 8px', fontSize: 'var(--font-size-xs)', cursor: 'pointer', borderRadius: '4px', border: '1px solid var(--color-border)', background: selected ? 'var(--color-primary)' : 'transparent', color: selected ? '#fff' : 'var(--color-text-secondary)' }}
@@ -1264,7 +1265,7 @@ function BillingRunTimeSetting({ businessId }: { businessId: string }) {
       <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: '12px' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <label style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>{t('business.billingRun.runTime')}</label>
-          <input type="time" value={time} onChange={(e) => draft.setValue({ ...draft.value, time: e.target.value })} style={{ ...settingInputStyle, ...fieldMark(draft.changed((v) => v.time)) }} />
+          <QuarterTimeInput value={time} onChange={(val) => draft.setValue({ ...draft.value, time: val })} aria-label={t('business.billingRun.runTime')} style={{ ...settingInputStyle, ...fieldMark(draft.changed((v) => v.time)) }} />
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '220px' }}>
           <label style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>{t('business.billingRun.timezone')}</label>

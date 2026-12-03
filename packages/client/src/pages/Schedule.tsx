@@ -1,6 +1,7 @@
 import { showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useCallback } from 'react';
-import { formatDate, formatTime as formatClock } from '../utils/format';
+import { formatDate, formatClock } from '../utils/format';
+import { weekStart } from '../utils/displayFormats';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../design-system/components/actions/Button';
 import { apiClient } from '../api/client';
@@ -38,17 +39,14 @@ interface AvailabilitySlot {
 
 type ViewMode = 'week' | 'day';
 
-function formatTime(time: string): string {
-  const [h, m] = time.split(':');
-  const date = new Date();
-  date.setHours(parseInt(h), parseInt(m), 0);
-  return formatClock(date);
+function formatTime(time: string, short = false): string {
+  return formatClock(time, { short });
 }
 
 function getWeekDates(baseDate: Date): Date[] {
   const day = baseDate.getDay();
   const monday = new Date(baseDate);
-  monday.setDate(baseDate.getDate() - ((day + 6) % 7));
+  monday.setDate(baseDate.getDate() - ((day - weekStart() + 7) % 7));
   const dates: Date[] = [];
   for (let i = 0; i < 7; i++) {
     const d = new Date(monday);
@@ -464,7 +462,7 @@ export function Schedule() {
             <div style={styles.timeColumn}>
               {timeSlots.map((slot) => (
                 <div key={slot} style={{ ...styles.timeLabel, height: SLOT_HEIGHT }}>
-                  {slot.endsWith(':00') ? formatTime(slot) : ''}
+                  {slot.endsWith(':00') ? formatTime(slot, true) : ''}
                 </div>
               ))}
             </div>

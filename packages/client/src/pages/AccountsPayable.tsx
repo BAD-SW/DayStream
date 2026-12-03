@@ -16,6 +16,7 @@ import { formatDate } from '../utils/format';
 import { PayrollTab } from './PayrollTab';
 import { PurchaseOrdersTab } from './purchase-orders/PurchaseOrdersTab';
 import { useSearchParams } from 'react-router-dom';
+import { DateInput } from '../design-system/components/forms/DateInput';
 
 // Stored bill statuses, shown through payments:ap.bill.status.<value>.
 const BILL_STATUS_KEYS = ['draft', 'pending', 'approved', 'paid', 'overdue', 'void'];
@@ -709,7 +710,7 @@ function AccountsPage() {
                   </select></div>
                   <div><label style={styles.fieldLabel}>{t('ap.bill.invoice')}</label><input style={{ ...(styles.input), ...markBill('invoice_number') }} value={billForm.invoice_number} onChange={(e) => setBillForm({ ...billForm, invoice_number: e.target.value })} /></div>
                   <div><label style={styles.fieldLabel}>{t('ap.amountLabel')}</label><input style={{ ...({ ...styles.input, width: '100px' }), ...markBill('amount') }} type="number" step="0.01" value={billForm.amount} onChange={(e) => setBillForm({ ...billForm, amount: e.target.value })} /></div>
-                  <div><label style={styles.fieldLabel}>{t('ap.bill.dueDateLabel')}</label><input style={{ ...(styles.input), ...markBill('due_date') }} type="date" value={billForm.due_date} onChange={(e) => setBillForm({ ...billForm, due_date: e.target.value })} /></div>
+                  <div><label style={styles.fieldLabel}>{t('ap.bill.dueDateLabel')}</label><DateInput style={{ ...(styles.input), ...markBill('due_date') }} value={billForm.due_date} onChange={(val) => setBillForm({ ...billForm, due_date: val })} /></div>
                   <div><label style={styles.fieldLabel}>{t('ap.description')}</label><input style={{ ...(styles.input), ...markBill('description') }} value={billForm.description} onChange={(e) => setBillForm({ ...billForm, description: e.target.value })} placeholder={t('ap.bill.descriptionPlaceholder')} /></div>
                   <div style={{ display: 'flex', gap: '8px', marginLeft: 'auto', position: 'relative' }}>
                     <button style={styles.primaryBtn} onClick={() => saveOne('bill', billDraft.save)}>{(billForm as any)._editId ? t('common:save') : t('common:create')}</button>
@@ -723,7 +724,7 @@ function AccountsPage() {
               <div style={{ border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: 'var(--space-md)', marginBottom: 'var(--space-md)', background: 'var(--color-surface)' }}>
                 <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
                   <div><label style={styles.fieldLabel}>{t('ap.amountLabel')}</label><input style={{ ...({ ...styles.input, width: '100px' }), ...markPayment('amount') }} type="number" step="0.01" value={paymentForm.amount} onChange={(e) => setPaymentForm({ ...paymentForm, amount: e.target.value })} /></div>
-                  <div><label style={styles.fieldLabel}>{t('ap.payment.date')}</label><input style={{ ...(styles.input), ...markPayment('payment_date') }} type="date" value={paymentForm.payment_date} onChange={(e) => setPaymentForm({ ...paymentForm, payment_date: e.target.value })} /></div>
+                  <div><label style={styles.fieldLabel}>{t('ap.payment.date')}</label><DateInput style={{ ...(styles.input), ...markPayment('payment_date') }} value={paymentForm.payment_date} onChange={(val) => setPaymentForm({ ...paymentForm, payment_date: val })} /></div>
                   <div><label style={styles.fieldLabel}>{t('ap.payment.method')}</label><select style={{ ...({ ...styles.input, width: '120px' }), ...markPayment('payment_method') }} value={paymentForm.payment_method} onChange={(e) => setPaymentForm({ ...paymentForm, payment_method: e.target.value })}>
                     {BILL_PAY_METHODS.map((v) => <option key={v} value={v}>{t(`ap.method.${v}`)}</option>)}
                   </select></div>
@@ -747,7 +748,7 @@ function AccountsPage() {
             {showExpenseForm && (
               <div style={{ border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: 'var(--space-md)', marginBottom: 'var(--space-md)', background: 'var(--color-surface)', ...draftBox(expenseDraft.dirty) }}>
                 <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
-                  <div><label style={styles.fieldLabel}>{t('ap.dateLabel')}</label><input style={{ ...(styles.input), ...markExpense('date') }} type="date" value={expenseForm.date} onChange={(e) => setExpenseForm({ ...expenseForm, date: e.target.value })} /></div>
+                  <div><label style={styles.fieldLabel}>{t('ap.dateLabel')}</label><DateInput style={{ ...(styles.input), ...markExpense('date') }} value={expenseForm.date} onChange={(val) => setExpenseForm({ ...expenseForm, date: val })} /></div>
                   <div><label style={styles.fieldLabel}>{t('ap.amountLabel')}</label><input style={{ ...({ ...styles.input, width: '100px' }), ...markExpense('amount') }} type="number" step="0.01" value={expenseForm.amount} onChange={(e) => setExpenseForm({ ...expenseForm, amount: e.target.value })} /></div>
                   <div><label style={styles.fieldLabel}>{t('ap.expense.account')}</label><select style={{ ...({ ...styles.input, width: '180px' }), ...markExpense('account_id') }} value={expenseForm.account_id} onChange={(e) => setExpenseForm({ ...expenseForm, account_id: e.target.value })}>
                     <option value="">{t('ap.select')}</option>

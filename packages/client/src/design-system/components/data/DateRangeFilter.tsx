@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DateInput } from '../forms/DateInput';
+import { formatDay } from '../../../utils/format';
 
 export interface DateRange {
   from: string; // ISO date (yyyy-mm-dd)
@@ -36,8 +38,8 @@ function presetRange(preset: string): DateRange {
 
 function formatLabel(value: DateRange | null, anyDate: string): string {
   if (!value) return anyDate;
-  if (value.from === value.to) return value.from;
-  return `${value.from} – ${value.to}`;
+  if (value.from === value.to) return formatDay(value.from);
+  return `${formatDay(value.from)} – ${formatDay(value.to)}`;
 }
 
 /** Date-range popover filter: quick presets plus a custom From/To range. */
@@ -85,9 +87,9 @@ export function DateRangeFilter({ value, onChange }: DateRangeFilterProps) {
             <button type="button" style={styles.presetBtn} onClick={() => applyPreset('thisMonth')}>{t('dateRange.thisMonth')}</button>
           </div>
           <div style={styles.customRow}>
-            <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} style={styles.dateInput} aria-label={t('dateRange.fromDate')} />
+            <DateInput value={customFrom} onChange={(v) => setCustomFrom(v)} style={styles.dateInput} aria-label={t('dateRange.fromDate')} />
             <span style={styles.toLabel}>{t('dateRange.to')}</span>
-            <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} style={styles.dateInput} aria-label={t('dateRange.toDate')} />
+            <DateInput value={customTo} onChange={(v) => setCustomTo(v)} style={styles.dateInput} aria-label={t('dateRange.toDate')} />
           </div>
           <div style={styles.actionRow}>
             <button type="button" style={styles.clearBtn} onClick={() => { onChange(null); setCustomFrom(''); setCustomTo(''); setOpen(false); }}>{t('dateRange.clear')}</button>

@@ -6,9 +6,9 @@ import { msg } from '../i18n';
  */
 export async function getEventReport(eventId: string) {
   const { rows: eventRows } = await adminPool.query(
-    `SELECT e.*, et.name AS event_type_name
+    `SELECT e.*, c.name AS category_name
      FROM evt_events e
-     LEFT JOIN evt_types et ON et.id = e.event_type_id
+     LEFT JOIN evt_categories c ON c.id = e.category_id
      WHERE e.id = $1`,
     [eventId],
   );
@@ -50,7 +50,8 @@ export async function getEventReport(eventId: string) {
   const attendanceRate = totalRegistered > 0
     ? Math.round((stats.checked_in / totalRegistered) * 100)
     : 0;
-  const capacityUtilization = event.capacity > 0
+  // No capacity: no limit on the number of people, so no utilisation.
+  const capacityUtilization = event.capacity !== null && event.capacity > 0
     ? Math.round(((stats.confirmed + stats.pending) / event.capacity) * 100)
     : 0;
   const cancellationRate = (stats.confirmed + stats.cancelled) > 0
@@ -65,7 +66,7 @@ export async function getEventReport(eventId: string) {
       startTime: event.start_time,
       endTime: event.end_time,
       capacity: event.capacity,
-      eventType: event.event_type_name,
+      category: event.category_name,
     },
     registrations: {
       confirmed: stats.confirmed,

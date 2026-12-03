@@ -107,19 +107,20 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 ## 6. Scheduled events: classes and events as one (Requirement 6)
 - [x] ✅ Confirm what events and classes already do (3 Dec 2026: business scope, calendar, recurrence, paying, running, staff screens, customers; recorded in Requirement 6's current state)
 - [x] ✅ Owner's direction (3 Dec 2026): classes and events are one feature; on the Bookings calendar with a New Event button, no staff Events page; each event set up on its own (staff, place or resource, capacity or none, free or paid); categories in place of types; the service Booking Type replaced; existing data is test data
-- [x] ✅ Agree requirements with the owner (3 Dec 2026: Requirement 6, 21 criteria; the owner may change direction as development goes on)
+- [x] ✅ Agree requirements with the owner (3 Dec 2026: Requirement 6, 21 criteria; the owner may change direction as development goes on; criterion 22, events in the Bookings list, added in Dec 2026)
 - [x] ✅ Design (design.md section 6; reviewed by the owner, 3 Dec 2026)
 
 ### 6.1 Stage 1: Foundation (criteria 3-9 and 11-17; design 6.2-6.6)
 - [x] ✅ Migration 203: evt_events business, category, place, capacity (no limit), registration, check-in, free, headcount; evt_categories; evt_event_staff; evt_event_resources; old columns and tables removed; test data cleared
 - [x] ✅ Server: every event route and query by business, under the Bookings permissions; categories in place of types; staff and resources on the event; headcount and people at the door; types, recurring templates, series, facilitators, the public calendar and the summary report removed; check-in by reference tied to its event, a transfer only to a customer of the business; tests/events-workshops, event-archive, event-change and customer-events rewritten (77 tests)
-- [ ] Server: busy times (appointments and events) used by availability, the booking checks and event saving; clash warnings
-- [ ] Server: the calendar returns events
-- [ ] Client: the calendar draws events (staff columns, Events column, strip for events without staff, Week and Month chips, filter pills, "+" offers New Event)
-- [ ] Client: New Event and the event window (details, who's coming, waiting list, messages, history, actions)
-- [ ] Client: event categories in Business Setup; the staff Events pages, route and menu entry removed
-- [ ] Tests: business scope, clash checks both ways, the calendar's events, registration and check-in settings
-- [ ] Verify stage 1 live with the owner
+- [x] Server: busy times (appointments and events) used by availability, the booking checks and event saving; clash warnings
+- [x] Server: the calendar returns events
+- [x] Client: the calendar draws events (staff columns, Events column, strip for events without staff, Week and Month chips, filter pills, "+" offers New Event)
+- [x] Client: New Event and the event window (details, who's coming, waiting list, messages, history, actions)
+- [x] Client: event categories in Business Setup; the staff Events pages, route and menu entry removed
+- [x] Client: events in the Bookings list beside appointments (Both / Appointments / Events; date and staff filters; no buttons on an event line; a click opens the event) (criterion 22)
+- [x] Tests: business scope, clash checks both ways, the calendar's events, registration and check-in settings
+- [x] ✅ Verify stage 1 live with the owner (Dec 2026: event created, published, seen on the calendar and in the list)
 
 ### 6.2 Stage 2: Repeating (criterion 10; design 6.7)
 - [ ] Migration: evt_schedules (business, the event settings to copy, staff, resources and ticket prices, weekdays, every N weeks, start time, length, starts on, ends never / on a date / after N sessions, made until, status) with RLS; evt_events schedule_id, occurs_on and changed_from_schedule

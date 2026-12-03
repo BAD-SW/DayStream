@@ -53,14 +53,7 @@ export async function releaseExpiredOnlineHolds(eventId?: string): Promise<numbe
 
 /** The business that hosts (and sells) an event; null when none can be told. */
 export async function hostBusinessId(eventId: string): Promise<string | null> {
-  const { rows } = await adminPool.query(
-    `SELECT COALESCE(l.business_id, u.business_id) AS business_id
-       FROM evt_events e
-       LEFT JOIN sys_locations l ON l.id = e.location_id
-       LEFT JOIN usr_users u ON u.id = e.created_by
-      WHERE e.id = $1`,
-    [eventId],
-  );
+  const { rows } = await adminPool.query('SELECT business_id FROM evt_events WHERE id = $1', [eventId]);
   return rows[0]?.business_id ?? null;
 }
 
@@ -132,16 +125,16 @@ function tierState(t: any, who: Standing, now = new Date()) {
 
 async function eventRows(where: string, params: any[]) {
   const { rows } = await adminPool.query(
-    `SELECT e.id, e.slug, e.title, e.description, e.start_time, e.end_time, e.location_name, e.capacity,
-            e.status, e.cover_image_path, e.change_refund_until, et.name AS event_type_name,
-            COALESCE(l.business_id, u.business_id) AS host_business_id, b.name AS host_business_name, b.timezone AS host_timezone,
+    `SELECT e.id, e.slug, e.title, e.description, e.start_time, e.end_time, COALESCE(l.name, e.place_name) AS location_name,
+            e.place_kind, e.place_address, e.capacity, e.registration_required, e.is_free,
+            e.status, e.cover_image_path, e.change_refund_until, c.name AS category_name,
+            e.business_id AS host_business_id, b.name AS host_business_name, b.timezone AS host_timezone,
             b.currency AS currency,
             (SELECT COALESCE(SUM(r.group_size), 0)::int FROM evt_registrations r WHERE r.event_id = e.id AND ${HOLDS_PLACE}) AS taken
        FROM evt_events e
-       LEFT JOIN evt_types et ON et.id = e.event_type_id
+       LEFT JOIN evt_categories c ON c.id = e.category_id
        LEFT JOIN sys_locations l ON l.id = e.location_id
-       LEFT JOIN usr_users u ON u.id = e.created_by
-       LEFT JOIN sys_businesses b ON b.id = COALESCE(l.business_id, u.business_id)
+       LEFT JOIN sys_businesses b ON b.id = e.business_id
       WHERE ${where}
       ORDER BY e.start_time ASC`,
     params,
@@ -192,10 +185,12 @@ function summary(e: any, tiers: any[], who: Standing) {
   const prices = (open.length ? open : own).map((t) => t.price);
   return {
     id: e.id, slug: e.slug, title: e.title, description: e.description,
-    start_time: e.start_time, end_time: e.end_time, location_name: e.location_name,
-    event_type_name: e.event_type_name, host_business_id: e.host_business_id, host_business_name: e.host_business_name,
+    start_time: e.start_time, end_time: e.end_time, location_name: e.location_name, place_kind: e.place_kind, place_address: e.place_address,
+    category_name: e.category_name, host_business_id: e.host_business_id, host_business_name: e.host_business_name,
     timezone: e.host_timezone || 'UTC', currency: e.currency || 'EUR',
-    capacity: e.capacity, places_left: Math.max(e.capacity - Number(e.taken || 0), 0),
+    is_free: e.is_free, registration_required: e.registration_required,
+    // null: no limit on the number of people (criterion 6)
+    capacity: e.capacity, places_left: e.capacity === null ? null : Math.max(e.capacity - Number(e.taken || 0), 0),
     from_price: prices.length ? Math.min(...prices) : null,
     tiers: own,
   };
@@ -220,10 +215,12 @@ function registrationView(r: any, event: { start_time: string; change_refund_unt
   };
 }
 
-/** Upcoming published events of the organisation, with the customer's own status. */
+/** Upcoming published events of the businesses the customer belongs to, with the customer's own status. */
 export async function listForCustomer(tenantId: string, customerIds: string[]) {
   await releaseExpiredOnlineHolds();
-  const events = await eventRows(`e.tenant_id = $1 AND e.status = 'published' AND e.start_time > NOW() AND e.deleted_at IS NULL`, [tenantId]);
+  const events = await eventRows(
+    `e.tenant_id = $1 AND e.status = 'published' AND e.start_time > NOW() AND e.deleted_at IS NULL
+     AND e.business_id IN (SELECT business_id FROM cus_customers WHERE id = ANY($2::uuid[]))`, [tenantId, customerIds]);
   const tiers = await tiersOf(events.map((e) => e.id));
   const { regs, waits } = await myRegistrations(customerIds, events.map((e) => e.id));
   const standing = new Map<string, Standing>();
@@ -243,7 +240,9 @@ export async function listForCustomer(tenantId: string, customerIds: string[]) {
 /** One event as a customer sees it: tickets they can choose, totals with tax, and their own registration. */
 export async function eventForCustomer(tenantId: string, eventId: string, customerIds: string[]) {
   await releaseExpiredOnlineHolds(eventId);
-  const [e] = await eventRows(`e.tenant_id = $1 AND e.id = $2 AND e.status IN ('published', 'completed', 'cancelled') AND e.deleted_at IS NULL`, [tenantId, eventId]);
+  const [e] = await eventRows(
+    `e.tenant_id = $1 AND e.id = $2 AND e.status IN ('published', 'completed', 'cancelled') AND e.deleted_at IS NULL
+     AND e.business_id IN (SELECT business_id FROM cus_customers WHERE id = ANY($3::uuid[]))`, [tenantId, eventId, customerIds]);
   if (!e) throw new CustomerEventError(msg('errors:customerEvents.eventNotFound'), 404, 'NOT_FOUND');
   const tiers = await tiersOf([e.id]);
   const who = await standingAt(customerIds, e.host_business_id);
@@ -360,11 +359,12 @@ export async function assertNotAlreadyRegistered(eventId: string, customerId: st
   }
 }
 
-/** Check a customer may choose this ticket for this event (open, eligible, on sale). */
+/** Check a customer may register (and choose this ticket) for this event: open, eligible, on sale. A free event has no ticket (null). */
 export async function assertCustomerMayRegister(eventId: string, tierId: string | undefined, customerIds: string[]) {
-  const { rows } = await adminPool.query(`SELECT start_time, status FROM evt_events WHERE id = $1`, [eventId]);
+  const { rows } = await adminPool.query(`SELECT start_time, status, is_free FROM evt_events WHERE id = $1`, [eventId]);
   if (!rows[0] || rows[0].status !== 'published') throw new CustomerEventError(msg('errors:customerEvents.thisEventIsNotOpenFor'), 409, 'CONFLICT');
   if (new Date(rows[0].start_time) <= new Date()) throw new CustomerEventError(msg('errors:customerEvents.thisEventHasAlreadyStarted'), 409, 'CONFLICT');
+  if (!tierId && rows[0].is_free) return null;
   if (!tierId) throw new CustomerEventError(msg('errors:customerEvents.chooseATicket'), 400);
   const { rows: t } = await adminPool.query(`SELECT * FROM evt_ticket_tiers WHERE id = $1 AND event_id = $2`, [tierId, eventId]);
   if (!t[0]) throw new CustomerEventError(msg('errors:customerEvents.ticketNotFound'), 404, 'NOT_FOUND');
@@ -424,7 +424,7 @@ export async function queueEventEmail(registrationId: string, kind: EventEmailKi
     const { rows } = await adminPool.query(
       `SELECT r.id, r.reference_number, r.group_size, r.customer_id, r.event_id, tt.name AS tier_name, tt.price,
               o.total_amount, o.status AS order_status,
-              e.title, e.start_time, e.end_time, e.location_name,
+              e.title, e.start_time, e.end_time, COALESCE((SELECT name FROM sys_locations WHERE id = e.location_id), e.place_name) AS location_name,
               c.business_id, c.email, c.first_name, c.last_name, c.preferred_language
          FROM evt_registrations r
          JOIN evt_events e ON e.id = r.event_id

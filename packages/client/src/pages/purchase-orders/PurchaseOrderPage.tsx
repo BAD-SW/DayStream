@@ -16,6 +16,7 @@ import type { PurchaseOrder, PoInput, PoLine } from '../../api/purchase-orders';
 import { formatCurrency } from '../../utils/currency';
 import { formatDateOnly } from '../../utils/date';
 import { useTranslation } from 'react-i18next';
+import { DateInput } from '../../design-system/components/forms/DateInput';
 
 /**
  * One purchase order (spec 51, gap 7; design 7.7). A draft is edited here (vendor, where it is
@@ -197,7 +198,7 @@ export function PurchaseOrderPage() {
           <div style={styles.group}>
             <label style={styles.label}>{t('po.list.expected')}</label>
             {editable
-              ? <input style={styles.input} type="date" value={draft.expected_on} onChange={(e) => setDraft({ ...draft, expected_on: e.target.value })} />
+              ? <DateInput style={styles.input} value={draft.expected_on} onChange={(val) => setDraft({ ...draft, expected_on: val })} />
               : <span style={styles.value}>{po?.expected_on ? formatDateOnly(po.expected_on) : '—'}</span>}
           </div>
           <div style={{ ...styles.group, gridColumn: '1 / -1' }}>
@@ -536,7 +537,7 @@ function BillModal({ po, amount, businessId, onClose, onDone }: { po: PurchaseOr
           </div>
           <div style={styles.group}>
             <label style={styles.label}>{t('po.due')}</label>
-            <input style={styles.input} type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+            <DateInput style={styles.input} value={due} onChange={(val) => setDue(val)} />
             {terms > 0 && <span style={styles.hint}>{t('po.terms', { count: terms })}</span>}
           </div>
         </div>

@@ -5,6 +5,7 @@ import { Button } from '../design-system/components/actions/Button';
 import { TIMEZONES } from '../utils/timezones';
 import * as bookingsApi from '../api/bookings';
 import type { HistoryStorageSchedule } from '../api/bookings';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 
 /**
  * TenantHistoryStorageCard — when long-past appointment history moves from the database to file
@@ -70,7 +71,7 @@ export function TenantHistoryStorageCard() {
         <div style={styles.row}>
           <div style={styles.group}>
             <label style={styles.label} htmlFor="history-storage-time">{t('schedule.runTime')}</label>
-            <input id="history-storage-time" style={styles.input} type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+            <QuarterTimeInput id="history-storage-time" style={styles.input} aria-label={t('schedule.runTime')} value={time} onChange={(v) => setTime(v)} />
           </div>
           <div style={styles.group}>
             <label style={styles.label} htmlFor="history-storage-tz">{t('schedule.timezone')}</label>

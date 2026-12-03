@@ -7,6 +7,7 @@ import { formatCurrency } from '../utils/currency';
 import { formatDate } from '../utils/format';
 import * as payApi from '../api/payments';
 import type { BusinessCredit } from '../api/payments';
+import { DateInput } from '../design-system/components/forms/DateInput';
 
 /**
  * BusinessBillingTab — Section B (Tenant → Business) billing for a single business,
@@ -203,7 +204,7 @@ export function BusinessBillingTab({ businessId, tenantId, currency }: Props) {
               <input style={styles.input} value={billingDay} onChange={(e) => setBillingDay(e.target.value.replace(/\D/g, '').slice(0, 2))} inputMode="numeric" />
             </Field>
             <Field label={t('billing.planStart')}>
-              <input style={styles.input} type="date" value={planStartDate} onChange={(e) => setPlanStartDate(e.target.value)} />
+              <DateInput style={styles.input} value={planStartDate} onChange={(v) => setPlanStartDate(v)} />
             </Field>
           </div>
           <p style={styles.help}>{t('billing.introHelp')}</p>

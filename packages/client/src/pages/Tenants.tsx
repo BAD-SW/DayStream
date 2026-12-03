@@ -1,3 +1,5 @@
+import { formatDate, formatDateTime } from '../utils/format';
+import { DateInput } from '../design-system/components/forms/DateInput';
 import { showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useCallback } from 'react';
 import { LanguageSelect } from '../components/LanguageSelect';
@@ -321,7 +323,7 @@ export function Tenants() {
       key: 'created_at',
       header: 'Created',
       sortable: true,
-      render: (val: string) => new Date(val).toLocaleDateString(),
+      render: (val: string) => formatDate(val),
     },
   ];
 
@@ -513,11 +515,11 @@ export function Tenants() {
                 <div style={styles.formRow}>
                   <div style={styles.formGroup}>
                     <label style={styles.label} htmlFor="edit-contract-start">Contract Start Date</label>
-                    <input id="edit-contract-start" style={styles.input} type="date" value={editForm.contract_start_date} onChange={(e) => setEditForm({ ...editForm, contract_start_date: e.target.value })} />
+                    <DateInput id="edit-contract-start" style={styles.input} value={editForm.contract_start_date} onChange={(v) => setEditForm({ ...editForm, contract_start_date: v })} />
                   </div>
                   <div style={styles.formGroup}>
                     <label style={styles.label} htmlFor="edit-contract-expire">Contract Expire Date</label>
-                    <input id="edit-contract-expire" style={styles.input} type="date" value={editForm.contract_expire_date} onChange={(e) => setEditForm({ ...editForm, contract_expire_date: e.target.value })} />
+                    <DateInput id="edit-contract-expire" style={styles.input} value={editForm.contract_expire_date} onChange={(v) => setEditForm({ ...editForm, contract_expire_date: v })} />
                   </div>
                 </div>
 
@@ -791,8 +793,8 @@ function TenantOverview({
         </>
       )}
       <div style={{ ...styles.formDivider, marginTop: '12px' }}>Record</div>
-      {row('Created', new Date(tenant.created_at).toLocaleString())}
-      {row('Updated', new Date(tenant.updated_at).toLocaleString())}
+      {row('Created', formatDateTime(tenant.created_at))}
+      {row('Updated', formatDateTime(tenant.updated_at))}
 
       <div style={styles.detailActions}>
         {tenant.status === 'active' && (

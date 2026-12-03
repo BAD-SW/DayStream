@@ -6,6 +6,8 @@ interface CalendarQuery {
   businessId: string;
   view: 'day' | 'week' | 'month';
   date: string;           // ISO date (YYYY-MM-DD)
+  /** The first day of the week the person uses: 0 Sunday, 1 Monday (default), 6 Saturday. */
+  weekStart?: 0 | 1 | 6;
   staffId?: string;
   resourceId?: string;
   serviceIds?: string[];
@@ -114,7 +116,7 @@ export function computeCapacitySegments(
  * Get calendar data for a given view.
  */
 export async function getCalendar(query: CalendarQuery) {
-  const { businessId, view, date, staffId, resourceId, serviceIds, status, locationId } = query;
+  const { businessId, view, date, staffId, resourceId, serviceIds, status, locationId, weekStart } = query;
 
   const { rows: bizRows } = await adminPool.query('SELECT timezone FROM sys_businesses WHERE id = $1', [businessId]);
   const timezone: string = bizRows[0]?.timezone || 'UTC';
@@ -123,7 +125,7 @@ export async function getCalendar(query: CalendarQuery) {
   // business's own local time — the query window must be the UTC instants bounding that local
   // range, not the UTC calendar day of the same numbers, or bookings near local midnight land on
   // the wrong day (see item: month view showing an Aug 17 booking under Aug 16).
-  const { startDate: startYMD, endDate: endYMD } = getDateRangeYMD(date, view);
+  const { startDate: startYMD, endDate: endYMD } = getDateRangeYMD(date, view, weekStart ?? 1);
   const startDate = zonedMidnightToUtc(startYMD, timezone);
   const endDate = zonedMidnightToUtc(endYMD, timezone);
 
@@ -160,6 +162,11 @@ export async function getCalendar(query: CalendarQuery) {
   // holidays (CAL-hours, 11 Nov 2026). Not set up: hours_set_up false and the calendar stays white.
   const opening = await loadOpeningHours(businessId, startYMD, endYMD, locationId);
 
+  // The business's events in the range, on the same calendar as its appointments (spec 51, gap 6,
+  // criterion 13). Not cancelled or deleted; for one staff member, the events they are assigned to;
+  // for one location, its events and the outside ones (an outside place belongs to no location).
+  const events = await calendarEvents(businessId, startDate, endDate, staffId, locationId);
+
   if (view === 'month') {
     // Month view: return daily counts, bucketed by the business's own timezone — a booking at
     // 11pm local time must land on that local day, not shift to the next UTC day. Cast to text in
@@ -193,6 +200,7 @@ export async function getCalendar(query: CalendarQuery) {
       capacity_days: Object.fromEntries(perService.byDay),
       hours_set_up: opening.setUp,
       day_hours: opening.days,
+      events,
     };
   }
 
@@ -354,9 +362,38 @@ export async function getCalendar(query: CalendarQuery) {
     resourceBlocks,
     hours_set_up: opening.setUp,
     day_hours: opening.days,
+    events,
     ...(dayExtra ? { day_services: dayExtra.services, slot_capacity: dayExtra.slots, day_staff: dayExtra.staff } : {}),
     ...(weekSlots ? { week_slot_capacity: weekSlots } : {}),
   };
+}
+
+/** An event as the calendar draws it. */
+export interface CalendarEvent {
+  id: string; title: string; status: string; start_time: string; end_time: string;
+  category_id: string | null; category_name: string | null; category_colour: string | null;
+  place_kind: 'location' | 'outside'; location_id: string | null; location_name: string | null;
+  staff: Array<{ user_id: string; name: string | null; role: string }>;
+  resources: Array<{ resource_id: string; name: string }>;
+  capacity: number | null; registered: number; checked_in: number; headcount: number | null;
+  registration_required: boolean; check_in_required: boolean; is_free: boolean;
+}
+
+async function calendarEvents(businessId: string, from: Date, to: Date, staffId?: string, locationId?: string): Promise<CalendarEvent[]> {
+  const { getEvents } = await import('./event.service');
+  type EventRow = Omit<CalendarEvent, 'start_time' | 'end_time'> & { start_time: Date; end_time: Date; place_name: string | null };
+  const { events } = await getEvents(businessId, { from: from.toISOString(), to: to.toISOString(), staffId, limit: 200 });
+  return (events as EventRow[])
+    .filter((e) => e.status !== 'cancelled' && (!locationId || e.place_kind === 'outside' || e.location_id === locationId))
+    .map((e) => ({
+      id: e.id, title: e.title, status: e.status,
+      start_time: new Date(e.start_time).toISOString(), end_time: new Date(e.end_time).toISOString(),
+      category_id: e.category_id, category_name: e.category_name, category_colour: e.category_colour,
+      place_kind: e.place_kind, location_id: e.location_id, location_name: e.place_kind === 'outside' ? e.place_name : e.location_name,
+      staff: e.staff, resources: e.resources,
+      capacity: e.capacity, registered: e.registered, checked_in: e.checked_in, headcount: e.headcount,
+      registration_required: e.registration_required, check_in_required: e.check_in_required, is_free: e.is_free,
+    }));
 }
 
 export type DayHours = { open: string; close: string } | { closed: true; reason: string };
@@ -493,7 +530,7 @@ async function daySlotCapacity(businessId: string, date: string, timezone: strin
  * arithmetic — day-of-week/month-length math doesn't depend on timezone, only the later
  * conversion of these dates to actual UTC query instants does (see zonedMidnightToUtc).
  */
-function getDateRangeYMD(dateStr: string, view: 'day' | 'week' | 'month'): { startDate: string; endDate: string } {
+function getDateRangeYMD(dateStr: string, view: 'day' | 'week' | 'month', weekStart: number = 1): { startDate: string; endDate: string } {
   const date = new Date(dateStr + 'T00:00:00Z');
 
   if (view === 'day') {
@@ -503,8 +540,8 @@ function getDateRangeYMD(dateStr: string, view: 'day' | 'week' | 'month'): { sta
   }
 
   if (view === 'week') {
-    // Weeks run Monday to Sunday (calendar design, 11 Nov 2026)
-    const dayOfWeek = (date.getUTCDay() + 6) % 7; // 0=Mon
+    // The week starts on the person's first day (their date and time formats), Monday by default.
+    const dayOfWeek = (date.getUTCDay() - weekStart + 7) % 7; // days since the week began
     const startDate = new Date(date);
     startDate.setUTCDate(startDate.getUTCDate() - dayOfWeek);
     const endDate = new Date(startDate);

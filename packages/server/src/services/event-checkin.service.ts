@@ -5,13 +5,14 @@ import { msg } from '../i18n';
 /**
  * Check in an attendee by reference number.
  */
-export async function checkInByReference(referenceNumber: string) {
+/** Check in by the registration's reference, for this event only (a reference of another event is not found). */
+export async function checkInByReference(referenceNumber: string, eventId: string) {
   const { rows } = await adminPool.query(
     `UPDATE evt_registrations
      SET checked_in_at = NOW()
-     WHERE reference_number = $1 AND status = 'confirmed' AND checked_in_at IS NULL
+     WHERE reference_number = $1 AND event_id = $2 AND status = 'confirmed' AND checked_in_at IS NULL
      RETURNING *`,
-    [referenceNumber],
+    [referenceNumber, eventId],
   );
   if (!rows[0]) throw new Error(msg('errors:eventCheckin.registrationNotFoundNotConfirmedOr'));
 

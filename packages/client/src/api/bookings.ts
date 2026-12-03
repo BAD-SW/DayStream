@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import type { CalendarEvent } from './events';
 
 // --- Types ---
 
@@ -91,6 +92,8 @@ export interface CalendarResponse {
   start_date: string;
   end_date: string;
   bookings?: CalendarBooking[];
+  /** Scheduled events of the range, beside the bookings (spec 51, gap 6). */
+  events?: CalendarEvent[];
   days?: CalendarDay[];
   resourceTimelines?: Record<string, CapacitySegment[]>;
   staffTimelines?: Record<string, CapacitySegment[]>;
@@ -317,10 +320,11 @@ export async function releaseHold(holdId: string) {
 
 // --- Calendar ---
 
-export async function getCalendar(businessId: string, view: 'day' | 'week' | 'month', date: string, filters?: { staff_id?: string; service_ids?: string[]; location_id?: string }): Promise<CalendarResponse> {
+export async function getCalendar(businessId: string, view: 'day' | 'week' | 'month', date: string, filters?: { staff_id?: string; service_ids?: string[]; location_id?: string; week_start?: 0 | 1 | 6 }): Promise<CalendarResponse> {
   const params = new URLSearchParams({ business_id: businessId, view, date });
   if (filters?.staff_id) params.set('staff_id', filters.staff_id);
   if (filters?.location_id) params.set('location_id', filters.location_id);
+  if (filters?.week_start !== undefined) params.set('week_start', String(filters.week_start));
   if (filters?.service_ids?.length) params.set('service_id', filters.service_ids.join(','));
   const res = await apiClient.get(`/v1/bookings/calendar?${params}`);
   return res.data.data;

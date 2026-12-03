@@ -5,14 +5,24 @@ import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
 import { removeTestData } from './helpers/cleanup';
 
+// Events (spec 51, gap 6): every event belongs to one business; its category, staff, place, capacity,
+// registration, check-in and payment are set event by event. Staff routes need ?business_id= and the
+// Bookings permissions. Two test businesses of the same tenant check that one cannot see the other's.
+
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
-let BUSINESS_ID: string;
-let EVENT_TYPE_ID: string;
-let EVENT_ID: string;
+const PERMS = ['bookings:*', 'customers:*', 'settings:*'];
+
+interface TestBusiness { id: string; locationId: string; ownerId: string; token: string; staffId: string; resourceId: string; customerIds: string[] }
+let A: TestBusiness;
+let B: TestBusiness;
+
+let CATEGORY_ID: string;
+let EVENT_ID: string;        // free event, no tickets
+let PAID_EVENT_ID: string;   // paid event with tickets
 let TIER_ID: string;
-let CUSTOMER_ID: string;
+let FREE_TIER_ID: string;
 let REG_ID: string;
-let ownerToken: string;
+let DAY = 0;
 
 function request(method: string, path: string, body?: any, token?: string): Promise<{ statusCode: number; body: any }> {
   return new Promise((resolve, reject) => {
@@ -37,107 +47,228 @@ function request(method: string, path: string, body?: any, token?: string): Prom
   });
 }
 
-describe('Events & Workshops', () => {
-  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
-  beforeAll(async () => {
-    const { rows: bizRows } = await adminPool.query(
-      `INSERT INTO sys_businesses (tenant_id, name, slug, status) VALUES ($1, 'Events Test Biz', 'events-test-biz', 'active')
-       ON CONFLICT (tenant_id, slug) DO UPDATE SET name = 'Events Test Biz' RETURNING id`, [TENANT_ID]);
-    BUSINESS_ID = bizRows[0].id;
+/** An address with the business the request works in (as the client always sends it). */
+const u = (path: string, biz: TestBusiness = A) => `/api/v1/events${path}${path.includes('?') ? '&' : '?'}business_id=${biz.id}`;
 
-    // Clean up
-    // Only the events this file creates — never the rest of the tenant's events.
-    const mine = `SELECT id FROM evt_events WHERE tenant_id = $1 AND title IN ('Breath & Ice Workshop', 'Secret Draft', 'Tiny Event')`;
-    await adminPool.query(`DELETE FROM evt_registrations WHERE event_id IN (${mine})`, [TENANT_ID]);
-    await adminPool.query(`DELETE FROM evt_waitlist WHERE event_id IN (${mine})`, [TENANT_ID]);
-    await adminPool.query(`DELETE FROM evt_ticket_tiers WHERE event_id IN (${mine})`, [TENANT_ID]);
-    await adminPool.query(`DELETE FROM evt_events WHERE id IN (${mine})`, [TENANT_ID]);
-    await adminPool.query(`DELETE FROM evt_types WHERE tenant_id = $1 AND is_system = false AND name = 'Events Test Workshop' AND id NOT IN (SELECT event_type_id FROM evt_events WHERE event_type_id IS NOT NULL)`, [TENANT_ID]);
-
-    // Create a test customer
-    const { rows: custRows } = await adminPool.query(
+async function makeBusiness(slug: string, name: string): Promise<TestBusiness> {
+  const { rows: biz } = await adminPool.query(
+    `INSERT INTO sys_businesses (tenant_id, name, slug, status) VALUES ($1, $2, $3, 'active')
+     ON CONFLICT (tenant_id, slug) DO UPDATE SET name = EXCLUDED.name RETURNING id`, [TENANT_ID, name, slug]);
+  const id = biz[0].id as string;
+  const { rows: loc } = await adminPool.query(
+    `INSERT INTO sys_locations (business_id, name, slug, status) VALUES ($1, 'Main Studio', $2, 'active') RETURNING id`, [id, `${slug}-studio`]);
+  const user = async (suffix: string, role: string) => (await adminPool.query(
+    `INSERT INTO usr_users (tenant_id, business_id, email, first_name, last_name, password_hash, role, status, persona)
+     VALUES ($1, $2, $3, $4, 'Tester', 'hashed', $5, 'active', 'business')
+     ON CONFLICT (tenant_id, email) DO UPDATE SET business_id = EXCLUDED.business_id RETURNING id`,
+    [TENANT_ID, id, `${slug}-${suffix}@example.com`, suffix, role])).rows[0].id as string;
+  const ownerId = await user('owner', 'business_owner');
+  const staffId = await user('staff', 'business_staff');
+  const { rows: res } = await adminPool.query(
+    `INSERT INTO res_resources (tenant_id, business_id, name) VALUES ($1, $2, 'Studio room') RETURNING id`, [TENANT_ID, id]);
+  const customerIds: string[] = [];
+  for (let i = 1; i <= 4; i++) {
+    const { rows: c } = await adminPool.query(
       `INSERT INTO cus_customers (business_id, tenant_id, email, first_name, last_name, reference_number)
-       VALUES ($1, $2, 'event-test@example.com', 'Event', 'Tester', 'CUST-EVT-001')
-       ON CONFLICT (business_id, email) DO UPDATE SET first_name = 'Event' RETURNING id`, [BUSINESS_ID, TENANT_ID]);
-    CUSTOMER_ID = custRows[0].id;
+       VALUES ($1, $2, $3, $4, 'Person', $5)
+       ON CONFLICT (business_id, email) DO UPDATE SET first_name = EXCLUDED.first_name RETURNING id`,
+      [id, TENANT_ID, `${slug}-c${i}@example.com`, i === 1 ? 'Event' : `Guest${i}`, `${slug}-${i}`.toUpperCase().slice(0, 30)]);
+    customerIds.push(c[0].id);
+  }
+  return {
+    id, locationId: loc[0].id, ownerId, staffId, resourceId: res[0].id, customerIds,
+    token: authService.generateAccessToken(ownerId, TENANT_ID, 'business_owner', PERMS),
+  };
+}
 
-    ownerToken = authService.generateAccessToken(
-      '00000000-0000-0000-0000-000000000021', TENANT_ID, 'business_owner',
-      ['events:*', 'services:*'],
-    );
+/** Create an event of business A (or `biz`) through the API; the caller checks the answer. */
+async function makeEvent(fields: Record<string, unknown> = {}, biz: TestBusiness = A) {
+  DAY += 1;
+  const start = new Date(Date.now() + (30 + DAY) * 86400000);
+  return request('POST', u('', biz), {
+    title: 'Test Event', place_kind: 'location', location_id: biz.locationId,
+    start_time: start.toISOString(), end_time: new Date(start.getTime() + 3 * 3600000).toISOString(),
+    ...fields,
+  }, biz.token);
+}
+
+async function makePublished(fields: Record<string, unknown> = {}, biz: TestBusiness = A) {
+  const created = await makeEvent(fields, biz);
+  expect(created.statusCode).toBe(201);
+  const pub = await request('PUT', u(`/${created.body.data.id}/publish`, biz), undefined, biz.token);
+  expect(pub.statusCode).toBe(200);
+  return created.body.data.id as string;
+}
+
+describe('Events & Workshops', () => {
+  afterAll(() => removeTestData({ businessIds: [A?.id, B?.id] }));
+  beforeAll(async () => {
+    A = await makeBusiness('events-test-biz', 'Events Test Biz');
+    B = await makeBusiness('events-test-biz-b', 'Events Test Biz B');
   });
 
-  describe('Event Types', () => {
-    it('creates an event type', async () => {
-      const { statusCode, body } = await request('POST', '/api/v1/events/types', {
-        // Its own type: the demo tenant's own 'Workshop' type may be in use by real events.
-        name: 'Events Test Workshop', slug: 'events-test-workshop', description: 'Hands-on workshops',
-      }, ownerToken);
+  describe('Categories', () => {
+    it('creates a category', async () => {
+      const { statusCode, body } = await request('POST', u('/categories'), { name: 'Workshops', colour: '#336699', description: 'Hands-on' }, A.token);
       expect(statusCode).toBe(201);
-      expect(body.data.name).toBe('Events Test Workshop');
-      EVENT_TYPE_ID = body.data.id;
+      expect(body.data.name).toBe('Workshops');
+      expect(body.data.business_id).toBe(A.id);
+      expect(body.data.status).toBe('active');
+      CATEGORY_ID = body.data.id;
     });
 
-    it('lists event types', async () => {
-      const { statusCode, body } = await request('GET', '/api/v1/events/types', undefined, ownerToken);
+    it('refuses a name the business already uses, whatever the case', async () => {
+      const { statusCode, body } = await request('POST', u('/categories'), { name: 'WORKSHOPS' }, A.token);
+      expect(statusCode).toBe(409);
+      expect(body.code).toBe('DUPLICATE');
+    });
+
+    it('lets another business use the same name', async () => {
+      const { statusCode } = await request('POST', u('/categories', B), { name: 'Workshops' }, B.token);
+      expect(statusCode).toBe(201);
+    });
+
+    it('refuses a bad colour', async () => {
+      const { statusCode } = await request('POST', u('/categories'), { name: 'Odd colour', colour: 'blue' }, A.token);
+      expect(statusCode).toBe(400);
+    });
+
+    it('lists the categories of the business', async () => {
+      const { statusCode, body } = await request('GET', u('/categories'), undefined, A.token);
       expect(statusCode).toBe(200);
-      expect(body.data.length).toBeGreaterThanOrEqual(1);
+      expect(body.data.map((c: any) => c.id)).toContain(CATEGORY_ID);
+      expect(body.data.every((c: any) => c.business_id === A.id)).toBe(true);
+    });
+
+    it('renames a category', async () => {
+      const { statusCode, body } = await request('PUT', u(`/categories/${CATEGORY_ID}`), { name: 'Breath Workshops' }, A.token);
+      expect(statusCode).toBe(200);
+      expect(body.data.name).toBe('Breath Workshops');
+    });
+
+    it('refuses to rename a category to the name of another one', async () => {
+      const other = await request('POST', u('/categories'), { name: 'Retreats' }, A.token);
+      expect(other.statusCode).toBe(201);
+      const { statusCode } = await request('PUT', u(`/categories/${other.body.data.id}`), { name: 'breath workshops' }, A.token);
+      expect(statusCode).toBe(409);
+    });
+
+    it('archives a category: it leaves the list but stays with its events', async () => {
+      const made = await request('POST', u('/categories'), { name: 'Temporary' }, A.token);
+      const id = made.body.data.id;
+      const { statusCode, body } = await request('PUT', u(`/categories/${id}`), { status: 'archived' }, A.token);
+      expect(statusCode).toBe(200);
+      expect(body.data.status).toBe('archived');
+      const active = await request('GET', u('/categories'), undefined, A.token);
+      expect(active.body.data.some((c: any) => c.id === id)).toBe(false);
+      const all = await request('GET', u('/categories?archived=true'), undefined, A.token);
+      expect(all.body.data.some((c: any) => c.id === id)).toBe(true);
+      // An archived category cannot be given to an event.
+      const ev = await makeEvent({ category_id: id });
+      expect(ev.statusCode).toBe(404);
     });
   });
 
   describe('Event CRUD', () => {
     it('creates an event', async () => {
-      const { statusCode, body } = await request('POST', '/api/v1/events', {
-        event_type_id: EVENT_TYPE_ID, title: 'Breath & Ice Workshop',
-        description: 'Learn Wim Hof breathing techniques', capacity: 20,
-        start_time: '2026-07-15T09:00:00Z', end_time: '2026-07-15T12:00:00Z',
-        location_name: 'Main Studio', tags: ['wellness', 'breathing'],
-      }, ownerToken);
+      const { statusCode, body } = await makeEvent({
+        category_id: CATEGORY_ID, title: 'Breath & Ice Workshop',
+        description: 'Learn Wim Hof breathing techniques', capacity: 20, tags: ['wellness', 'breathing'],
+      });
       expect(statusCode).toBe(201);
       expect(body.data.title).toBe('Breath & Ice Workshop');
       expect(body.data.status).toBe('draft');
       expect(body.data.slug).toContain('breath');
+      expect(body.data.business_id).toBe(A.id);
+      expect(body.data.category_name).toBe('Breath Workshops');
+      expect(body.data.location_name).toBe('Main Studio');
+      expect(body.data.is_free).toBe(true);
       EVENT_ID = body.data.id;
     });
 
     it('gets an event by ID', async () => {
-      const { statusCode, body } = await request('GET', `/api/v1/events/${EVENT_ID}`, undefined, ownerToken);
+      const { statusCode, body } = await request('GET', u(`/${EVENT_ID}`), undefined, A.token);
       expect(statusCode).toBe(200);
       expect(body.data.title).toBe('Breath & Ice Workshop');
       expect(body.data.registrations_count).toBe(0);
     });
 
     it('updates an event', async () => {
-      const { statusCode, body } = await request('PUT', `/api/v1/events/${EVENT_ID}`, {
-        min_attendees: 5,
-      }, ownerToken);
+      const { statusCode, body } = await request('PUT', u(`/${EVENT_ID}`), { description: 'New text', capacity: 25 }, A.token);
       expect(statusCode).toBe(200);
-      expect(body.data.min_attendees).toBe(5);
+      expect(body.data.description).toBe('New text');
+      expect(body.data.capacity).toBe(25);
     });
 
-    it('publishes an event', async () => {
-      // An event needs at least one ticket (it can be free) before it is published.
-      const noTicket = await request('PUT', `/api/v1/events/${EVENT_ID}/publish`, undefined, ownerToken);
-      expect(noTicket.statusCode).toBe(400);
-      await request('POST', `/api/v1/events/${EVENT_ID}/tickets`, { name: 'Door', price: 0, quantity_available: 100 }, ownerToken);
-      const { statusCode, body } = await request('PUT', `/api/v1/events/${EVENT_ID}/publish`, undefined, ownerToken);
+    it('needs a business', async () => {
+      const { statusCode } = await request('GET', '/api/v1/events', undefined, A.token);
+      expect(statusCode).toBe(400);
+    });
+
+    it('needs a title and times', async () => {
+      expect((await makeEvent({ title: undefined })).statusCode).toBe(400);
+      expect((await makeEvent({ end_time: new Date(Date.now() - 86400000).toISOString() })).statusCode).toBe(400);
+    });
+
+    it('takes a place of the business, or an outside place that is only named', async () => {
+      const outside = await makeEvent({ place_kind: 'outside', location_id: undefined, place_name: 'Retiro Park', place_address: 'Madrid' });
+      expect(outside.statusCode).toBe(201);
+      expect(outside.body.data.place_kind).toBe('outside');
+      expect(outside.body.data.place_name).toBe('Retiro Park');
+      expect(outside.body.data.location_id).toBeNull();
+      expect((await makeEvent({ place_kind: 'outside', location_id: undefined })).statusCode).toBe(400);
+      expect((await makeEvent({ location_id: undefined })).statusCode).toBe(400);
+      // A location of another business is not found.
+      expect((await makeEvent({ location_id: B.locationId })).statusCode).toBe(400);
+    });
+
+    it('refuses a category of another business', async () => {
+      const mine = await request('GET', u('/categories', B), undefined, B.token);
+      const { statusCode } = await makeEvent({ category_id: mine.body.data[0].id });
+      expect(statusCode).toBe(404);
+    });
+
+    it('lists events with filters', async () => {
+      const draft = await request('GET', u('/?status=draft'), undefined, A.token);
+      expect(draft.statusCode).toBe(200);
+      expect(draft.body.data.some((e: any) => e.id === EVENT_ID)).toBe(true);
+      const byCategory = await request('GET', u(`/?category_id=${CATEGORY_ID}`), undefined, A.token);
+      expect(byCategory.body.data.map((e: any) => e.id)).toEqual([EVENT_ID]);
+    });
+
+    it('a free event with no ticket tiers can be published', async () => {
+      const { statusCode, body } = await request('PUT', u(`/${EVENT_ID}/publish`), undefined, A.token);
       expect(statusCode).toBe(200);
       expect(body.data.status).toBe('published');
+      const listed = await request('GET', u('/?status=published'), undefined, A.token);
+      expect(listed.body.data.some((e: any) => e.id === EVENT_ID)).toBe(true);
     });
 
-    it('lists events', async () => {
-      const { statusCode, body } = await request('GET', '/api/v1/events?status=published', undefined, ownerToken);
-      expect(statusCode).toBe(200);
-      expect(body.data.length).toBeGreaterThanOrEqual(1);
+    it('a staff member who may only read cannot change events', async () => {
+      const reader = authService.generateAccessToken(A.staffId, TENANT_ID, 'business_staff', ['bookings:read']);
+      expect((await request('GET', u(`/${EVENT_ID}`), undefined, reader)).statusCode).toBe(200);
+      expect((await request('PUT', u(`/${EVENT_ID}`), { description: 'x' }, reader)).statusCode).toBe(403);
+      expect((await makeEvent({}, { ...A, token: reader })).statusCode).toBe(403);
+      const oldPermission = authService.generateAccessToken(A.staffId, TENANT_ID, 'business_staff', ['events:*']);
+      expect((await request('GET', u(`/${EVENT_ID}`), undefined, oldPermission)).statusCode).toBe(403);
     });
   });
 
   describe('Ticket Tiers', () => {
+    it('a paid event needs a ticket tier before it is published', async () => {
+      const { statusCode, body } = await makeEvent({ title: 'Paid Workshop', is_free: false, capacity: 20 });
+      expect(statusCode).toBe(201);
+      expect(body.data.is_free).toBe(false);
+      PAID_EVENT_ID = body.data.id;
+      const noTicket = await request('PUT', u(`/${PAID_EVENT_ID}/publish`), undefined, A.token);
+      expect(noTicket.statusCode).toBe(400);
+    });
+
     it('creates a ticket tier', async () => {
-      const { statusCode, body } = await request('POST', `/api/v1/events/${EVENT_ID}/tickets`, {
+      const { statusCode, body } = await request('POST', u(`/${PAID_EVENT_ID}/tickets`), {
         name: 'Early Bird', price: 4500, quantity_available: 10,
-        availability_end: '2026-07-10T23:59:59Z',
-      }, ownerToken);
+        availability_end: '2036-07-10T23:59:59Z',
+      }, A.token);
       expect(statusCode).toBe(201);
       expect(body.data.name).toBe('Early Bird');
       expect(body.data.price).toBe(4500);
@@ -145,99 +276,326 @@ describe('Events & Workshops', () => {
     });
 
     it('creates a free tier', async () => {
-      const { statusCode, body } = await request('POST', `/api/v1/events/${EVENT_ID}/tickets`, {
+      const { statusCode, body } = await request('POST', u(`/${PAID_EVENT_ID}/tickets`), {
         name: 'Member Free', price: 0, quantity_available: 5, eligibility_type: 'members_only',
-      }, ownerToken);
+      }, A.token);
       expect(statusCode).toBe(201);
       expect(body.data.price).toBe(0);
+      FREE_TIER_ID = body.data.id;
     });
 
     it('lists tiers', async () => {
-      const { statusCode, body } = await request('GET', `/api/v1/events/${EVENT_ID}/tickets`, undefined, ownerToken);
+      const { statusCode, body } = await request('GET', u(`/${PAID_EVENT_ID}/tickets`), undefined, A.token);
       expect(statusCode).toBe(200);
-      expect(body.data.length).toBe(3) // the two created above and the door ticket added before publishing;
+      expect(body.data.length).toBe(2);
+    });
+
+    it('publishes the paid event once it has a ticket', async () => {
+      const { statusCode, body } = await request('PUT', u(`/${PAID_EVENT_ID}/publish`), undefined, A.token);
+      expect(statusCode).toBe(200);
+      expect(body.data.status).toBe('published');
     });
   });
 
   describe('Registration', () => {
-    it('registers for a free event tier (immediately confirmed)', async () => {
-      // Use the free tier
-      const { body: tiersBody } = await request('GET', `/api/v1/events/${EVENT_ID}/tickets`, undefined, ownerToken);
-      const freeTier = tiersBody.data.find((t: any) => t.price === 0);
-
-      const { statusCode, body } = await request('POST', `/api/v1/events/${EVENT_ID}/register`, {
-        customer_id: CUSTOMER_ID, ticket_tier_id: freeTier.id,
-        attendee_info: { dietary: 'none' },
-      }, ownerToken);
+    it('registers for a free event with no ticket (immediately confirmed)', async () => {
+      const { statusCode, body } = await request('POST', u(`/${EVENT_ID}/register`), {
+        customer_id: A.customerIds[0], attendee_info: { dietary: 'none' },
+      }, A.token);
       expect(statusCode).toBe(201);
       expect(body.data.status).toBe('confirmed');
+      expect(body.data.source).toBe('registered');
+      expect(body.data.ticket_tier_id).toBeNull();
       expect(body.data.reference_number).toMatch(/^EVT-/);
       REG_ID = body.data.id;
     });
 
+    it('registers for a free tier of a paid event (immediately confirmed)', async () => {
+      const { statusCode, body } = await request('POST', u(`/${PAID_EVENT_ID}/register`), {
+        customer_id: A.customerIds[0], ticket_tier_id: FREE_TIER_ID,
+      }, A.token);
+      expect(statusCode).toBe(201);
+      expect(body.data.status).toBe('confirmed');
+    });
+
+    it('a paid event needs a ticket tier; a paid tier is held until it is paid', async () => {
+      const none = await request('POST', u(`/${PAID_EVENT_ID}/register`), { customer_id: A.customerIds[1] }, A.token);
+      expect(none.statusCode).toBe(400);
+      const { statusCode, body } = await request('POST', u(`/${PAID_EVENT_ID}/register`), {
+        customer_id: A.customerIds[1], ticket_tier_id: TIER_ID, pay_at: 'reception',
+      }, A.token);
+      expect(statusCode).toBe(201);
+      expect(body.data.status).toBe('pending');
+      const confirmed = await request('PUT', u(`/registrations/${body.data.id}/confirm`), undefined, A.token);
+      expect(confirmed.statusCode).toBe(200);
+      expect(confirmed.body.data.status).toBe('confirmed');
+    });
+
+    it('refuses the same person twice', async () => {
+      const { statusCode } = await request('POST', u(`/${EVENT_ID}/register`), { customer_id: A.customerIds[0] }, A.token);
+      expect(statusCode).toBeGreaterThanOrEqual(400);
+      expect(statusCode).toBeLessThan(500);
+    });
+
     it('lists registrations', async () => {
-      const { statusCode, body } = await request('GET', `/api/v1/events/${EVENT_ID}/registrations`, undefined, ownerToken);
+      const { statusCode, body } = await request('GET', u(`/${EVENT_ID}/registrations`), undefined, A.token);
       expect(statusCode).toBe(200);
       expect(body.data.length).toBe(1);
       expect(body.data[0].first_name).toBe('Event');
     });
 
-    it('enforces capacity', async () => {
-      // Create a small-capacity event to test
-      const { body: smallEvent } = await request('POST', '/api/v1/events', {
-        event_type_id: EVENT_TYPE_ID, title: 'Tiny Event', capacity: 1,
-        start_time: '2026-08-01T10:00:00Z', end_time: '2026-08-01T11:00:00Z',
-      }, ownerToken);
-      const { body: tierBody } = await request('POST', `/api/v1/events/${smallEvent.data.id}/tickets`, {
-        name: 'Standard', price: 0, quantity_available: 10,
-      }, ownerToken);
-      await request('PUT', `/api/v1/events/${smallEvent.data.id}/publish`, undefined, ownerToken);
-
-      // First registration fills capacity
-      await request('POST', `/api/v1/events/${smallEvent.data.id}/register`, {
-        customer_id: CUSTOMER_ID, ticket_tier_id: tierBody.data.id,
-      }, ownerToken);
-
-      // Create another customer for 2nd attempt
-      const { rows: cust2 } = await adminPool.query(
-        `INSERT INTO cus_customers (business_id, tenant_id, email, first_name, last_name, reference_number)
-         VALUES ($1, $2, 'event-test2@example.com', 'Second', 'Person', 'CUST-EVT-002')
-         ON CONFLICT (business_id, email) DO UPDATE SET first_name = 'Second' RETURNING id`, [BUSINESS_ID, TENANT_ID]);
-
-      // The event is full: the second person goes on the waitlist instead of being registered
-      const { statusCode, body: second } = await request('POST', `/api/v1/events/${smallEvent.data.id}/register`, {
-        customer_id: cust2[0].id, ticket_tier_id: tierBody.data.id,
-      }, ownerToken);
+    it('enforces capacity: the person after the last place goes on the waiting list', async () => {
+      const tinyId = await makePublished({ title: 'Tiny Event', capacity: 1 });
+      const first = await request('POST', u(`/${tinyId}/register`), { customer_id: A.customerIds[0] }, A.token);
+      expect(first.statusCode).toBe(201);
+      const { statusCode, body } = await request('POST', u(`/${tinyId}/register`), { customer_id: A.customerIds[1] }, A.token);
       expect(statusCode).toBe(202);
-      expect(second.data.waitlisted).toBe(true);
+      expect(body.data.waitlisted).toBe(true);
+      const waiting = await request('GET', u(`/${tinyId}/waitlist`), undefined, A.token);
+      expect(waiting.body.data.length).toBe(1);
+      expect(waiting.body.data[0].customer_id).toBe(A.customerIds[1]);
+    });
+
+    it('counts places by group size', async () => {
+      const id = await makePublished({ title: 'Group Event', capacity: 3 });
+      const group = await request('POST', u(`/${id}/register`), { customer_id: A.customerIds[0], group_size: 2 }, A.token);
+      expect(group.statusCode).toBe(201);
+      const tooBig = await request('POST', u(`/${id}/register`), { customer_id: A.customerIds[1], group_size: 2 }, A.token);
+      expect(tooBig.statusCode).toBe(202);
+      const one = await request('POST', u(`/${id}/register`), { customer_id: A.customerIds[2], group_size: 1 }, A.token);
+      expect(one.statusCode).toBe(201);
+      const event = await request('GET', u(`/${id}`), undefined, A.token);
+      expect(event.body.data.registered).toBe(3);
+      expect((await request('POST', u(`/${id}/register`), { customer_id: A.customerIds[3], group_size: 0 }, A.token)).statusCode).toBe(400);
+    });
+
+    it('capacity null means no limit', async () => {
+      const created = await makeEvent({ title: 'Open Door Event', capacity: null });
+      expect(created.statusCode).toBe(201);
+      expect(created.body.data.capacity).toBeNull();
+      const id = created.body.data.id;
+      expect((await request('PUT', u(`/${id}/publish`), undefined, A.token)).statusCode).toBe(200);
+      for (const customerId of A.customerIds.slice(0, 3)) {
+        const { statusCode, body } = await request('POST', u(`/${id}/register`), { customer_id: customerId, group_size: 20 }, A.token);
+        expect(statusCode).toBe(201);
+        expect(body.data.status).toBe('confirmed');
+      }
+      const event = await request('GET', u(`/${id}`), undefined, A.token);
+      expect(event.body.data.registered).toBe(60);
+      expect(event.body.data.capacity).toBeNull();
+      // An event made without a capacity has no limit either.
+      const unset = await makeEvent({ title: 'No Capacity Given' });
+      expect(unset.body.data.capacity).toBeNull();
+    });
+  });
+
+  describe('Events without registration', () => {
+    it('staff add a person at the door; they are checked in when the event checks in', async () => {
+      const id = await makePublished({ title: 'Open Run', registration_required: false, check_in_required: true });
+      const { statusCode, body } = await request('POST', u(`/${id}/register`), { customer_id: A.customerIds[0], source: 'door' }, A.token);
+      expect(statusCode).toBe(201);
+      expect(body.data.source).toBe('door');
+      expect(body.data.status).toBe('confirmed');
+      expect(body.data.checked_in_at).toBeTruthy();
+      const event = await request('GET', u(`/${id}`), undefined, A.token);
+      expect(event.body.data.checked_in).toBe(1);
+    });
+
+    it('a door person is not checked in when the event does not check in', async () => {
+      const id = await makePublished({ title: 'Open Park Run', registration_required: false });
+      const { statusCode, body } = await request('POST', u(`/${id}/register`), { customer_id: A.customerIds[0], source: 'door' }, A.token);
+      expect(statusCode).toBe(201);
+      expect(body.data.source).toBe('door');
+      expect(body.data.checked_in_at).toBeNull();
+    });
+
+    it('sets and clears a headcount', async () => {
+      const id = await makePublished({ title: 'Counted Run', registration_required: false });
+      const set = await request('PUT', u(`/${id}/headcount`), { headcount: 42 }, A.token);
+      expect(set.statusCode).toBe(200);
+      expect(set.body.data.headcount).toBe(42);
+      expect((await request('PUT', u(`/${id}/headcount`), { headcount: -1 }, A.token)).statusCode).toBe(400);
+      expect((await request('PUT', u(`/${id}/headcount`), { headcount: 1.5 }, A.token)).statusCode).toBe(400);
+      const cleared = await request('PUT', u(`/${id}/headcount`), { headcount: null }, A.token);
+      expect(cleared.body.data.headcount).toBeNull();
+      // Another business cannot set it.
+      expect((await request('PUT', u(`/${id}/headcount`, B), { headcount: 5 }, B.token)).statusCode).toBe(404);
+    });
+  });
+
+  describe('Check-in setting', () => {
+    const checkIn = async (fields: Record<string, unknown>) => {
+      const { statusCode, body } = await makeEvent(fields);
+      return { statusCode, checkIn: body.data?.check_in_required, body };
+    };
+
+    it('starts on when registration is required', async () => {
+      expect((await checkIn({ registration_required: true })).checkIn).toBe(true);
+      expect((await checkIn({})).checkIn).toBe(true);
+    });
+
+    it('starts on when payment is required, even without registration', async () => {
+      expect((await checkIn({ registration_required: false, is_free: false })).checkIn).toBe(true);
+    });
+
+    it('starts off for a free event without registration', async () => {
+      expect((await checkIn({ registration_required: false, is_free: true })).checkIn).toBe(false);
+    });
+
+    it('can be set on or off by hand for a free event', async () => {
+      expect((await checkIn({ registration_required: true, check_in_required: false })).checkIn).toBe(false);
+      expect((await checkIn({ registration_required: false, check_in_required: true })).checkIn).toBe(true);
+    });
+
+    it('refuses a paid event without check-in', async () => {
+      const created = await checkIn({ is_free: false, check_in_required: false });
+      expect(created.statusCode).toBe(400);
+      // ... also when an event is changed to paid with check-in off.
+      const free = await makeEvent({ registration_required: false });
+      expect(free.body.data.check_in_required).toBe(false);
+      const changed = await request('PUT', u(`/${free.body.data.id}`), { is_free: false, check_in_required: false }, A.token);
+      expect(changed.statusCode).toBe(400);
+      const autoOn = await request('PUT', u(`/${free.body.data.id}`), { is_free: false }, A.token);
+      expect(autoOn.statusCode).toBe(200);
+      expect(autoOn.body.data.check_in_required).toBe(true);
+    });
+    it('keeps a check-in set by hand when other details change', async () => {
+      const made = await makeEvent({ registration_required: true, check_in_required: false });
+      const id = made.body.data.id;
+      const renamed = await request('PUT', u(`/${id}`), { title: 'Renamed, still no check-in', capacity: 20 }, A.token);
+      expect(renamed.statusCode).toBe(200);
+      expect(renamed.body.data.check_in_required).toBe(false);
+    });
+    it('follows registration again when registration is changed', async () => {
+      const id = (await makeEvent({ registration_required: true })).body.data.id;
+      const open = await request('PUT', u(`/${id}`), { registration_required: false }, A.token);
+      expect(open.body.data.registration_required).toBe(false);
+      expect(open.body.data.check_in_required).toBe(false);
+      const closed = await request('PUT', u(`/${id}`), { registration_required: true }, A.token);
+      expect(closed.body.data.check_in_required).toBe(true);
+    });
+    it('refuses turning check-in off on a paid event', async () => {
+      const id = (await makeEvent({ is_free: false })).body.data.id;
+      const off = await request('PUT', u(`/${id}`), { check_in_required: false }, A.token);
+      expect(off.statusCode).toBe(400);
+      expect((await request('GET', u(`/${id}`), undefined, A.token)).body.data.check_in_required).toBe(true);
+    });
+    it('staff check a registered person in from the list of who is coming', async () => {
+      const id = await makePublished({ title: 'Check-in From List', registration_required: true });
+      const reg = await request('POST', u(`/${id}/register`), { customer_id: A.customerIds[1] }, A.token);
+      expect(reg.statusCode).toBe(201);
+      expect(reg.body.data.checked_in_at).toBeNull();
+      const checked = await request('PUT', u(`/registrations/${reg.body.data.id}/check-in`), undefined, A.token);
+      expect(checked.statusCode).toBe(200);
+      expect(checked.body.data.checked_in_at).toBeTruthy();
+      const event = await request('GET', u(`/${id}`), undefined, A.token);
+      expect(event.body.data.checked_in).toBe(1);
+      expect(event.body.data.registered).toBe(1);
+    });
+  });
+
+  describe('Staff and resources', () => {
+    it('saves staff and resources of the business and returns them', async () => {
+      const { statusCode, body } = await makeEvent({
+        title: 'Staffed Event',
+        staff: [{ user_id: A.staffId, role: 'lead' }, { user_id: A.ownerId, role: 'assistant' }],
+        resource_ids: [A.resourceId],
+      });
+      expect(statusCode).toBe(201);
+      expect(body.data.staff.map((s: any) => s.user_id).sort()).toEqual([A.staffId, A.ownerId].sort());
+      expect(body.data.staff.find((s: any) => s.user_id === A.staffId).role).toBe('lead');
+      expect(body.data.staff.find((s: any) => s.user_id === A.ownerId).role).toBe('assistant');
+      expect(body.data.resources).toEqual([{ resource_id: A.resourceId, name: 'Studio room' }]);
+
+      const read = await request('GET', u(`/${body.data.id}`), undefined, A.token);
+      expect(read.body.data.staff).toHaveLength(2);
+      const byStaff = await request('GET', u(`/?staff_id=${A.staffId}`), undefined, A.token);
+      expect(byStaff.body.data.some((e: any) => e.id === body.data.id)).toBe(true);
+
+      // Saving again replaces them.
+      const changed = await request('PUT', u(`/${body.data.id}`), { staff: [{ user_id: A.staffId }], resource_ids: [] }, A.token);
+      expect(changed.statusCode).toBe(200);
+      expect(changed.body.data.staff).toHaveLength(1);
+      expect(changed.body.data.staff[0].role).toBe('lead');
+      expect(changed.body.data.resources).toEqual([]);
+    });
+
+    it('refuses a staff member of another business', async () => {
+      const created = await makeEvent({ staff: [{ user_id: B.staffId }] });
+      expect(created.statusCode).toBe(400);
+      const ok = await makeEvent({ title: 'Plain Event' });
+      const changed = await request('PUT', u(`/${ok.body.data.id}`), { staff: [{ user_id: B.staffId }] }, A.token);
+      expect(changed.statusCode).toBe(400);
+    });
+
+    it('refuses a resource of another business', async () => {
+      expect((await makeEvent({ resource_ids: [B.resourceId] })).statusCode).toBe(400);
+      const ok = await makeEvent({ title: 'Plain Event 2' });
+      const changed = await request('PUT', u(`/${ok.body.data.id}`), { resource_ids: [B.resourceId] }, A.token);
+      expect(changed.statusCode).toBe(400);
+    });
+  });
+
+  describe("Another business's staff", () => {
+    it('get 404 for the event, and 403 when they name the other business', async () => {
+      expect((await request('GET', u(`/${EVENT_ID}`, B), undefined, B.token)).statusCode).toBe(404);
+      expect((await request('PUT', u(`/${EVENT_ID}`, B), { description: 'x' }, B.token)).statusCode).toBe(404);
+      expect((await request('PUT', u(`/${EVENT_ID}/publish`, B), undefined, B.token)).statusCode).toBe(404);
+      expect((await request('DELETE', u(`/${EVENT_ID}`, B), undefined, B.token)).statusCode).toBe(404);
+      expect((await request('GET', u(`/${EVENT_ID}/tickets`, B), undefined, B.token)).statusCode).toBe(404);
+      // Naming business A with a business B login is refused outright.
+      expect((await request('GET', u(`/${EVENT_ID}`, A), undefined, B.token)).statusCode).toBe(403);
+    });
+
+    it('get 404 for its registrations', async () => {
+      expect((await request('GET', u(`/${EVENT_ID}/registrations`, B), undefined, B.token)).statusCode).toBe(404);
+      expect((await request('PUT', u(`/registrations/${REG_ID}/cancel`, B), undefined, B.token)).statusCode).toBe(404);
+      expect((await request('PUT', u(`/registrations/${REG_ID}/check-in`, B), undefined, B.token)).statusCode).toBe(404);
+      expect((await request('POST', u(`/${EVENT_ID}/register`, B), { customer_id: B.customerIds[0] }, B.token)).statusCode).toBe(404);
+    });
+
+    it('get 404 for its categories', async () => {
+      expect((await request('PUT', u(`/categories/${CATEGORY_ID}`, B), { name: 'Stolen' }, B.token)).statusCode).toBe(404);
+      const list = await request('GET', u('/categories', B), undefined, B.token);
+      expect(list.body.data.some((c: any) => c.id === CATEGORY_ID)).toBe(false);
+    });
+
+    it("do not see its events in their list", async () => {
+      const own = await makeEvent({ title: 'Business B Event' }, B);
+      expect(own.statusCode).toBe(201);
+      const listB = await request('GET', u('/?limit=200', B), undefined, B.token);
+      const idsB = listB.body.data.map((e: any) => e.id);
+      expect(idsB).toContain(own.body.data.id);
+      expect(idsB).not.toContain(EVENT_ID);
+      expect(listB.body.data.every((e: any) => e.business_id === B.id)).toBe(true);
+      const listA = await request('GET', u('/?limit=200'), undefined, A.token);
+      expect(listA.body.data.map((e: any) => e.id)).not.toContain(own.body.data.id);
+    });
+
+    it("cannot register a customer of one business at an event of the other", async () => {
+      const { statusCode } = await request('POST', u(`/${EVENT_ID}/register`), { customer_id: B.customerIds[0] }, A.token);
+      expect(statusCode).toBe(404);
     });
   });
 
   describe('Check-In', () => {
     it('checks in by reference number', async () => {
-      // Get the registration reference
-      const { body: regBody } = await request('GET', `/api/v1/events/${EVENT_ID}/registrations`, undefined, ownerToken);
+      const { body: regBody } = await request('GET', u(`/${EVENT_ID}/registrations`), undefined, A.token);
       const ref = regBody.data[0].reference_number;
-
-      const { statusCode, body } = await request('POST', `/api/v1/events/${EVENT_ID}/check-in/qr`, {
-        reference_number: ref,
-      }, ownerToken);
+      const { statusCode, body } = await request('POST', u(`/${EVENT_ID}/check-in/qr`), { reference_number: ref }, A.token);
       expect(statusCode).toBe(200);
       expect(body.data.checked_in_at).toBeTruthy();
     });
 
     it('cannot check in twice', async () => {
-      const { body: regBody } = await request('GET', `/api/v1/events/${EVENT_ID}/registrations`, undefined, ownerToken);
+      const { body: regBody } = await request('GET', u(`/${EVENT_ID}/registrations`), undefined, A.token);
       const ref = regBody.data[0].reference_number;
-
-      const { statusCode } = await request('POST', `/api/v1/events/${EVENT_ID}/check-in/qr`, {
-        reference_number: ref,
-      }, ownerToken);
+      const { statusCode } = await request('POST', u(`/${EVENT_ID}/check-in/qr`), { reference_number: ref }, A.token);
       expect(statusCode).toBe(404); // already checked in
     });
 
     it('gets attendee list', async () => {
-      const { statusCode, body } = await request('GET', `/api/v1/events/${EVENT_ID}/attendees`, undefined, ownerToken);
+      const { statusCode, body } = await request('GET', u(`/${EVENT_ID}/attendees`), undefined, A.token);
       expect(statusCode).toBe(200);
       expect(body.data.length).toBeGreaterThanOrEqual(1);
       expect(body.data[0].checked_in_at).toBeTruthy();
@@ -246,15 +604,15 @@ describe('Events & Workshops', () => {
 
   describe('Communications', () => {
     it('sends an ad-hoc message', async () => {
-      const { statusCode, body } = await request('POST', `/api/v1/events/${EVENT_ID}/communications`, {
+      const { statusCode, body } = await request('POST', u(`/${EVENT_ID}/communications`), {
         subject: 'Important Update', content: 'Please bring a towel!',
-      }, ownerToken);
+      }, A.token);
       expect(statusCode).toBe(201);
       expect(body.data.subject).toBe('Important Update');
     });
 
     it('gets communication history', async () => {
-      const { statusCode, body } = await request('GET', `/api/v1/events/${EVENT_ID}/communications`, undefined, ownerToken);
+      const { statusCode, body } = await request('GET', u(`/${EVENT_ID}/communications`), undefined, A.token);
       expect(statusCode).toBe(200);
       expect(body.data.length).toBeGreaterThanOrEqual(1);
     });
@@ -262,7 +620,7 @@ describe('Events & Workshops', () => {
 
   describe('Reports', () => {
     it('gets event report', async () => {
-      const { statusCode, body } = await request('GET', `/api/v1/events/${EVENT_ID}/reports`, undefined, ownerToken);
+      const { statusCode, body } = await request('GET', u(`/${EVENT_ID}/reports`), undefined, A.token);
       expect(statusCode).toBe(200);
       expect(body.data).toHaveProperty('registrations');
       expect(body.data).toHaveProperty('attendanceRate');
@@ -270,16 +628,8 @@ describe('Events & Workshops', () => {
       expect(body.data).toHaveProperty('capacityUtilization');
     });
 
-    it('gets events summary', async () => {
-      const { statusCode, body } = await request('GET',
-        '/api/v1/events/reports/summary?start_date=2026-01-01&end_date=2026-12-31', undefined, ownerToken);
-      expect(statusCode).toBe(200);
-      expect(body.data).toHaveProperty('total_events');
-      expect(body.data).toHaveProperty('totalRevenue');
-    });
-
     it('exports attendee list', async () => {
-      const { statusCode, body } = await request('GET', `/api/v1/events/${EVENT_ID}/attendees/export`, undefined, ownerToken);
+      const { statusCode, body } = await request('GET', u(`/${EVENT_ID}/attendees/export`), undefined, A.token);
       expect(statusCode).toBe(200);
       expect(body.data).toHaveProperty('headers');
       expect(body.data).toHaveProperty('rows');
@@ -287,37 +637,18 @@ describe('Events & Workshops', () => {
     });
   });
 
-  describe('Public Calendar', () => {
-    it('returns published events without auth', async () => {
-      const { statusCode, body } = await request('GET', `/api/v1/events/calendar?tenant_id=${TENANT_ID}&start_date=2026-01-01`); // the test events are dated mid-2026; the default is "from now"
-      expect(statusCode).toBe(200);
-      expect(body.data.length).toBeGreaterThanOrEqual(1);
-      const found = body.data.find((e: any) => e.title === 'Breath & Ice Workshop');
-      expect(found).toBeDefined();
-    });
-
-    it('does not return draft events', async () => {
-      // Create a draft event
-      await request('POST', '/api/v1/events', {
-        event_type_id: EVENT_TYPE_ID, title: 'Secret Draft', capacity: 10,
-        start_time: '2026-09-01T10:00:00Z', end_time: '2026-09-01T12:00:00Z',
-      }, ownerToken);
-
-      const { body } = await request('GET', `/api/v1/events/calendar?tenant_id=${TENANT_ID}`);
-      const secret = body.data.find((e: any) => e.title === 'Secret Draft');
-      expect(secret).toBeUndefined();
-    });
-  });
-
   describe('Cancellation', () => {
     it('cancels a registration', async () => {
-      const { statusCode, body } = await request('PUT', `/api/v1/events/registrations/${REG_ID}/cancel`, undefined, ownerToken);
+      const { statusCode, body } = await request('PUT', u(`/registrations/${REG_ID}/cancel`), undefined, A.token);
       expect(statusCode).toBe(200);
       expect(body.data.status).toBe('cancelled');
     });
 
-    it('cancels an event', async () => {
-      const { statusCode, body } = await request('PUT', `/api/v1/events/${EVENT_ID}/cancel`, undefined, ownerToken);
+    it('shows what cancelling an event will do, then cancels it', async () => {
+      const preview = await request('GET', u(`/${EVENT_ID}/cancel-preview`), undefined, A.token);
+      expect(preview.statusCode).toBe(200);
+      expect(preview.body.data.registrations).toBe(0);
+      const { statusCode, body } = await request('PUT', u(`/${EVENT_ID}/cancel`), undefined, A.token);
       expect(statusCode).toBe(200);
       expect(body.data.status).toBe('cancelled');
     });

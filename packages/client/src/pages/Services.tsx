@@ -1,3 +1,4 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Table } from '../design-system/components/data/Table';
@@ -869,8 +870,8 @@ function CreatePromotionModal({ businessId, onClose, onCreated }: { businessId: 
             <input style={styles.input} type="number" step={form.type.includes('percentage') ? '1' : '0.01'} min="0" value={form.value} onChange={(e) => setForm({ ...form, value: Number(e.target.value) })} required />
           </div>
           <div style={styles.formGroup}><label style={styles.label}>{t('promotions.promoCode')}</label><input style={styles.input} value={form.promo_code} onChange={(e) => setForm({ ...form, promo_code: e.target.value.toUpperCase() })} placeholder={t('products.optional')} /></div>
-          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.startDate')}</label><input style={styles.input} type="date" value={form.date_from} onChange={(e) => setForm({ ...form, date_from: e.target.value })} /></div>
-          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.endDate')}</label><input style={styles.input} type="date" value={form.date_to} onChange={(e) => setForm({ ...form, date_to: e.target.value })} /></div>
+          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.startDate')}</label><DateInput style={styles.input} value={form.date_from} onChange={(v) => setForm({ ...form, date_from: v })} /></div>
+          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.endDate')}</label><DateInput style={styles.input} value={form.date_to} onChange={(v) => setForm({ ...form, date_to: v })} /></div>
           <div style={styles.formGroup}><label style={styles.label}>{t('promotions.maxRedemptions')}</label><input style={styles.input} type="number" min="1" value={form.max_redemptions} onChange={(e) => setForm({ ...form, max_redemptions: e.target.value })} placeholder={t('promotions.unlimited')} /></div>
           <div style={styles.formGroup}><label style={styles.label}>{t('promotions.maxPerCustomer')}</label><input style={styles.input} type="number" min="1" value={form.max_per_customer} onChange={(e) => setForm({ ...form, max_per_customer: e.target.value })} placeholder={t('promotions.unlimited')} /></div>
           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--font-size-sm)', color: 'var(--color-text)', gridColumn: '1 / -1' }}>

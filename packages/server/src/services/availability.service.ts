@@ -231,6 +231,28 @@ export async function getAvailabilityCombinations(query: AvailabilityQuery): Pro
     }
   }
 
+  // 7c. Events take the time of their staff and resources (spec 51, gap 6, criterion 14): they join the
+  // lists above as time taken, an event taking the whole of a resource.
+  {
+    const { eventBlocks } = await import('./busy-times.service');
+    const blocks = await eventBlocks({
+      from: new Date(dateFrom).toISOString(), to: new Date(dateTo + 'T23:59:59Z').toISOString(),
+      staffIds, resourceIds: ruleResourceIds,
+    });
+    for (const b of blocks) {
+      for (const userId of b.user_ids) {
+        if (staffIds.includes(userId)) {
+          existingBookings.push({ staff_id: userId, service_id: null, participant_count: 1, start_time: b.start_time, end_time: b.end_time, buffer_before: 0, buffer_after: 0 });
+        }
+      }
+      for (const resId of b.resource_ids) {
+        if (ruleResourceIds.includes(resId)) {
+          resourceBookings.push({ resource_id: resId, start_time: b.start_time, end_time: b.end_time, participant_count: Number.MAX_SAFE_INTEGER });
+        }
+      }
+    }
+  }
+
   // 8. Load business scheduling mode
   const { rows: bizSettings } = await adminPool.query(
     'SELECT scheduling_mode FROM sys_businesses WHERE id = $1',

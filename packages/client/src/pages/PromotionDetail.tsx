@@ -1,3 +1,5 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 import { showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
@@ -157,10 +159,10 @@ function PromotionForm({ promo, businessId, onUpdate }: { promo: any; businessId
             <input style={{ ...styles.input, ...mark('value') }} type="number" min="0" value={form.value} onChange={(e) => setForm({ ...form, value: Number(e.target.value) })} />
           </div>
           <div style={styles.formGroup}><label style={styles.label}>{t('promotions.promoCode')}</label><input style={{ ...styles.input, ...mark('promo_code') }} value={form.promo_code} onChange={(e) => setForm({ ...form, promo_code: e.target.value.toUpperCase() })} placeholder={t('promotionDetail.autoApplies')} /></div>
-          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.startDate')}</label><input style={{ ...styles.input, ...mark('date_from') }} type="date" value={form.date_from} onChange={(e) => setForm({ ...form, date_from: e.target.value })} /></div>
-          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.endDate')}</label><input style={{ ...styles.input, ...mark('date_to') }} type="date" value={form.date_to} onChange={(e) => setForm({ ...form, date_to: e.target.value })} /></div>
-          <div style={styles.formGroup}><label style={styles.label}>{t('promotionDetail.timeFrom')}</label><input style={{ ...styles.input, ...mark('time_from') }} type="time" value={form.time_from} onChange={(e) => setForm({ ...form, time_from: e.target.value })} /></div>
-          <div style={styles.formGroup}><label style={styles.label}>{t('promotionDetail.timeTo')}</label><input style={{ ...styles.input, ...mark('time_to') }} type="time" value={form.time_to} onChange={(e) => setForm({ ...form, time_to: e.target.value })} /></div>
+          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.startDate')}</label><DateInput style={{ ...styles.input, ...mark('date_from') }} value={form.date_from} onChange={(v) => setForm({ ...form, date_from: v })} /></div>
+          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.endDate')}</label><DateInput style={{ ...styles.input, ...mark('date_to') }} value={form.date_to} onChange={(v) => setForm({ ...form, date_to: v })} /></div>
+          <div style={styles.formGroup}><label style={styles.label}>{t('promotionDetail.timeFrom')}</label><QuarterTimeInput aria-label={t('promotionDetail.timeFrom')} style={{ ...styles.input, ...mark('time_from') }} value={form.time_from} onChange={(v) => setForm({ ...form, time_from: v })} /></div>
+          <div style={styles.formGroup}><label style={styles.label}>{t('promotionDetail.timeTo')}</label><QuarterTimeInput aria-label={t('promotionDetail.timeTo')} style={{ ...styles.input, ...mark('time_to') }} value={form.time_to} onChange={(v) => setForm({ ...form, time_to: v })} /></div>
           <div style={{ ...styles.formGroup, gridColumn: '1 / -1' }}>
             <label style={styles.label}>{t('serviceDetail.daysOfWeek')}</label>
             <div style={{ display: 'flex', gap: '4px', borderRadius: 'var(--radius-md)', alignSelf: 'flex-start', ...mark('days_of_week') }}>

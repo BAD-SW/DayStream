@@ -41,7 +41,7 @@ describe('SlotPicker', () => {
         businessTimezone="UTC"
       />,
     );
-    expect(screen.getByText('02:00 PM')).toBeInTheDocument();
+    expect(screen.getByText('2:00 PM')).toBeInTheDocument();
   });
 
   it('calls onSlotSelect with start_time when an available slot is clicked', () => {
@@ -56,7 +56,7 @@ describe('SlotPicker', () => {
         businessTimezone="UTC"
       />,
     );
-    screen.getByRole('button', { name: '02:00 PM' }).click();
+    screen.getByRole('button', { name: '2:00 PM' }).click();
     expect(onSlotSelect).toHaveBeenCalledWith('2026-09-15T14:00:00.000Z');
   });
 
@@ -72,7 +72,7 @@ describe('SlotPicker', () => {
         businessTimezone="UTC"
       />,
     );
-    screen.getByRole('button', { name: '02:00 PM' }).click();
+    screen.getByRole('button', { name: '2:00 PM' }).click();
     expect(onSlotSelect).not.toHaveBeenCalled();
   });
 
@@ -91,7 +91,7 @@ describe('SlotPicker', () => {
         overrideCapacity
       />,
     );
-    const btn = screen.getByRole('button', { name: '02:00 PM' }) as HTMLButtonElement;
+    const btn = screen.getByRole('button', { name: '2:00 PM' }) as HTMLButtonElement;
     expect(btn.disabled).toBe(false);
     // Distinct "overriding" style, not the same look as a genuinely blocked over-capacity slot —
     // reusing that style would visually tell the admin the slot can't be clicked when it can.
@@ -112,7 +112,7 @@ describe('SlotPicker', () => {
         businessTimezone="UTC"
       />,
     );
-    expect(screen.getByRole('button', { name: '02:00 PM' })).toHaveClass('slot-picker__slot--selected');
+    expect(screen.getByRole('button', { name: '2:00 PM' })).toHaveClass('slot-picker__slot--selected');
   });
 
   describe('Property 8: Slot capacity state correctly gates interactivity (task 5.1.1)', () => {
@@ -148,7 +148,7 @@ describe('SlotPicker', () => {
                 businessTimezone="UTC"
               />,
             );
-            const btn = screen.getByRole('button', { name: '02:00 PM' }) as HTMLButtonElement;
+            const btn = screen.getByRole('button', { name: '2:00 PM' }) as HTMLButtonElement;
             expect(btn.disabled).toBe(!isSlotClickable(capacityRemaining, participantCount));
           },
         ),

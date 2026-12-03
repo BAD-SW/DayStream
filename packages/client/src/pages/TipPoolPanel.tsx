@@ -1,3 +1,4 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
 import { askConfirm } from '../design-system/components/feedback/dialogs';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -133,11 +134,11 @@ export function TipPoolPanel({ businessId }: { businessId: string }) {
             </div>
             <div>
               <label style={s.fieldLabel} htmlFor="tip-pool-start">{t('tipPool.tipsFrom')}</label>
-              <input id="tip-pool-start" type="date" style={s.input} value={start} max={end} onChange={(e) => setStart(e.target.value)} />
+              <DateInput id="tip-pool-start" style={s.input} value={start} max={end} onChange={(v) => setStart(v)} />
             </div>
             <div>
               <label style={s.fieldLabel} htmlFor="tip-pool-end">{t('tipPool.to')}</label>
-              <input id="tip-pool-end" type="date" style={s.input} value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} />
+              <DateInput id="tip-pool-end" style={s.input} value={end} min={start || undefined} onChange={(v) => setEnd(v)} />
             </div>
           </div>
           <p style={s.help}>{hint}</p>

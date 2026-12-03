@@ -1,3 +1,4 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDay, formatDateTime } from '../utils/format';
@@ -60,8 +61,8 @@ export function MyHours() {
       </div>
 
       <div style={styles.toolbar}>
-        <input type="date" style={styles.select} value={start} max={end} onChange={(e) => setStart(e.target.value)} />
-        <input type="date" style={styles.select} value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
+        <DateInput style={styles.select} value={start} max={end} onChange={(v) => setStart(v)} />
+        <DateInput style={styles.select} value={end} min={start} onChange={(v) => setEnd(v)} />
       </div>
 
       {errorMsg && <p style={styles.error}>{errorMsg}</p>}

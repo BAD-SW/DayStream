@@ -1,3 +1,5 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 import { askConfirm } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -13,11 +15,11 @@ import { SaveChanges } from '../components/unsaved/SaveChanges';
 import * as resourcesApi from '../api/resources';
 import type { Resource } from '../api/resources';
 import { formatDateOnly } from '../utils/date';
-import { currentLocale } from '../i18n';
-import { formatTime as formatClock } from '../utils/format';
+import { formatDay, formatClock } from '../utils/format';
+import { weekdayOrder } from '../utils/displayFormats';
 
 /** A day name (0 = Sunday) in the language shown. */
-const weekdayName = (i: number, width: 'long' | 'short' = 'long') => new Intl.DateTimeFormat(currentLocale(), { weekday: width }).format(new Date(2024, 0, 7 + i));
+const weekdayName = (i: number, width: 'long' | 'short' = 'long') => formatDay(new Date(2024, 0, 7 + i), { weekday: width });
 
 type Tab = 'details' | 'schedule' | 'maintenance';
 
@@ -250,18 +252,18 @@ function ScheduleTab({ resourceId }: { resourceId: string }) {
           <h4 style={{ ...styles.cardTitle, fontSize: 'var(--font-size-base)' }}>{editingKey ? t('resourceDetail.editSchedule') : t('resourceDetail.addSchedule')}</h4>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 'var(--space-md)', marginBottom: 'var(--space-md)' }}>
             <div style={styles.formGroup}><label style={styles.label}>{t('resourceDetail.scheduleName')}</label><input style={styles.input} value={formName} onChange={(e) => setFormName(e.target.value)} /></div>
-            <div style={styles.formGroup}><label style={styles.label}>{t('resourceDetail.effectiveFrom')}</label><input type="date" style={styles.input} value={formFrom} onChange={(e) => setFormFrom(e.target.value)} /></div>
-            <div style={styles.formGroup}><label style={styles.label}>{t('resourceDetail.effectiveTo')}</label><input type="date" style={styles.input} value={formTo} onChange={(e) => setFormTo(e.target.value)} /></div>
+            <div style={styles.formGroup}><label style={styles.label}>{t('resourceDetail.effectiveFrom')}</label><DateInput style={styles.input} value={formFrom} onChange={(v) => setFormFrom(v)} /></div>
+            <div style={styles.formGroup}><label style={styles.label}>{t('resourceDetail.effectiveTo')}</label><DateInput style={styles.input} value={formTo} onChange={(v) => setFormTo(v)} /></div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: 'var(--space-md)' }}>
-            {formSlots.map((slot) => (
+            {weekdayOrder().map((dow) => formSlots.find((sl) => sl.day_of_week === dow)).filter((sl): sl is (typeof formSlots)[number] => !!sl).map((slot) => (
               <div key={slot.day_of_week} style={{ display: 'grid', gridTemplateColumns: '120px 40px 1fr 1fr', gap: '8px', alignItems: 'center' }}>
                 <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text)', fontWeight: 500 }}>{dayNames[slot.day_of_week]}</span>
                 <input type="checkbox" checked={slot.enabled} onChange={(e) => updateSlot(slot.day_of_week, 'enabled', e.target.checked)} style={{ width: '16px', height: '16px' }} />
                 {slot.enabled ? (
                   <>
-                    <input type="time" style={styles.input} value={slot.start_time} onChange={(e) => updateSlot(slot.day_of_week, 'start_time', e.target.value)} />
-                    <input type="time" style={styles.input} value={slot.end_time} onChange={(e) => updateSlot(slot.day_of_week, 'end_time', e.target.value)} />
+                    <QuarterTimeInput aria-label={t('resourceDetail.startTime')} style={styles.input} value={slot.start_time} onChange={(v) => updateSlot(slot.day_of_week, 'start_time', v)} />
+                    <QuarterTimeInput aria-label={t('resourceDetail.endTime')} style={styles.input} value={slot.end_time} onChange={(v) => updateSlot(slot.day_of_week, 'end_time', v)} />
                   </>
                 ) : (
                   <span style={{ gridColumn: 'span 2', fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>{t('locationDetail.closed')}</span>
@@ -308,13 +310,14 @@ function ScheduleTab({ resourceId }: { resourceId: string }) {
                   </div>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                  {dayNames.map((dayLabel, i) => {
+                  {weekdayOrder().map((i) => {
+                    const dayLabel = dayNames[i];
                     const slot = (s.slots || []).find((sl: any) => sl.day_of_week === i);
                     return (
                       <div key={i} style={{ display: 'grid', gridTemplateColumns: '100px 1fr', gap: '8px', fontSize: 'var(--font-size-sm)' }}>
                         <span style={{ color: 'var(--color-text-secondary)', fontWeight: 500 }}>{dayLabel}</span>
                         <span style={{ color: slot ? 'var(--color-text)' : 'var(--color-text-secondary)' }}>
-                          {slot ? `${slot.start_time.slice(0, 5)} – ${slot.end_time.slice(0, 5)}` : t('locationDetail.closed')}
+                          {slot ? `${formatClock(slot.start_time)} – ${formatClock(slot.end_time)}` : t('locationDetail.closed')}
                         </span>
                       </div>
                     );
@@ -393,17 +396,17 @@ function MaintenanceTab({ resourceId }: { resourceId: string }) {
                 <div style={styles.formGroup}>
                   <label style={styles.label}>{t('resourceDetail.dayOfWeek')}</label>
                   <select style={styles.input} value={form.day_of_week} onChange={(e) => setForm({ ...form, day_of_week: e.target.value })}>
-                    {dayLabels.map((d, i) => <option key={i} value={String(i)}>{d}</option>)}
+                    {weekdayOrder().map((i) => [dayLabels[i], i] as const).map(([d, i]) => <option key={i} value={String(i)}>{d}</option>)}
                   </select>
                 </div>
               )}
               <div style={styles.formGroup}>
                 <label style={styles.label}>{t('resourceDetail.startTime')}</label>
-                <input type="time" style={styles.input} value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} />
+                <QuarterTimeInput aria-label={t('resourceDetail.startTime')} style={styles.input} value={form.start_time} onChange={(v) => setForm({ ...form, start_time: v })} />
               </div>
               <div style={styles.formGroup}>
                 <label style={styles.label}>{t('resourceDetail.endTime')}</label>
-                <input type="time" style={styles.input} value={form.end_time} onChange={(e) => setForm({ ...form, end_time: e.target.value })} />
+                <QuarterTimeInput aria-label={t('resourceDetail.endTime')} style={styles.input} value={form.end_time} onChange={(v) => setForm({ ...form, end_time: v })} />
               </div>
               <div style={{ ...styles.formGroup, gridColumn: '1 / -1' }}>
                 <label style={styles.label}>{t('resourceCreate.description')}</label>
@@ -427,7 +430,7 @@ function MaintenanceTab({ resourceId }: { resourceId: string }) {
                 <div key={row.key} style={{ ...styles.listItem, opacity: row.deleted ? 0.6 : 1 }}>
                   <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', textDecoration: row.deleted ? 'line-through' : 'none' }}>
                     <Badge variant="neutral">{r.maintenance_type === 'one_time' ? formatDateOnly(r.specific_date) : r.day_of_week != null ? dayLabels[r.day_of_week] : t('resourceDetail.daily')}</Badge>
-                    <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text)' }}>{formatClock(timeToDate(r.start_time))}–{formatClock(timeToDate(r.end_time))}</span>
+                    <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text)' }}>{formatClock(r.start_time)}–{formatClock(r.end_time)}</span>
                     {r.description && <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-muted)' }}>— {r.description}</span>}
                     {row.isNew && <RowTag>{t('locationDetail.rowNew')}</RowTag>}
                     {row.deleted && <RowTag>{t('locationDetail.rowDeleted')}</RowTag>}
@@ -445,13 +448,6 @@ function MaintenanceTab({ resourceId }: { resourceId: string }) {
 }
 
 
-/** A time string (HH:mm or HH:mm:ss) as today's date at that time, for formatting in the locale. */
-function timeToDate(time: string): Date {
-  const [h, m] = time.split(':');
-  const date = new Date();
-  date.setHours(parseInt(h), parseInt(m), 0);
-  return date;
-}
 
 // --- Styles ---
 

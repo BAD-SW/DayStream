@@ -11,6 +11,7 @@ import * as reportsApi from '../../api/reports';
 import { REPORT_CATALOG } from './reportCatalog';
 import { formatReportValue, columnAlign, isNumericType } from './reportFormat';
 import { formatDay, formatNumber } from '../../utils/format';
+import { DateInput } from '../../design-system/components/forms/DateInput';
 
 function findCatalogEntry(reportId: string) {
   for (const category of REPORT_CATALOG) {
@@ -272,23 +273,21 @@ export function ReportRunner() {
           <>
             <div style={styles.dateField}>
               <label htmlFor="report-from" style={styles.dateLabel}>{t('runner.from')}</label>
-              <input
+              <DateInput
                 id="report-from"
-                type="date"
                 value={fromDate}
                 max={toDate || undefined}
-                onChange={(e) => setFromDate(e.target.value)}
+                onChange={(val) => setFromDate(val)}
                 style={styles.dateInput}
               />
             </div>
             <div style={styles.dateField}>
               <label htmlFor="report-to" style={styles.dateLabel}>{t('runner.to')}</label>
-              <input
+              <DateInput
                 id="report-to"
-                type="date"
                 value={toDate}
                 min={fromDate || undefined}
-                onChange={(e) => setToDate(e.target.value)}
+                onChange={(val) => setToDate(val)}
                 style={styles.dateInput}
               />
             </div>

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDay } from '../utils/format';
+import { weekStartOf } from '../utils/displayFormats';
 import { Button } from '../design-system/components/actions/Button';
 import { ListEmpty } from '../design-system/components/data/ListRow';
 import { PageHeader } from '../design-system/components/layout/PageHeader';
@@ -13,8 +14,7 @@ export function StaffCalendar() {
   const [loading, setLoading] = useState(true);
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
-    d.setDate(d.getDate() - d.getDay() + 1); // Monday
-    return d.toISOString().split('T')[0];
+    return weekStartOf(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
   });
 
   const endDate = (() => {
@@ -59,7 +59,7 @@ export function StaffCalendar() {
         title={t('staffCalendar.title')}
         actions={<div className="wg-nav">
           <Button variant="ghost" onClick={prevWeek}>{t('weekCalendar.prev')}</Button>
-          <span className="wg-range">{startDate} — {endDate}</span>
+          <span className="wg-range">{formatDay(startDate)} — {formatDay(endDate)}</span>
           <Button variant="ghost" onClick={nextWeek}>{t('weekCalendar.next')}</Button>
         </div>}
       />
@@ -74,7 +74,7 @@ export function StaffCalendar() {
                 <th className="wg-first">{t('staffCalendar.staff')}</th>
                 {days.map((d) => (
                   <th key={d}>
-                    {formatDay(d, { weekday: 'short' })}<span className="wg-date">{d.slice(5)}</span>
+                    {formatDay(d, { weekday: 'short' })}<span className="wg-date">{formatDay(d, { day: 'numeric', month: 'short' })}</span>
                   </th>
                 ))}
               </tr>

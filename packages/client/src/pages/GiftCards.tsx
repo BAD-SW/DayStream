@@ -10,6 +10,7 @@ import * as payApi from '../api/payments';
 import { formatCurrency } from '../utils/currency';
 import { formatDate, formatDateTime } from '../utils/format';
 import { useTranslation } from 'react-i18next';
+import { DateInput } from '../design-system/components/forms/DateInput';
 
 const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'error' | 'neutral'> = {
   active: 'success', depleted: 'neutral', expired: 'warning', void: 'error',
@@ -160,7 +161,7 @@ function IssueGiftCardModal({ businessId, onClose, onIssued }: {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <label style={{ fontSize: 'var(--font-size-sm)', fontWeight: 500 }}>{t('giftCards.expires')}</label>
-          <input type="date" style={field} value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
+          <DateInput style={field} value={expiresAt} onChange={(val) => setExpiresAt(val)} />
         </div>
         {error && <p style={{ color: 'var(--color-error)', fontSize: 'var(--font-size-sm)', margin: 0 }}>{error}</p>}
       </div>

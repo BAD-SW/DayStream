@@ -1637,5 +1637,21 @@
   "translation.invalidLanguage": "Ese idioma no es uno de los idiomas que utiliza esta empresa.",
   "translation.noKey": "La traducción no está configurada: la plataforma no tiene una clave API de Google.",
   "translation.refused": "El servicio de traducción rechazó la solicitud. Es posible que haya superado su límite diario; inténtalo de nuevo más tarde.",
-  "translation.failed": "No se pudo realizar la traducción. Inténtalo de nuevo."
+  "translation.failed": "No se pudo realizar la traducción. Inténtalo de nuevo.",
+  "event.titleRequired": "El evento necesita un título.",
+  "event.timesRequired": "Elige cuándo empieza y termina el evento.",
+  "event.capacityInvalid": "El número de personas debe ser un número entero de 1 o más, o sin límite.",
+  "event.placeNameRequired": "Indica el nombre del lugar donde se celebra el evento.",
+  "event.locationRequired": "Elige la ubicación donde se celebra el evento, o un lugar fuera del negocio.",
+  "event.locationNotFound": "Elige una de las ubicaciones de este negocio.",
+  "event.paidEventNeedsCheckIn": "Un evento de pago registra la llegada de las personas, para que puedan pagar en la puerta.",
+  "event.resourceNotFound": "Elige recursos de este negocio.",
+  "event.headcountInvalid": "El recuento debe ser un número entero de 0 o más.",
+  "eventCategories.nameRequired": "La categoría necesita un nombre.",
+  "eventCategories.colourInvalid": "Elige un color.",
+  "eventCategories.nameTaken": "Ya hay una categoría llamada {{name}}.",
+  "eventCategories.notFound": "No se encontró la categoría",
+  "eventRegistration.chooseAPrice": "Elige uno de los precios de este evento.",
+  "events.businessIdRequired": "Se requiere business_id",
+  "events.taxCategoryNotFound": "No se encontró la categoría de impuestos"
 }

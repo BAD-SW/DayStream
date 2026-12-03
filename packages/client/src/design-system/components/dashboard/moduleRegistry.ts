@@ -67,7 +67,7 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
   { id: 'business-settings', phase: 0, icon: '⚙️', titleKey: 'modules.business-settings.title', descriptionKey: 'modules.business-settings.description', path: '/settings', personas: ['business'], permission: 'settings:*' },
 
   // Feature-flagged modules
-  { id: 'events', phase: 14, icon: '🎪', titleKey: 'modules.events.title', descriptionKey: 'modules.events.description', path: '/events', personas: ['business', 'customer'], featureFlag: 'feature.events' },
+  { id: 'events', phase: 14, icon: '🎪', titleKey: 'modules.events.title', descriptionKey: 'modules.events.description', path: '/events', personas: ['customer'], featureFlag: 'feature.events' },
   { id: 'community', phase: 22, icon: '🤝', titleKey: 'modules.community.title', descriptionKey: 'modules.community.description', path: '/community', personas: ['business', 'customer'], featureFlag: 'feature.community' },
 
   // Tenant-level modules

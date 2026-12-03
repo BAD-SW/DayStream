@@ -88,7 +88,8 @@ const COMPLEX_FIELDS: Record<string, (rule: SegmentRule, p: Param) => string | n
     const op = COUNT_OPS[rule.operator]; const n = Number(v.count);
     if (!op || !Number.isFinite(n)) return null;
     const bookingOnly = v.service_id || v.staff_id || v.membership_plan_id;
-    const eventOnly = v.event_type_id || v.event_id || v.recurring;
+    const eventCategory = v.event_category_id || v.event_type_id;
+    const eventOnly = eventCategory || v.event_id || v.recurring;
     const b: string[] = [`b.customer_id = c.id`, `b.status IN ('completed', 'checked_in')`];
     const e: string[] = [`er.customer_id = c.id`, `er.status <> 'cancelled'`, `(er.checked_in_at IS NOT NULL OR (er.status = 'confirmed' AND ev.end_time < NOW()))`];
     if (v.within_days) { const d = p(Number(v.within_days)); b.push(`b.start_time >= NOW() - (${d}::int * INTERVAL '1 day')`); e.push(`ev.start_time >= NOW() - (${d}::int * INTERVAL '1 day')`); }
@@ -101,9 +102,11 @@ const COMPLEX_FIELDS: Record<string, (rule: SegmentRule, p: Param) => string | n
       b.push(`EXISTS (SELECT 1 FROM mbr_enrollments me WHERE me.customer_id = c.id AND me.plan_id = ${p(v.membership_plan_id)}
                 AND b.start_time::date >= me.start_date AND (me.status = 'active' OR b.start_time::date <= COALESCE(me.cancelled_at::date, me.current_period_end)))`);
     }
-    if (uuidOk(v.event_type_id)) e.push(`ev.event_type_id = ${p(v.event_type_id)}`);
+    // An event's category (spec 51, gap 6: categories replace event types).
+    if (uuidOk(eventCategory)) e.push(`ev.category_id = ${p(eventCategory)}`);
     if (uuidOk(v.event_id)) e.push(`ev.id = ${p(v.event_id)}`);
-    if (v.recurring) e.push(`ev.series_id IS NOT NULL`);
+    // Repeating events come with schedules (gap 6, stage 2); until then none repeats.
+    if (v.recurring) e.push('FALSE');
     const parts: string[] = [];
     if (!eventOnly) parts.push(`SELECT 1 FROM apt_bookings b LEFT JOIN res_resources r ON r.id = b.resource_id WHERE ${b.join(' AND ')}`);
     if (!bookingOnly) parts.push(`SELECT 1 FROM evt_registrations er JOIN evt_events ev ON ev.id = er.event_id WHERE ${e.join(' AND ')}`);

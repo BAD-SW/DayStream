@@ -54,7 +54,7 @@ type GroupDef = { label: string; ids: string[] };
 /** Sidebar groups per context level (THE-7 / THE-11); labels are nav translation keys. Unlisted modules fall into a final unlabelled group. */
 const NAV_GROUPS: Record<'business' | 'tenant' | 'system', GroupDef[]> = {
   business: [
-    { label: 'sidebar.group.daily_work', ids: ['dashboard', 'inbox', 'customers', 'appointments', 'schedule', 'events'] },
+    { label: 'sidebar.group.daily_work', ids: ['dashboard', 'inbox', 'customers', 'appointments', 'schedule'] },
     { label: 'sidebar.group.business', ids: ['offerings', 'accounting', 'reports', 'marketing', 'community'] },
     { label: 'sidebar.group.admin', ids: ['business', 'website', 'business-settings', 'clock', 'timesheets', 'my-hours'] },
   ],

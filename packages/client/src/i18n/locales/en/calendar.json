@@ -324,5 +324,22 @@
   "cal.openDay": "Open {{date}}",
   "cal.cellBookedOf": "{{date}} · {{name}}: {{booked}} booked of {{capacity}} {{unit}}.",
   "cal.cellBooked": "{{date}} · {{name}}: {{booked}} booked.",
-  "cal.clickToBook": "Click to book {{name}} on this day."
+  "cal.clickToBook": "Click to book {{name}} on this day.",
+  "cal.events": "Events",
+  "cal.noCategory": "No category",
+  "cal.newEvent": "New event",
+  "cal.eventCapacity": "{{registered}} / {{capacity}}",
+  "cal.eventNoLimit": "{{registered}} · no limit",
+  "cal.eventHeadcount": "{{count}} here",
+  "cal.eventAria": "Event: {{details}}, {{time}}",
+  "cal.eventTitle": "Event: {{details}} · {{time}} · {{category}}",
+  "cal.eventsCount": "{{count}} today",
+  "cal.eventCount_one": "{{count}} event",
+  "cal.eventCount_other": "{{count}} events",
+  "cal.moreEvents_one": "+{{count}} more event",
+  "cal.moreEvents_other": "+{{count}} more events",
+  "cal.eventsOn": "Events on {{date}}: {{titles}}",
+  "cal.addWhat": "Add to the calendar",
+  "cal.menuNewAppointment": "New appointment",
+  "cal.menuNewEvent": "New event"
 }

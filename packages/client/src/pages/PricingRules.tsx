@@ -1,3 +1,5 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 import { askConfirm, showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect } from 'react';
 import { Table } from '../design-system/components/data/Table';
@@ -252,11 +254,11 @@ function RulesSection({ businessId }: { businessId: string }) {
               <>
                 <div style={styles.field}>
                   <label style={styles.label}>{t('pricing.effectiveFrom')}</label>
-                  <input style={styles.input} type="date" value={form.effective_from} onChange={(e) => setForm({ ...form, effective_from: e.target.value })} />
+                  <DateInput style={styles.input} value={form.effective_from} onChange={(v) => setForm({ ...form, effective_from: v })} />
                 </div>
                 <div style={styles.field}>
                   <label style={styles.label}>{t('pricing.effectiveTo')}</label>
-                  <input style={styles.input} type="date" value={form.effective_to} onChange={(e) => setForm({ ...form, effective_to: e.target.value })} />
+                  <DateInput style={styles.input} value={form.effective_to} onChange={(v) => setForm({ ...form, effective_to: v })} />
                 </div>
               </>
             )}
@@ -280,11 +282,11 @@ function RulesSection({ businessId }: { businessId: string }) {
               <>
                 <div style={styles.field}>
                   <label style={styles.label}>{t('pricing.fromTime')}</label>
-                  <input style={styles.input} type="time" value={form.time_from} onChange={(e) => setForm({ ...form, time_from: e.target.value })} />
+                  <QuarterTimeInput aria-label={t('pricing.fromTime')} style={styles.input} value={form.time_from} onChange={(v) => setForm({ ...form, time_from: v })} />
                 </div>
                 <div style={styles.field}>
                   <label style={styles.label}>{t('pricing.toTime')}</label>
-                  <input style={styles.input} type="time" value={form.time_to} onChange={(e) => setForm({ ...form, time_to: e.target.value })} />
+                  <QuarterTimeInput aria-label={t('pricing.toTime')} style={styles.input} value={form.time_to} onChange={(v) => setForm({ ...form, time_to: v })} />
                 </div>
               </>
             )}
@@ -735,11 +737,11 @@ function CorporateSection({ businessId }: { businessId: string }) {
             </div>
             <div style={styles.field}>
               <label style={styles.label}>{t('pricing.agreementStart')}</label>
-              <input style={styles.input} type="date" value={form.agreement_start} onChange={(e) => setForm({ ...form, agreement_start: e.target.value })} />
+              <DateInput style={styles.input} value={form.agreement_start} onChange={(v) => setForm({ ...form, agreement_start: v })} />
             </div>
             <div style={styles.field}>
               <label style={styles.label}>{t('pricing.agreementEnd')}</label>
-              <input style={styles.input} type="date" value={form.agreement_end} onChange={(e) => setForm({ ...form, agreement_end: e.target.value })} />
+              <DateInput style={styles.input} value={form.agreement_end} onChange={(v) => setForm({ ...form, agreement_end: v })} />
             </div>
             <div style={styles.field}>
               <label style={styles.label}>{t('pricing.contactEmail')}</label>

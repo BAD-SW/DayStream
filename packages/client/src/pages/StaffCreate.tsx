@@ -1,3 +1,4 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -123,8 +124,8 @@ export function StaffCreate() {
             </div>
             <div style={styles.formGroup}>
               <label style={styles.label}>{t('create.hireDate')}</label>
-              <input type="date" style={styles.input} value={form.hire_date}
-                onChange={(e) => updateField('hire_date', e.target.value)} />
+              <DateInput style={styles.input} value={form.hire_date}
+                onChange={(v) => updateField('hire_date', v)} />
               <span style={styles.helper}>{t('create.optional')}</span>
             </div>
           </div>

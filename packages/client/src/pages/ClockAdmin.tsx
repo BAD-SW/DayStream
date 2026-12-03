@@ -8,6 +8,8 @@ import { useContextManager } from '../context/ContextManager';
 import * as clockApi from '../api/clock';
 import { Table } from '../design-system/components/data/Table';
 import type { ClockEvent, ClockEventType, DayHours } from '../api/clock';
+import { DateInput } from '../design-system/components/forms/DateInput';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 
 /**
  * Clock Admin — manager/owner view of staff clock records. Pick a staff member
@@ -148,8 +150,8 @@ export function ClockAdmin() {
             <option key={s.id} value={s.id}>{s.first_name} {s.last_name} ({s.staff_ref})</option>
           ))}
         </select>
-        <input type="date" style={styles.select} value={start} max={end} onChange={(e) => setStart(e.target.value)} />
-        <input type="date" style={styles.select} value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
+        <DateInput style={styles.select} value={start} max={end} onChange={(val) => setStart(val)} />
+        <DateInput style={styles.select} value={end} min={start} onChange={(val) => setEnd(val)} />
       </div>
 
       {errorMsg && <p style={styles.error}>{errorMsg}</p>}
@@ -219,7 +221,8 @@ export function ClockAdmin() {
                 <option key={type} value={type}>{t(`clock.event.${type}`)}</option>
               ))}
             </select>
-            <input type="datetime-local" style={styles.select} value={newAt} onChange={(e) => setNewAt(e.target.value)} required />
+            <DateInput style={styles.select} aria-label={t('hours.when')} value={newAt.slice(0, 10)} onChange={(d) => setNewAt(d ? `${d}T${newAt.slice(11, 16) || '00:00'}` : '')} required />
+            <QuarterTimeInput style={styles.select} aria-label={t('hours.when')} value={newAt.slice(11, 16)} onChange={(tm) => { if (newAt) setNewAt(`${newAt.slice(0, 10)}T${tm || '00:00'}`); }} />
             <input type="text" style={{ ...styles.select, flex: 1 }} value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder={t('clockAdmin.notePlaceholder')} />
             <Button type="submit" size="sm" loading={saving} disabled={!newAt}>{t('locationDetail.add', { ns: 'setup' })}</Button>
           </form>

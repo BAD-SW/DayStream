@@ -5,12 +5,14 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Badge } from '../design-system/components/data/Badge';
 import { Button } from '../design-system/components/actions/Button';
 import { Modal } from '../design-system/components/feedback/Modal';
-import { apiClient } from '../api/client';
 import * as customersApi from '../api/customers';
+import * as eventsApi from '../api/events';
 import type { Customer } from '../api/customers';
 import { stageText } from '../utils/peopleColumns';
 import { formatDate as fmtDate, formatDateTime as fmtDateTime, formatNumber } from '../utils/format';
 import { useDraft, useDraftList, draftBox, UnsavedTag, RowTag } from '../components/unsaved/DraftSections';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
+import { DateInput } from '../design-system/components/forms/DateInput';
 
 /**
  * Parts of the People profile added for Linear THE-16: photo, figures, communication,
@@ -331,8 +333,8 @@ function AddTaskDialog({ open, onClose, customer, businessId, staff, onAdd }: {
     if (!open) return;
     setForm(blank); setMessage(null);
     // Upcoming events to link the task to (only when the login may read events).
-    apiClient.get(`/v1/events?business_id=${businessId}&status=published&start_date=${new Date().toISOString().slice(0, 10)}&limit=50`)
-      .then((r) => setEvents((r.data.data || []).filter((e: any) => new Date(e.start_time) > new Date())))
+    eventsApi.getEvents({ status: 'published', from: new Date().toISOString(), limit: 50 })
+      .then((r) => setEvents(r.data.filter((e) => new Date(e.start_time) > new Date())))
       .catch(() => setEvents([]));
   }, [open, businessId]);
 
@@ -363,7 +365,7 @@ function AddTaskDialog({ open, onClose, customer, businessId, staff, onAdd }: {
         <div style={parts.formGroup}><label htmlFor="task-title" style={parts.label}>{t('profile.tasks.fieldTitle')}</label><input id="task-title" style={parts.input} value={form.title} maxLength={200} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
         <div style={parts.formGroup}><label htmlFor="task-desc" style={parts.label}>{t('profile.tasks.fieldDescription')}</label><textarea id="task-desc" style={{ ...parts.input, minHeight: '72px', resize: 'vertical' }} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-md)' }}>
-          <div style={parts.formGroup}><label htmlFor="task-due" style={parts.label}>{t('profile.tasks.fieldDue')}</label><input id="task-due" type="datetime-local" style={parts.input} value={form.due_at} onChange={(e) => setForm({ ...form, due_at: e.target.value })} /></div>
+          <div style={parts.formGroup}><label htmlFor="task-due" style={parts.label}>{t('profile.tasks.fieldDue')}</label><span style={{ display: 'flex', gap: 'var(--spacing-sm)' }}><DateInput id="task-due" style={parts.input} value={form.due_at.slice(0, 10)} onChange={(d) => setForm({ ...form, due_at: d ? `${d}T${form.due_at.slice(11, 16) || '00:00'}` : '' })} /><QuarterTimeInput style={parts.input} aria-label={t('profile.tasks.fieldDue')} value={form.due_at.slice(11, 16)} onChange={(tm) => { if (form.due_at) setForm({ ...form, due_at: `${form.due_at.slice(0, 10)}T${tm || '00:00'}` }); }} /></span></div>
           <div style={parts.formGroup}><label htmlFor="task-event" style={parts.label}>{t('profile.tasks.fieldEvent')}</label>
             <select id="task-event" style={parts.input} value={form.event_id} onChange={(e) => setForm({ ...form, event_id: e.target.value })}>
               <option value="">{t('profile.tasks.noEvent')}</option>

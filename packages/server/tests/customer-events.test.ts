@@ -5,7 +5,7 @@ import * as checkout from '../src/services/checkout.service';
 import { refundOrderLines } from '../src/services/order-refund.service';
 import { customerCancelWindow, getCancelSettings, setCancelSettings, DEFAULT_CANCEL_SETTINGS } from '../src/services/customer-cancellation.service';
 import { computeOrderCommissionLines, setRefundClawbackEnabled } from '../src/services/commission.service';
-import { hostBusinessId, hostCustomerId } from '../src/services/customer-events.service';
+import { hostBusinessId, hostCustomerId, listForCustomer, eventForCustomer } from '../src/services/customer-events.service';
 import { removeTestData } from './helpers/cleanup';
 
 // Customer events and cancellation settings (Linear THE-20) and commission after a refund (THE-21).
@@ -101,13 +101,11 @@ describe('Customer events and cancellations (THE-20), commission after a refund 
 
   describe('event ticket sale', () => {
     it('is taxed at the event tax category and posts to 4700 Event Revenue', async () => {
-      const typeId = (await adminPool.query(`SELECT id FROM evt_types WHERE tenant_id = $1 LIMIT 1`, [TENANT_ID])).rows[0]?.id
-        ?? (await adminPool.query(`INSERT INTO evt_types (tenant_id, name, slug) VALUES ($1, 'Workshop', 'workshop-cev') RETURNING id`, [TENANT_ID])).rows[0].id;
       const eventId = (await adminPool.query(
-        `INSERT INTO evt_events (tenant_id, event_type_id, title, slug, start_time, end_time, capacity, status, tax_category_id, created_by)
-         VALUES ($1, $2, 'CEV Ticket Test', 'cev-ticket-test-' || floor(random() * 1e9)::text, NOW() + INTERVAL '5 days', NOW() + INTERVAL '5 days 2 hours', 10, 'published', $3, $4)
+        `INSERT INTO evt_events (tenant_id, business_id, place_kind, place_name, title, slug, start_time, end_time, capacity, status, tax_category_id, created_by)
+         VALUES ($1, $2, 'outside', 'CEV Park', 'CEV Ticket Test', 'cev-ticket-test-' || floor(random() * 1e9)::text, NOW() + INTERVAL '5 days', NOW() + INTERVAL '5 days 2 hours', 10, 'published', $3, $4)
          RETURNING id`,
-        [TENANT_ID, typeId, TAX_ID, STAFF_USER_ID],
+        [TENANT_ID, BUSINESS_ID, TAX_ID, STAFF_USER_ID],
       )).rows[0].id;
       const order = await paidOrder([{ itemType: 'event', itemId: eventId, name: 'CEV Ticket Test', qty: 2, price: 2500 }]);
       const line = order.items[0];
@@ -151,19 +149,19 @@ describe('Customer events and cancellations (THE-20), commission after a refund 
   });
 
   describe('hosting business', () => {
-    it('is the business of the event location; a customer of another business gets a record there, matched by email', async () => {
-      const locId = (await adminPool.query(
-        `INSERT INTO sys_locations (business_id, name, slug, status) VALUES ($1, 'CEV Studio', 'cev-studio-' || floor(random() * 1e9)::text, 'active') RETURNING id`,
-        [OTHER_BUSINESS_ID],
-      )).rows[0].id;
-      const typeId = (await adminPool.query(`SELECT id FROM evt_types WHERE tenant_id = $1 LIMIT 1`, [TENANT_ID])).rows[0].id;
-      const eventId = (await adminPool.query(
-        `INSERT INTO evt_events (tenant_id, event_type_id, title, slug, start_time, end_time, capacity, status, location_id)
-         VALUES ($1, $2, 'CEV Hosted', 'cev-hosted-' || floor(random() * 1e9)::text, NOW() + INTERVAL '3 days', NOW() + INTERVAL '3 days 1 hour', 5, 'published', $3)
-         RETURNING id`,
-        [TENANT_ID, typeId, locId],
-      )).rows[0].id;
+    const makeEvent = async (businessId: string, title: string) => (await adminPool.query(
+      `INSERT INTO evt_events (tenant_id, business_id, place_kind, place_name, title, slug, start_time, end_time, capacity, status, created_by)
+       VALUES ($1, $2, 'outside', 'CEV Park', $3, 'cev-hosted-' || floor(random() * 1e9)::text, NOW() + INTERVAL '3 days', NOW() + INTERVAL '3 days 1 hour', 5, 'published', $4)
+       RETURNING id`,
+      [TENANT_ID, businessId, title, STAFF_USER_ID],
+    )).rows[0].id as string;
+
+    it('is the business the event was created in; a customer of another business gets a record there, matched by email', async () => {
+      const eventId = await makeEvent(OTHER_BUSINESS_ID, 'CEV Hosted');
+      const ownEventId = await makeEvent(BUSINESS_ID, 'CEV Hosted Own');
       expect(await hostBusinessId(eventId)).toBe(OTHER_BUSINESS_ID);
+      expect(await hostBusinessId(ownEventId)).toBe(BUSINESS_ID);
+      expect(await hostBusinessId('00000000-0000-0000-0000-00000000dead')).toBeNull();
       const there = await hostCustomerId(OTHER_BUSINESS_ID, CUSTOMER_ID, STAFF_USER_ID);
       const again = await hostCustomerId(OTHER_BUSINESS_ID, CUSTOMER_ID, STAFF_USER_ID);
       expect(there).not.toBe(CUSTOMER_ID);
@@ -171,10 +169,30 @@ describe('Customer events and cancellations (THE-20), commission after a refund 
       const { rows } = await adminPool.query('SELECT business_id, email FROM cus_customers WHERE id = $1', [there]);
       expect(rows[0]).toEqual({ business_id: OTHER_BUSINESS_ID, email: 'cev-customer@example.test' });
       expect(await hostCustomerId(BUSINESS_ID, CUSTOMER_ID, STAFF_USER_ID)).toBe(CUSTOMER_ID);
-      await adminPool.query('DELETE FROM evt_events WHERE id = $1', [eventId]);
+    });
+
+    it('shows a customer only the events of the businesses they have a customer record in', async () => {
+      const mine = (await adminPool.query(`SELECT id FROM evt_events WHERE business_id = $1 AND title = 'CEV Hosted Own'`, [BUSINESS_ID])).rows[0].id;
+      const theirs = (await adminPool.query(`SELECT id FROM evt_events WHERE business_id = $1 AND title = 'CEV Hosted'`, [OTHER_BUSINESS_ID])).rows[0].id;
+      // The customer's own record is at BUSINESS_ID only (the earlier test made one at the other business, set aside here).
+      const record = (await adminPool.query(`SELECT id FROM cus_customers WHERE business_id = $1 AND email = 'cev-customer@example.test'`, [OTHER_BUSINESS_ID])).rows[0].id;
+      const ids = async (customerIds: string[]) => (await listForCustomer(TENANT_ID, customerIds)).map((e: { id: string }) => e.id);
+
+      const atFirst = await listForCustomer(TENANT_ID, [CUSTOMER_ID]);
+      expect(atFirst.map((e: { id: string }) => e.id)).toContain(mine);
+      expect(atFirst.map((e: { id: string }) => e.id)).not.toContain(theirs);
+      expect(atFirst.find((e: { id: string }) => e.id === mine)).toMatchObject({ host_business_id: BUSINESS_ID, is_free: true });
+      await expect(eventForCustomer(TENANT_ID, theirs, [CUSTOMER_ID])).rejects.toMatchObject({ status: 404 });
+      expect((await eventForCustomer(TENANT_ID, mine, [CUSTOMER_ID])).host_business_id).toBe(BUSINESS_ID);
+
+      // With the record at the other business too, both are shown.
+      const both = await ids([CUSTOMER_ID, record]);
+      expect(both).toContain(mine);
+      expect(both).toContain(theirs);
+      expect(await ids([record])).toEqual(expect.not.arrayContaining([mine]));
+      expect((await eventForCustomer(TENANT_ID, theirs, [record])).host_business_id).toBe(OTHER_BUSINESS_ID);
     });
   });
-
   describe('commission after a refund (THE-21)', () => {
     it('takes the commission on the refunded part back on the day of the refund, or keeps it', async () => {
       await adminPool.query(

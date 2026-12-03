@@ -18,6 +18,7 @@ import { LeaveGuard } from '../components/unsaved/LeaveGuard';
 import { SaveChanges } from '../components/unsaved/SaveChanges';
 import { apiClient } from '../api/client';
 import * as servicesApi from '../api/services';
+import * as eventsApi from '../api/events';
 import { useContextManager } from '../context/ContextManager';
 
 const VALID_TABS = ['staff', 'resources', 'locations', 'categories', 'taxes', 'templates', 'migration'] as const;
@@ -99,6 +100,9 @@ function CategoriesTab() {
       <ProductCategoriesSection businessId={businessId} />
       <div style={{ marginTop: 'var(--space-lg)' }}>
         <NoteCategoriesSection businessId={businessId} />
+      </div>
+      <div style={{ marginTop: 'var(--space-lg)' }}>
+        <EventCategoriesSection />
       </div>
     </div>
   );
@@ -237,6 +241,107 @@ function NoteCategoriesSection({ businessId }: { businessId: string }) {
   );
 }
 
+// --- Event categories (saved with the page's Save changes; archive replaces delete) ---
+
+const DEFAULT_EVENT_COLOUR = '#6b7280';
+
+function EventCategoriesSection() {
+  const { t } = useTranslation('setup');
+  const [loading, setLoading] = useState(true);
+  const [showAdd, setShowAdd] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [addForm, setAddForm] = useState<{ name: string; colour: string }>({ name: '', colour: DEFAULT_EVENT_COLOUR });
+  const list = useDraftList<eventsApi.EventCategory>('event-categories', t('business.draftEventCategories'), {
+    create: (c) => eventsApi.createEventCategory({ name: c.name, colour: c.colour }),
+    update: (c) => eventsApi.updateEventCategory(c.id, { name: c.name, colour: c.colour, status: c.status }),
+  });
+
+  useEffect(() => {
+    Promise.all([eventsApi.getEventCategories(), eventsApi.getEventCategories({ archived: true })])
+      .then(([active, archived]) => {
+        const seen = new Set(active.map((c) => c.id));
+        list.load([...active, ...archived.filter((c) => !seen.has(c.id))]);
+      })
+      .catch(() => list.load([]))
+      .finally(() => setLoading(false));
+  }, [list.load]);
+
+  const handleAdd = () => {
+    const name = addForm.name.trim();
+    if (!name) return;
+    list.add({ id: '', business_id: '', name, description: null, colour: addForm.colour, display_order: 0, status: 'active', events: 0 });
+    setAddForm({ name: '', colour: DEFAULT_EVENT_COLOUR });
+    setShowAdd(false);
+  };
+
+  const visible = list.rows.filter((r) => showArchived || r.item.status === 'active' || list.changed(r, (c) => c.status));
+  const hasArchived = list.rows.some((r) => r.item.status === 'archived');
+
+  const columns = [
+    { key: 'name', header: t('locations.name'), sortable: true, filterValue: (row: TableRow) => String(row.name),
+      render: (_: unknown, { __row: r }: TableRow) => (
+        <DraftName row={r} edited={!r.isNew && list.changed(r, (c) => c.name)}>
+          <input style={{ ...catStyles.input, ...fieldMark(!r.isNew && list.changed(r, (c) => c.name)) }} value={r.item.name}
+            aria-label={t('business.eventCategoryNameFor', { name: r.item.name })}
+            onChange={(e) => list.edit(r.key, { name: e.target.value })} onClick={(e) => e.stopPropagation()} />
+        </DraftName>
+      ) },
+    { key: 'colour', header: t('business.eventCategoryColour'), filter: false as const,
+      render: (_: unknown, { __row: r }: TableRow) => (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)', ...fieldMark(!r.isNew && list.changed(r, (c) => c.colour)) }}>
+          <input type="color" style={catStyles.colour}
+            value={r.item.colour || DEFAULT_EVENT_COLOUR} aria-label={t('business.eventCategoryColourFor', { name: r.item.name })}
+            onChange={(e) => list.edit(r.key, { colour: e.target.value })} onClick={(e) => e.stopPropagation()} />
+        </span>
+      ) },
+    { key: 'events', header: t('business.eventCategoryEvents'), sortable: true, filter: false as const,
+      render: (_: unknown, { __row: r }: TableRow) => formatNumber(r.item.events) },
+    { key: 'status', header: t('business.eventCategoryStatus'), sortable: true, filter: false as const,
+      render: (_: unknown, { __row: r }: TableRow) => (
+        <span style={fieldMark(!r.isNew && list.changed(r, (c) => c.status))}>
+          <Badge variant={r.item.status === 'active' ? 'success' : 'neutral'}>{r.item.status === 'active' ? t('business.eventCategoryActive') : t('business.eventCategoryArchived')}</Badge>
+        </span>
+      ) },
+    { key: 'actions', header: '', filter: false as const,
+      render: (_: unknown, { __row: r }: TableRow) => (
+        <div style={{ textAlign: 'right' }}>
+          <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); list.edit(r.key, { status: r.item.status === 'active' ? 'archived' : 'active' }); }}>
+            {r.item.status === 'active' ? t('business.eventCategoryArchive') : t('business.eventCategoryRestore')}
+          </Button>
+        </div>
+      ) },
+  ];
+
+  return (
+    <div style={draftBox(list.dirty)}>
+      <div style={catStyles.toolbar}>
+        <h3 style={catStyles.sectionTitle}>{t('business.eventCategories')}<UnsavedTag dirty={list.dirty} /></h3>
+        <div style={{ flex: 1 }} />
+        {hasArchived && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: 'var(--font-size-sm)', color: 'var(--color-text)', cursor: 'pointer', minHeight: '44px' }}>
+            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> {t('business.showArchivedEventCategories')}
+          </label>
+        )}
+        {showAdd ? (
+          // The same add row as the other category sections: name, then the colour beside it.
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <input style={catStyles.input} value={addForm.name} onChange={(e) => setAddForm({ ...addForm, name: e.target.value })} placeholder={t('business.categoryName')} aria-label={t('business.categoryName')} autoFocus onKeyDown={(e) => { if (e.key === 'Enter') handleAdd(); }} />
+            <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: 'var(--font-size-sm)', color: 'var(--color-text)', cursor: 'pointer' }}>
+              <input type="color" style={catStyles.colour} value={addForm.colour} onChange={(e) => setAddForm({ ...addForm, colour: e.target.value })} /> {t('business.eventCategoryColour')}
+            </label>
+            <Button size="sm" onClick={handleAdd}>{t('locationDetail.add')}</Button>
+            <Button size="sm" variant="secondary" onClick={() => { setShowAdd(false); setAddForm({ name: '', colour: DEFAULT_EVENT_COLOUR }); }}>{t('common:cancel')}</Button>
+          </div>
+        ) : (
+          <Button size="sm" variant="secondary" onClick={() => setShowAdd(true)}>{t('business.addEventCategory')}</Button>
+        )}
+      </div>
+      <p style={{ margin: '0 0 var(--space-sm)', fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>{t('business.eventCategoriesHint')}</p>
+      <Table columns={columns} data={tableRows(visible)} rowId={(r) => r.__row.key} loading={loading} emptyMessage={t('business.noEventCategories')} clientSort />
+    </div>
+  );
+}
+
 // --- Taxes Tab (saved with the page's Save changes) ---
 
 const taxData = (t: any) => ({ name: t.name, rate: t.rate, is_default: !!t.is_default });
@@ -354,6 +459,8 @@ const catStyles: Record<string, React.CSSProperties> = {
   toolbar: { display: 'flex', gap: 'var(--space-md)', alignItems: 'center', marginBottom: 'var(--space-md)', flexWrap: 'wrap' },
   sectionTitle: { margin: 0, fontSize: 'var(--font-size-md)', fontWeight: 600 as any, color: 'var(--color-text)' },
   input: { border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '8px 12px', fontSize: 'var(--font-size-sm)', fontFamily: 'var(--font-family)', background: 'var(--color-background)', color: 'var(--color-text)' },
+  // A colour swatch as tall as the name box beside it.
+  colour: { width: '36px', height: '34px', padding: '2px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-background)', cursor: 'pointer' },
   deleteBtn: { background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--font-size-base)', padding: '0', borderRadius: 'var(--button-radius)', minHeight: 'var(--button-height-sm)' },
 };
 

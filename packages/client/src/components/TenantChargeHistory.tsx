@@ -3,6 +3,7 @@ import { Table } from '../design-system/components/data/Table';
 import { formatCurrency } from '../utils/currency';
 import * as payApi from '../api/payments';
 import type { PlatformBillingCharge } from '../api/payments';
+import { formatDate } from '../utils/format';
 
 /**
  * TenantChargeHistory — the platform billing charge history for a single tenant,
@@ -62,7 +63,7 @@ export function TenantChargeHistory({ tenantId }: Props) {
           { key: 'credit_applied_cents', header: 'Credit', align: 'right' as const, sortable: true, filter: 'amount' as const, filterLabel: (v: string) => formatCurrency(Number(v), charges[0]?.currency), render: money },
           { key: 'amount_charged_cents', header: 'Charged', align: 'right' as const, sortable: true, filter: 'amount' as const, filterLabel: (v: string) => formatCurrency(Number(v), charges[0]?.currency), render: money },
           { key: 'status', header: 'Status', sortable: true, render: (v: string) => <span style={{ color: STATUS_COLOR[v] }}>{v}</span> },
-          { key: 'settled_at', header: 'Settled', sortable: true, filter: 'date' as const, render: (v: string) => (v ? new Date(v).toLocaleDateString() : '—') },
+          { key: 'settled_at', header: 'Settled', sortable: true, filter: 'date' as const, render: (v: string) => (v ? formatDate(v) : '—') },
         ]}
       />
     </div>

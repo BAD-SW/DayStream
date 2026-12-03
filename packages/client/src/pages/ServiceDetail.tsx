@@ -1,3 +1,5 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 import { showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect } from 'react';
 import { TranslateButton } from '../components/TranslationsTable';
@@ -645,13 +647,13 @@ function AvailabilityModal({ rule, onClose, onDone }: { rule?: AvailabilityRule;
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-            <div style={styles.formGroup}><label style={styles.label}>{t('serviceDetail.startTime')}</label><input type="time" style={styles.input} value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} /></div>
-            <div style={styles.formGroup}><label style={styles.label}>{t('serviceDetail.endTime')}</label><input type="time" style={styles.input} value={form.end_time} onChange={(e) => setForm({ ...form, end_time: e.target.value })} /></div>
+            <div style={styles.formGroup}><label style={styles.label}>{t('serviceDetail.startTime')}</label><QuarterTimeInput aria-label={t('serviceDetail.startTime')} style={styles.input} value={form.start_time} onChange={(v) => setForm({ ...form, start_time: v })} /></div>
+            <div style={styles.formGroup}><label style={styles.label}>{t('serviceDetail.endTime')}</label><QuarterTimeInput aria-label={t('serviceDetail.endTime')} style={styles.input} value={form.end_time} onChange={(v) => setForm({ ...form, end_time: v })} /></div>
           </div>
           {form.rule_type === 'seasonal' && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              <div style={styles.formGroup}><label style={styles.label}>{t('serviceDetail.effectiveFrom')}</label><input type="date" style={styles.input} value={form.effective_from} onChange={(e) => setForm({ ...form, effective_from: e.target.value })} /></div>
-              <div style={styles.formGroup}><label style={styles.label}>{t('serviceDetail.effectiveTo')}</label><input type="date" style={styles.input} value={form.effective_to} onChange={(e) => setForm({ ...form, effective_to: e.target.value })} /></div>
+              <div style={styles.formGroup}><label style={styles.label}>{t('serviceDetail.effectiveFrom')}</label><DateInput style={styles.input} value={form.effective_from} onChange={(v) => setForm({ ...form, effective_from: v })} /></div>
+              <div style={styles.formGroup}><label style={styles.label}>{t('serviceDetail.effectiveTo')}</label><DateInput style={styles.input} value={form.effective_to} onChange={(v) => setForm({ ...form, effective_to: v })} /></div>
             </div>
           )}
           {allLocations.length > 0 && (

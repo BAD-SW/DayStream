@@ -53,8 +53,13 @@ describe('Module Registry', () => {
     });
 
     it('shows modules when feature flag is enabled', () => {
-      const modules = getVisibleModules('business', ['*:*'], { 'feature.events': true });
+      const modules = getVisibleModules('customer', ['bookings:read'], { 'feature.events': true });
       expect(modules.some(m => m.id === 'events')).toBe(true);
+    });
+
+    it('keeps Events out of the staff menu (events are on the Bookings calendar)', () => {
+      const modules = getVisibleModules('business', ['*:*'], { 'feature.events': true });
+      expect(modules.some(m => m.id === 'events')).toBe(false);
     });
 
     it('wildcard permission grants access to all permission-gated modules', () => {

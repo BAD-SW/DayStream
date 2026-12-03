@@ -3,12 +3,14 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { lifecycleStageLabel, LIFECYCLE_STAGES, PERSON_SOURCE_LABELS } from '@daystream/shared';
 import { Button } from '../design-system/components/actions/Button';
+import { DateInput } from '../design-system/components/forms/DateInput';
 import { getTags } from '../api/customers';
 import { getServices } from '../api/services';
 import { getStaffList } from '../api/staff';
 import { getLocations } from '../api/locations';
 import { getResources } from '../api/resources';
-import { getEventTypes, getEvents } from '../api/events';
+import { getEventCategories, getEvents } from '../api/events';
+import type { EventCategory } from '../api/events';
 import { getPlans } from '../api/memberships';
 import { formatDay } from '../utils/format';
 
@@ -98,8 +100,8 @@ export function newRule(field: string): Rule {
   return { field, operator: 'eq', value: '' };
 }
 
-interface Lookups { tags: Option[]; services: Option[]; staff: Option[]; locations: Option[]; resources: Option[]; eventTypes: Option[]; events: Option[]; plans: Option[] }
-const EMPTY: Lookups = { tags: [], services: [], staff: [], locations: [], resources: [], eventTypes: [], events: [], plans: [] };
+interface Lookups { tags: Option[]; services: Option[]; staff: Option[]; locations: Option[]; resources: Option[]; eventCategories: Option[]; events: Option[]; plans: Option[] }
+const EMPTY: Lookups = { tags: [], services: [], staff: [], locations: [], resources: [], eventCategories: [], events: [], plans: [] };
 
 function useLookups(businessId: string): Lookups {
   const [l, setL] = useState<Lookups>(EMPTY);
@@ -110,11 +112,11 @@ function useLookups(businessId: string): Lookups {
     Promise.all([
       safe(getTags(businessId), []), safe(getServices(businessId, { limit: 100 }).then((r: any) => r.data || r), []),
       safe(getStaffList({ business_id: businessId, status: 'active' }).then((r) => r.data), []), safe(getLocations(businessId), []),
-      safe(getResources({ business_id: businessId }).then((r) => r.data), []), safe(getEventTypes(), []),
-      safe(getEvents({ business_id: businessId, limit: 100 }).then((r) => r.data), []), safe(getPlans(businessId), []),
-    ]).then(([tags, services, staff, locations, resources, eventTypes, events, plans]) => setL({
+      safe(getResources({ business_id: businessId }).then((r) => r.data), []), safe(getEventCategories(), [] as EventCategory[]),
+      safe(getEvents({ limit: 100 }).then((r) => r.data), []), safe(getPlans(businessId), []),
+    ]).then(([tags, services, staff, locations, resources, eventCategories, events, plans]) => setL({
       tags: opt(tags as any[]), services: opt(services as any[]), staff: opt(staff as any[], (s) => `${s.first_name} ${s.last_name}`.trim()),
-      locations: opt(locations as any[]), resources: opt(resources as any[]), eventTypes: opt(eventTypes as any[]),
+      locations: opt(locations as any[]), resources: opt(resources as any[]), eventCategories: opt(eventCategories as any[]),
       events: opt(events as any[], (e) => e.title), plans: opt(plans as any[]),
     }));
   }, [businessId]);
@@ -161,7 +163,7 @@ function Condition({ rule, onChange, onRemove, lk }: { rule: Rule; onChange: (r:
         <Select label={t('cond.l.staff')} value={v.staff_id} onChange={(x) => setV({ staff_id: x })} options={lk.staff} empty={t('cond.anyStaff')} />
         <Select label={t('cond.l.location')} value={v.location_id} onChange={(x) => setV({ location_id: x })} options={lk.locations} empty={t('cond.anyLocation')} />
         <Select label={t('cond.l.membershipUsed')} value={v.membership_plan_id} onChange={(x) => setV({ membership_plan_id: x })} options={lk.plans} empty={t('cond.anyMembership')} />
-        <Select label={t('cond.l.eventType')} value={v.event_type_id} onChange={(x) => setV({ event_type_id: x })} options={lk.eventTypes} empty={t('cond.anyEventType')} />
+        <Select label={t('cond.l.eventType')} value={v.event_category_id} onChange={(x) => setV({ event_category_id: x })} options={lk.eventCategories} empty={t('cond.anyEventType')} />
         <Select label={t('cond.l.event')} value={v.event_id} onChange={(x) => setV({ event_id: x })} options={lk.events} empty={t('cond.anyEvent')} />
         <label style={st.muted}><input type="checkbox" checked={!!v.recurring} onChange={(e) => setV({ recurring: e.target.checked })} /> {t('cond.recurringOnly')}</label>
       </>;
@@ -173,8 +175,8 @@ function Condition({ rule, onChange, onRemove, lk }: { rule: Rule; onChange: (r:
       body = <>
         <Select label={t('cond.l.birthday')} value={v.mode} onChange={(m) => setV({ mode: m })} options={[{ value: 'next_month', label: t('cond.bday.nextMonth') }, { value: 'this_month', label: t('cond.bday.thisMonth') }, { value: 'next_days', label: t('cond.bday.nextDays') }, { value: 'date', label: t('cond.bday.date') }, { value: 'between', label: t('cond.bday.between') }]} />
         {v.mode === 'next_days' && <>{num('days', days)}<span style={st.muted}>{t('cond.daysUnit')}</span></>}
-        {v.mode === 'date' && <input type="date" style={st.ctl} aria-label={t('cond.l.day')} value={v.date ?? ''} onChange={(e) => setV({ date: e.target.value })} />}
-        {v.mode === 'between' && <><input type="date" style={st.ctl} aria-label={t('cond.l.from')} value={v.from ?? ''} onChange={(e) => setV({ from: e.target.value })} /><span style={st.muted}>{t('cond.to')}</span><input type="date" style={st.ctl} aria-label={t('cond.l.to')} value={v.to ?? ''} onChange={(e) => setV({ to: e.target.value })} /></>}
+        {v.mode === 'date' && <DateInput style={st.ctl} aria-label={t('cond.l.day')} value={v.date ?? ''} onChange={(x) => setV({ date: x })} />}
+        {v.mode === 'between' && <><DateInput style={st.ctl} aria-label={t('cond.l.from')} value={v.from ?? ''} onChange={(x) => setV({ from: x })} /><span style={st.muted}>{t('cond.to')}</span><DateInput style={st.ctl} aria-label={t('cond.l.to')} value={v.to ?? ''} onChange={(x) => setV({ to: x })} /></>}
         <span style={st.muted}>{v.mode === 'next_month' ? t('cond.bday.calendarNote') : t('cond.bday.yearNote')}</span>
       </>;
       break;
@@ -205,7 +207,7 @@ function Condition({ rule, onChange, onRemove, lk }: { rule: Rule; onChange: (r:
       body = <>
         <Select label={t('cond.l.when')} value={rule.operator} onChange={(o) => onChange({ ...rule, operator: o })} options={[{ value: 'within_days', label: t('cond.inTheLast') }, { value: 'older_than_days', label: t('cond.moreThanAgo') }, { value: 'between', label: t('cond.between') }, { value: 'never', label: t('cond.never') }]} />
         {(rule.operator === 'within_days' || rule.operator === 'older_than_days') && <>{num('days', days)}<span style={st.muted}>{t('cond.daysUnit')}</span></>}
-        {rule.operator === 'between' && <><input type="date" style={st.ctl} aria-label={t('cond.l.from')} value={v.from ?? ''} onChange={(e) => setV({ from: e.target.value })} /><input type="date" style={st.ctl} aria-label={t('cond.l.to')} value={v.to ?? ''} onChange={(e) => setV({ to: e.target.value })} /></>}
+        {rule.operator === 'between' && <><DateInput style={st.ctl} aria-label={t('cond.l.from')} value={v.from ?? ''} onChange={(x) => setV({ from: x })} /><DateInput style={st.ctl} aria-label={t('cond.l.to')} value={v.to ?? ''} onChange={(x) => setV({ to: x })} /></>}
         <Select label={t('cond.l.channel')} value={v.channel} onChange={(x) => setV({ channel: x })} options={[{ value: 'email', label: t('cond.channel.email') }, { value: 'in_app', label: t('cond.channel.inApp') }, { value: 'sms', label: t('cond.channel.sms') }]} empty={t('cond.anyChannel')} />
         <span style={st.muted}>{t('cond.automaticCount')}</span>
       </>;
@@ -223,7 +225,7 @@ function Condition({ rule, onChange, onRemove, lk }: { rule: Rule; onChange: (r:
       body = <><Select label={t('cond.l.when')} value={rule.operator} onChange={(o) => onChange({ ...rule, operator: o, value: o === 'within_days' ? 30 : '' })} options={[{ value: 'gte', label: t('cond.onOrAfter') }, { value: 'lte', label: t('cond.onOrBefore') }, { value: 'within_days', label: t('cond.inTheLastDays') }]} />
         {rule.operator === 'within_days'
           ? <input type="number" min={0} style={{ ...st.ctl, ...st.num }} aria-label={days} value={rule.value ?? ''} onChange={(e) => onChange({ ...rule, value: Number(e.target.value) })} />
-          : <input type="date" style={st.ctl} aria-label={t('cond.l.date')} value={rule.value ?? ''} onChange={(e) => onChange({ ...rule, value: e.target.value })} />}</>;
+          : <DateInput style={st.ctl} aria-label={t('cond.l.date')} value={rule.value ?? ''} onChange={(x) => onChange({ ...rule, value: x })} />}</>;
       break;
     default:
       if (f?.kind === 'yesno') body = <Select label={t('cond.l.yesOrNo')} value={rule.operator} onChange={(o) => onChange({ field: rule.field, operator: o })} options={[{ value: 'is_true', label: t('cond.yes') }, { value: 'is_false', label: t('cond.no') }]} />;

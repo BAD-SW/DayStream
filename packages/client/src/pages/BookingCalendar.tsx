@@ -1,10 +1,13 @@
 import { Fragment, useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation, Trans } from 'react-i18next';
-import i18n, { currentLocale } from '../i18n';
-import { formatDay } from '../utils/format';
+import i18n from '../i18n';
+import { formatDay, formatClock, formatClockMinutes } from '../utils/format';
+import { weekStart, weekStartOf, weekdayOrder } from '../utils/displayFormats';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { newAppointmentPath, editAppointmentPath } from './AppointmentPage';
 import * as bookingsApi from '../api/bookings';
+import { newEventPath, eventPath } from '../api/events';
+import type { CalendarEvent } from '../api/events';
 import { CustomerPicker, ServicePicker, OptionChips, ParticipantsField, useBookableServices, useCombos } from '../components/booking/AppointmentWindow';
 import type { AppointmentPrefill, SvcItem } from '../components/booking/AppointmentWindow';
 import { initials } from '../utils/zonedTime';
@@ -97,6 +100,88 @@ export function getVisibleServiceColumns(serviceColumns: ServiceRef[], selected:
 }
 
 // ============================================================
+// Scheduled events on the calendar (spec 51, gap 6, design 6.5)
+// ============================================================
+
+/** Events hidden by the pills: the Events pill (all) and categories by id ('none' = no category). Default: nothing hidden. */
+export interface EventFilter { all: boolean; hiddenCategories: ReadonlySet<string> }
+export const EVENT_FILTER_ALL: EventFilter = { all: true, hiddenCategories: new Set<string>() };
+export const NO_CATEGORY = 'none';
+type Tr = (key: string, options?: Record<string, unknown>) => string;
+
+export const eventCategoryKey = (ev: Pick<CalendarEvent, 'category_id'>): string => ev.category_id ?? NO_CATEGORY;
+
+export function isEventVisible(ev: Pick<CalendarEvent, 'category_id'>, filter: EventFilter): boolean {
+  return filter.all && !filter.hiddenCategories.has(eventCategoryKey(ev));
+}
+
+/** One pill per category present in the loaded events, by name; "No category" last (name null). */
+export function eventCategoryPills(events: Array<Pick<CalendarEvent, 'category_id' | 'category_name'>>): Array<{ key: string; name: string | null }> {
+  const byKey = new Map<string, string | null>();
+  for (const ev of events) if (!byKey.has(eventCategoryKey(ev))) byKey.set(eventCategoryKey(ev), ev.category_id ? ev.category_name || '' : null);
+  return [...byKey.entries()].map(([key, name]) => ({ key, name })).sort((a, b) => (a.name === null ? 1 : b.name === null ? -1 : a.name.localeCompare(b.name)));
+}
+
+export function toggleEventCategory(filter: EventFilter, key: string): EventFilter {
+  const next = new Set(filter.hiddenCategories);
+  if (next.has(key)) next.delete(key); else next.add(key);
+  return { all: filter.all, hiddenCategories: next };
+}
+
+/** "registered / capacity", "registered · no limit"; without registration, the headcount when there is one. */
+export function eventCountText(ev: Pick<CalendarEvent, 'registration_required' | 'capacity' | 'registered' | 'headcount'>, t: Tr): string {
+  if (!ev.registration_required) return ev.headcount ? t('cal.eventHeadcount', { count: ev.headcount }) : '';
+  return ev.capacity == null ? t('cal.eventNoLimit', { registered: ev.registered }) : t('cal.eventCapacity', { registered: ev.registered, capacity: ev.capacity });
+}
+
+/** The event's own box text: title, then the count. */
+export function eventLabel(ev: Pick<CalendarEvent, 'title' | 'registration_required' | 'capacity' | 'registered' | 'headcount'>, t: Tr): string {
+  const count = eventCountText(ev, t);
+  return count ? `${ev.title} · ${count}` : ev.title;
+}
+
+/** Events of a staff column: those with that person among their staff. */
+export const eventsForStaff = (events: CalendarEvent[], staffId: string): CalendarEvent[] => events.filter((e) => e.staff.some((s) => s.user_id === staffId));
+
+/**
+ * Events for the strip above the time grid: those with no staff, and (Day by staff) those whose staff
+ * have no column that day, so an event never hides. `columnStaffIds` null = every event with staff has a column of its own.
+ */
+export function stripEvents(events: CalendarEvent[], columnStaffIds: ReadonlySet<string> | null): CalendarEvent[] {
+  return events.filter((e) => e.staff.length === 0 || (columnStaffIds !== null && !e.staff.some((s) => columnStaffIds.has(s.user_id))));
+}
+
+/** Events that start on a business day. */
+export const eventsOnDay = (events: CalendarEvent[], date: string, timezone: string): CalendarEvent[] => events.filter((e) => zonedParts(new Date(e.start_time), timezone).date === date);
+
+export const isCalendarEvent = (x: object): x is CalendarEvent => 'title' in x && 'registration_required' in x;
+
+/** The colour of an event: its category's (a #hex the business chose), else the neutral event colour. */
+export const eventColour = (ev: Pick<CalendarEvent, 'category_colour'>): string => ev.category_colour || 'var(--idle)';
+
+/** A CSS custom property as an inline style (the value is data: the colour a business chose). */
+const cssVar = (name: `--${string}`, value: string): React.CSSProperties => ({ [name]: value } as React.CSSProperties);
+
+/** Compact event chips: time, title and count; each opens the event. Used in the strip above the grid. */
+export function EventChips({ events, timezone, onClick }: { events: CalendarEvent[]; timezone: string; onClick?: (id: string) => void }) {
+  const { t } = useTranslation('calendar');
+  return (
+    <>
+      {events.map((e) => {
+        const time = formatClockMinutes(zonedParts(new Date(e.start_time), timezone).minutes);
+        const text = eventLabel(e, t);
+        return (
+          <button key={e.id} type="button" className="evchip" data-testid="event-chip" style={cssVar('--sc', eventColour(e))} onClick={() => onClick?.(e.id)}
+            aria-label={t('cal.eventAria', { details: text, time })} title={t('cal.eventTitle', { details: text, time, category: e.category_name || t('cal.noCategory') })}>
+            <span className="evm" aria-hidden="true">◆</span> <b>{time}</b> {text}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+// ============================================================
 // Quick Filter Bar — JIRA-quick-filter-style service toggle buttons.
 // Replaces the old checkbox list (day view) and dropdown (week view) with one consistent,
 // multi-select control shared by all three views. A selected/highlighted chip means that
@@ -146,12 +231,16 @@ export function pillPages(width: number, names: string[]): number[][] {
 }
 
 export function QuickFilterBar({
-  services, selected, onChange, colorMap,
+  services, selected, onChange, colorMap, events = [], eventFilter = EVENT_FILTER_ALL, onEventFilter,
 }: {
   services: ServiceRef[];
   selected: ServiceFilterSelection;
   onChange: (next: ServiceFilterSelection) => void;
   colorMap: Map<string, string>;
+  /** The loaded events: an Events pill, and one per category present, to show or hide them. */
+  events?: Array<Pick<CalendarEvent, 'category_id' | 'category_name'>>;
+  eventFilter?: EventFilter;
+  onEventFilter?: (next: EventFilter) => void;
 }) {
   const { t } = useTranslation('calendar');
   // One line of pills: All always at the left, then as many services as fit, paged with ‹ › (CAL-23)
@@ -165,16 +254,20 @@ export function QuickFilterBar({
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(measure); ro.observe(el);
     return () => ro.disconnect();
-  }, [services.length > 0]); // the bar only exists once there are services
-  if (services.length === 0) return null;
-  const chunks = pillPages(width, services.map((s) => s.name));
+  }, [services.length > 0 || events.length > 0]); // the bar only exists once there are services or events
+  const evPills = onEventFilter && events.length > 0 ? eventCategoryPills(events) : [];
+  if (services.length === 0 && evPills.length === 0) return null;
+  // the event pills sit at the right of the service pills and keep their room
+  const evNames = evPills.length ? [t('cal.events'), ...(eventFilter.all ? evPills.map((p) => p.name ?? t('cal.noCategory')) : [])] : [];
+  const evWidth = evNames.reduce((x, n) => x + pillWidth(n) + 8, 0);
+  const chunks = pillPages(width ? Math.max(width - evWidth, 0) : width, services.map((s) => s.name));
   const pages = chunks.length;
   const pg = Math.min(page, pages - 1);
   const shown = chunks[pg].map((i) => services[i]);
   const hiddenSelected = selected === 'all' ? 0 : [...selected].filter((id) => !shown.some((s) => s.id === id)).length;
   return (
     <div ref={ref} className="spills" role="group" aria-label={t('cal.filterByService')}>
-      <button type="button" className="spill" onClick={() => onChange('all')} aria-pressed={selected === 'all'}>{t('cal.all')}</button>
+      {services.length > 0 && <button type="button" className="spill" onClick={() => onChange('all')} aria-pressed={selected === 'all'}>{t('cal.all')}</button>}
       {pages > 1 && (
         <span className="spg">
           <button type="button" className="nav" disabled={pg === 0} onClick={() => setPage(pg - 1)} aria-label={t('appt.previousServices')}>‹</button>
@@ -188,6 +281,18 @@ export function QuickFilterBar({
         </button>
       ))}
       {hiddenSelected > 0 && <small className="mk-hint">{t('cal.hiddenSelected', { count: hiddenSelected })}</small>}
+      {evPills.length > 0 && onEventFilter && (
+        <>
+          <button type="button" className="spill evpill" data-testid="events-pill" onClick={() => onEventFilter({ ...eventFilter, all: !eventFilter.all })} aria-pressed={eventFilter.all}>
+            <span className="sdot evdot" aria-hidden="true" />{t('cal.events')}
+          </button>
+          {eventFilter.all && evPills.map((p) => (
+            <button key={p.key} type="button" className="spill evpill" onClick={() => onEventFilter(toggleEventCategory(eventFilter, p.key))} aria-pressed={!eventFilter.hiddenCategories.has(p.key)}>
+              {p.name ?? t('cal.noCategory')}
+            </button>
+          ))}
+        </>
+      )}
     </div>
   );
 }
@@ -309,7 +414,7 @@ export function slotView(cap: SlotCap | undefined): { label: string | null; full
 /** Day columns per page: as many as fit at COL_MIN px, at most COL_MAX (CAL-20). */
 export const columnsPerPage = (width: number) => Math.max(1, Math.min(COL_MAX, Math.floor(((width || 1100) - 60) / COL_MIN)));
 
-interface NewBookingDraft { date: string; time: string | null; serviceId?: string; staffId?: string; colKey?: string; x: number; y: number; left?: number }
+interface NewBookingDraft { date: string; time: string | null; serviceId?: string; staffId?: string; colKey?: string; x: number; y: number; left?: number; px?: number; py?: number }
 
 export function BookingCalendar() {
   const { t } = useTranslation('calendar');
@@ -356,6 +461,10 @@ export function BookingCalendar() {
   }, []);
 
   const [draft, setDraft] = useState<NewBookingDraft | null>(null);
+  // The "+" first asks: New appointment (the popup, below) or New event (its own window)
+  const [choice, setChoice] = useState<NewBookingDraft | null>(null);
+  // Events shown: all by default; the Events pill and the category pills hide them (spec 51 gap 6)
+  const [eventFilter, setEventFilter] = useState<EventFilter>(EVENT_FILTER_ALL);
   const [ghostLen, setGhostLen] = useState(30);
   const [ghostLabel, setGhostLabel] = useState('');
   // + New appointment, More options and a booking clicked open the one New / Edit Appointment screen,
@@ -363,6 +472,8 @@ export function BookingCalendar() {
   const here = `/bookings/calendar?date=${date}&view=${view}&by=${by}`;
   const openNew = (p: AppointmentPrefill) => navigate(newAppointmentPath({ ...p, customerId: p.customerId || p.customer?.id }, here));
   const openEdit = (id: string) => navigate(editAppointmentPath(id, here));
+  const openEvent = (id: string) => { setDraft(null); setChoice(null); navigate(eventPath(id, here)); };
+  const openNewEvent = (p: { date?: string; time?: string | null; staffId?: string }) => navigate(newEventPath({ ...p, locationId: locations.length > 1 && loc ? loc : undefined }, here));
   const bookable = useBookableServices(businessId);
 
   useEffect(() => {
@@ -381,13 +492,14 @@ export function BookingCalendar() {
     setLoading(true);
     // Month: counts for the services filtered; Week with one service: its numbers per 30 minutes (THE-23 4.3)
     const serviceIds = view === 'month' && selected !== 'all' ? [...selected] : view === 'week' && selected !== 'all' && selected.size === 1 ? [...selected] : undefined;
-    bookingsApi.getCalendar(businessId, view, date, { ...(serviceIds ? { service_ids: serviceIds } : {}), ...(locations.length > 1 && loc ? { location_id: loc } : {}) })
+    bookingsApi.getCalendar(businessId, view, date, { week_start: weekStart(), ...(serviceIds ? { service_ids: serviceIds } : {}), ...(locations.length > 1 && loc ? { location_id: loc } : {}) })
       .then(setCalendarData)
       .catch(() => setCalendarData(null))
       .finally(() => setLoading(false));
-  }, [businessId, view, date, selected, reload, loc, locations.length]);
+  }, [businessId, view, date, selected, reload, loc, locations.length, weekStart()]);
 
   useEffect(() => { setColPage(0); }, [view, by, date, selected]);
+  useEffect(() => { setChoice(null); }, [view, by, date, selected, loc]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 4000); return () => clearTimeout(t); }, [toast]);
 
   const navigateDate = (direction: number) => {
@@ -399,22 +511,24 @@ export function BookingCalendar() {
     setDate(d.toISOString().slice(0, 10));
   };
 
-  const dateLabel = useMemo(() => {
+  const dateLabel = (() => {
     const d = new Date(date + 'T12:00:00Z');
-    const fmt = (x: Date, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(currentLocale(), { ...o, timeZone: 'UTC' }).format(x);
+    const fmt = (x: Date, o: Intl.DateTimeFormatOptions) => formatDay(x.toISOString().slice(0, 10), o);
     if (view === 'day') return `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}${date === new Date().toISOString().slice(0, 10) ? ` · ${t('cal.today')}` : ''}`;
     if (view === 'week') {
-      const start = getWeekStart(date);
+      const start = new Date(weekStartOf(date) + 'T12:00:00Z');
       const end = new Date(start.getTime() + 6 * 24 * 60 * 60 * 1000);
       return `${fmt(start, { day: 'numeric', month: 'short' })} – ${fmt(end, { day: 'numeric', month: 'short', year: 'numeric' })}`;
     }
     return fmt(d, { month: 'long', year: 'numeric' });
-  }, [date, view, t]);
+  })();
 
   const dayHours: Record<string, DayHoursEntry> = calendarData?.day_hours || {};
   const bookings: any[] = calendarData?.bookings || [];
   const visibleBookings = selected === 'all' ? bookings : bookings.filter((b) => isServiceVisible(selected, b.service_id));
   const singleService = selected !== 'all' && selected.size === 1 ? [...selected][0] : undefined;
+  const allEvents: CalendarEvent[] = calendarData?.events || [];
+  const visibleEvents = allEvents.filter((e) => isEventVisible(e, eventFilter));
 
   // Day columns
   const daySvcs: DaySvc[] = calendarData?.day_services || [];
@@ -437,11 +551,12 @@ export function BookingCalendar() {
   const dayCols = allDayCols.slice(cp * per, cp * per + per);
 
   // The popup opens beside what was clicked (its column or day), so the dashed preview stays visible
-  const openDraft = (d: Omit<NewBookingDraft, 'x' | 'y' | 'left'>, e?: React.MouseEvent) => {
+  const openDraft = (d: Omit<NewBookingDraft, 'x' | 'y' | 'left' | 'px' | 'py'>, e?: React.MouseEvent) => {
     setGhostLen(30);
     const el = (e?.currentTarget as HTMLElement | undefined)?.closest('[data-col], .dsc-mday, td') as HTMLElement | null;
     const r = el ? el.getBoundingClientRect() : null;
-    setDraft({ ...d, serviceId: d.serviceId || singleService, x: r ? r.right : e?.clientX ?? window.innerWidth / 2, left: r ? r.left : undefined, y: e?.clientY ?? 160 });
+    setDraft(null);
+    setChoice({ ...d, serviceId: d.serviceId || singleService, x: r ? r.right : e?.clientX ?? window.innerWidth / 2, left: r ? r.left : undefined, y: e?.clientY ?? 160, px: e?.clientX || r?.left, py: e?.clientY || r?.top });
   };
 
   // (n) people on the box when the service takes more than one, also (1) (THE-23 4.3); never for one-person services
@@ -463,7 +578,7 @@ export function BookingCalendar() {
       }
       return t('cal.tipPlaces', { name, booked, total: booked + left, left });
     }
-    return v.none ? t(short ? 'cal.tipNoneShort' : 'cal.tipNone', { name, time: hhmm(m) }) : '';
+    return v.none ? t(short ? 'cal.tipNoneShort' : 'cal.tipNone', { name, time: formatClockMinutes(m) }) : '';
   };
   const ghost = draft && draft.time ? { colKey: draft.colKey || '', date: draft.date, start: toMin(draft.time), len: ghostLen, label: ghostLabel } : null;
 
@@ -491,6 +606,7 @@ export function BookingCalendar() {
           {view === 'day' && <><span className="lab">{t('cal.by')}</span>{seg('by', by, [['service', t('appt.service')], ['staff', t('appt.staff')]], (v) => { setDraft(null); setBy(v as any); }, t('cal.columns'))}</>}
           {view === 'month' && seg('mo', monthLayout, [['calendar', t('cal.calendar')], ['grid', t('cal.grid')]], (v) => setMonthLayout(v as any), t('cal.monthLayout'))}
           <button type="button" className="nav" onClick={() => { setDraft(null); openNew({ date: date < zonedParts(new Date(), businessTimezone).date ? undefined : date, serviceId: singleService, locationId: locations.length > 1 ? loc : undefined }); }}>{t('cal.newAppointment')}</button>
+          <button type="button" className="nav" onClick={() => { setDraft(null); setChoice(null); openNewEvent({ date: date < zonedParts(new Date(), businessTimezone).date ? undefined : date }); }}>{t('cal.newEvent')}</button>
           {/* As on the list: sell without an appointment, and look up past sales */}
           <button type="button" className="nav" onClick={() => navigate('/checkout?new=true')}>{t('cal.newSale')}</button>
           <button type="button" className="nav" onClick={() => navigate('/orders')}>{t('cal.orders')}</button>
@@ -498,7 +614,7 @@ export function BookingCalendar() {
       </div>
 
       <div className="ctb2">
-        <QuickFilterBar services={allServices} selected={selected} onChange={(s) => { setDraft(null); setSelected(s); }} colorMap={colorMap} />
+        <QuickFilterBar services={allServices} selected={selected} onChange={(s) => { setDraft(null); setSelected(s); }} colorMap={colorMap} events={allEvents} eventFilter={eventFilter} onEventFilter={(f) => { setDraft(null); setEventFilter(f); }} />
         {view === 'day' && allDayCols.length > per && (
           <div className="cpg">
             <button type="button" className="nav" disabled={cp === 0} onClick={() => setColPage(cp - 1)} aria-label={by === 'service' ? t('appt.previousServices') : t('cal.previousStaff')}>‹</button>
@@ -514,12 +630,31 @@ export function BookingCalendar() {
       {!loading && view === 'day' && (() => {
         const h = dayHours[date];
         if (h && 'closed' in h) return <p className="q-empty">{h.reason}.</p>;
-        if (dayCols.length === 0) return <p className="q-empty">{by === 'staff' ? t('cal.noStaffWorking') : t('cal.noServiceChosen')}</p>;
+        // Events: Day by service has an Events column of its own; Day by staff draws them in their staff's
+        // columns, and in the strip above the grid when they have no staff or none of their staff has a column.
+        const evColumn = by === 'service' && visibleEvents.length > 0;
+        const strip = by === 'staff' ? stripEvents(visibleEvents, new Set(allDayCols.map((c) => c.staffId || ''))) : [];
+        if (dayCols.length === 0 && !evColumn) {
+          return (
+            <>
+              {strip.length > 0 && <div className="evs evs-solo"><EventChips events={strip} timezone={businessTimezone} onClick={openEvent} /></div>}
+              <p className="q-empty">{by === 'staff' ? t('cal.noStaffWorking') : t('cal.noServiceChosen')}</p>
+            </>
+          );
+        }
+        const eventsColumn: GridColumn[] = evColumn ? [{
+          key: 'events', date, header: <><span className="sdot evdot" aria-hidden="true" />{t('cal.events')}<small>{t('cal.eventsCount', { count: visibleEvents.length })}</small></>,
+          bookings: [], events: visibleEvents,
+          onNew: (m: number, e: React.MouseEvent) => openDraft({ date, time: hhmm(m), colKey: 'events' }, e),
+          label: () => '',
+        }] : [];
         return (
           <TimeGrid
             hourRange={hourRange}
             timezone={businessTimezone}
-            columns={dayCols.map((c) => {
+            stripSpan
+            onEventClick={openEvent}
+            columns={[...dayCols.map((c, ci): GridColumn => {
               const colBks = visibleBookings.filter((b) => (c.serviceId ? b.service_id === c.serviceId : b.staff_id === c.staffId));
               const caps: Record<string, SlotCap> | undefined = c.serviceId ? calendarData?.slot_capacity?.[c.serviceId] : undefined;
               const svcName = c.label;
@@ -533,6 +668,8 @@ export function BookingCalendar() {
                   </>
                 ),
                 bookings: colBks,
+                events: c.staffId ? eventsForStaff(visibleEvents, c.staffId) : [],
+                strip: ci === 0 ? strip : undefined,
                 slot: caps ? (m: number) => {
                   const cap = caps[hhmm(m)]; const v = slotView(cap);
                   const tip = slotTip(svcName, cap, v, m, false);
@@ -541,7 +678,7 @@ export function BookingCalendar() {
                 onNew: (m: number, e: React.MouseEvent) => openDraft({ date, time: hhmm(m), serviceId: c.serviceId, staffId: c.staffId, colKey: c.key }, e),
                 label: (bk: any) => (c.serviceId ? `${bk.customer_name}${people(bk)}${bk.staff_name ? ' · ' + bk.staff_name : ''}` : `${bk.customer_name} · ${bk.service_name}${bk.addon_names ? ' +' : ''}`),
               };
-            })}
+            }), ...eventsColumn]}
             dayHours={dayHours}
             colorMap={colorMap}
             onBookingClick={(id) => { setDraft(null); openEdit(id); }}
@@ -551,7 +688,7 @@ export function BookingCalendar() {
       })()}
 
       {!loading && view === 'week' && (() => {
-        const ws = getWeekStart(date);
+        const ws = new Date(weekStartOf(date) + 'T12:00:00Z');
         const days = Array.from({ length: 7 }, (_, i) => new Date(ws.getTime() + i * 864e5).toISOString().slice(0, 10));
         return (
           <TimeGrid
@@ -563,6 +700,9 @@ export function BookingCalendar() {
                 key: 'd:' + d, date: d, closed,
                 header: <span data-testid="week-day-header" data-date={d}>{dayLabel(d, { weekday: 'short', day: 'numeric', month: 'short' })}{closed && <small>{t('cal.closed')}</small>}</span>,
                 bookings: visibleBookings.filter((b) => zonedParts(new Date(b.start_time), businessTimezone).date === d),
+                // events with staff are boxes in their day; those without staff are chips in the strip above the grid
+                events: eventsOnDay(visibleEvents, d, businessTimezone).filter((e) => e.staff.length > 0),
+                strip: stripEvents(eventsOnDay(visibleEvents, d, businessTimezone), null),
                 slot: singleService && calendarData?.week_slot_capacity?.[d] ? (m: number) => {
                   const cap: SlotCap | undefined = calendarData.week_slot_capacity[d][hhmm(m)]; const v = slotView(cap);
                   const nm = allServices.find((x) => x.id === singleService)?.name || '';
@@ -576,6 +716,7 @@ export function BookingCalendar() {
             dayHours={dayHours}
             colorMap={colorMap}
             onBookingClick={(id) => { setDraft(null); openEdit(id); }}
+            onEventClick={openEvent}
             ghost={ghost}
             maxPerTime={3}
             onMore={(d) => { setDraft(null); setDate(d); setView('day'); }}
@@ -584,8 +725,8 @@ export function BookingCalendar() {
       })()}
 
       {!loading && view === 'month' && <div style={styles.fitBody}>{monthLayout === 'calendar'
-        ? <MonthView days={calendarData?.days || []} capacityDays={calendarData?.capacity_days || {}} services={calendarData?.services || []} colorMap={colorMap} date={date} dayHours={dayHours} timezone={businessTimezone} onDayClick={(d) => { setDraft(null); setDate(d); setView('day'); }} onNew={(d, e) => openDraft({ date: d, time: null }, e)} picked={draft && !draft.time ? draft.date : null} />
-        : <MonthGrid capacityDays={calendarData?.capacity_days || {}} services={calendarData?.services || []} days={calendarData?.days || []} colorMap={colorMap} date={date} dayHours={dayHours} timezone={businessTimezone} onDayClick={(d) => { setDraft(null); setDate(d); setView('day'); }} onNew={(d, sid, e) => openDraft({ date: d, time: null, serviceId: sid }, e)} />}</div>}
+        ? <MonthView events={visibleEvents} onEventClick={openEvent} days={calendarData?.days || []} capacityDays={calendarData?.capacity_days || {}} services={calendarData?.services || []} colorMap={colorMap} date={date} dayHours={dayHours} timezone={businessTimezone} onDayClick={(d) => { setDraft(null); setDate(d); setView('day'); }} onNew={(d, e) => openDraft({ date: d, time: null }, e)} picked={draft && !draft.time ? draft.date : null} />
+        : <MonthGrid events={visibleEvents} onEventClick={openEvent} capacityDays={calendarData?.capacity_days || {}} services={calendarData?.services || []} days={calendarData?.days || []} colorMap={colorMap} date={date} dayHours={dayHours} timezone={businessTimezone} onDayClick={(d) => { setDraft(null); setDate(d); setView('day'); }} onNew={(d, sid, e) => openDraft({ date: d, time: null, serviceId: sid }, e)} />}</div>}
 
       {draft && (
         <NewBookingPopup
@@ -603,6 +744,14 @@ export function BookingCalendar() {
           onMore={(p) => { setDraft(null); openNew(p); }}
         />
       )}
+      {choice && (
+        <NewChoiceMenu
+          draft={choice}
+          onAppointment={() => { setDraft(choice); setChoice(null); }}
+          onEvent={() => { const c = choice; setChoice(null); openNewEvent({ date: c.date, time: c.time, staffId: c.staffId }); }}
+          onClose={() => setChoice(null)}
+        />
+      )}
       {toast && <div role="status" style={styles.toast}>{toast}</div>}
     </div>
   );
@@ -614,6 +763,10 @@ interface GridColumn {
   header: React.ReactNode;
   closed?: boolean;
   bookings: any[];
+  /** Events drawn in this column, in the same side-by-side layout as the bookings. */
+  events?: CalendarEvent[];
+  /** Events for the strip above the grid (this column, or all of Day when `stripSpan`). */
+  strip?: CalendarEvent[];
   slot?: (m: number) => { label: string | null; full: boolean; none: boolean; tip: string };
   onNew: (m: number, e: React.MouseEvent) => void;
   label: (bk: any) => string;
@@ -650,9 +803,9 @@ export function sideBySide(bookings: any[], date: string, local: (iso: string) =
  * boxes leave the right edge free for the number and the blue + (cnew). At most `max` boxes at one time:
  * then "+N" opens the day (CAL-9). Grey = outside business hours; stripes = nobody can take it (CAL-21).
  */
-export function TimeGrid({ columns, hourRange, timezone, dayHours, colorMap, onBookingClick, ghost, maxPerTime = 6, onMore }: {
+export function TimeGrid({ columns, hourRange, timezone, dayHours, colorMap, onBookingClick, onEventClick, stripSpan = false, ghost, maxPerTime = 6, onMore }: {
   columns: GridColumn[]; hourRange: HourRange; timezone: string; dayHours: Record<string, DayHoursEntry>; colorMap: Map<string, string>;
-  onBookingClick: (id: string) => void; ghost: { colKey: string; date: string; start: number; len: number; label: string } | null;
+  onBookingClick: (id: string) => void; onEventClick?: (id: string) => void; stripSpan?: boolean; ghost: { colKey: string; date: string; start: number; len: number; label: string } | null;
   maxPerTime?: number; onMore?: (date: string) => void;
 }) {
   const { t } = useTranslation('calendar');
@@ -667,10 +820,18 @@ export function TimeGrid({ columns, hourRange, timezone, dayHours, colorMap, onB
       <div className="cal2" style={{ gridTemplateColumns: `50px repeat(${columns.length}, minmax(0, 1fr))` }}>
         <div className="hd" />
         {columns.map((c) => <div key={c.key} className={`hd${c.closed ? ' closed' : ''}`} data-testid="service-column-header">{c.header}</div>)}
-        {(() => { layouts.clear(); for (const c of columns) layouts.set(c.key, sideBySide(c.bookings, c.date, local, startMin, endMin, maxPerTime)); return null; })()}
+        {(() => { layouts.clear(); for (const c of columns) layouts.set(c.key, sideBySide([...c.bookings, ...(c.events || [])], c.date, local, startMin, endMin, maxPerTime)); return null; })()}
+        {columns.some((c) => (c.strip || []).length > 0) && (
+          <>
+            <div className="tm evs-l">{t('cal.events')}</div>
+            {stripSpan
+              ? <div className="evs" style={{ gridColumn: '2 / -1' }}><EventChips events={columns[0].strip || []} timezone={timezone} onClick={onEventClick} /></div>
+              : columns.map((c) => <div key={c.key} className="evs"><EventChips events={c.strip || []} timezone={timezone} onClick={onEventClick} /></div>)}
+          </>
+        )}
         {cells.map((m) => (
           <Fragment key={m}>
-            <div className="tm">{m % 60 ? '' : hhmm(m)}</div>
+            <div className="tm">{m % 60 ? '' : formatClockMinutes(m, { short: true })}</div>
             {columns.map((c) => {
               const off = c.closed || isOffHours(dayHours[c.date], m);
               const past = isPast(c.date, m);
@@ -687,23 +848,35 @@ export function TimeGrid({ columns, hourRange, timezone, dayHours, colorMap, onB
               return (
                 <div key={c.key} className={`c2${off ? ' off' : ''}${none ? ' nocap' : ''}`} title={none ? s!.tip : off ? t('cal.outsideHours') : undefined} data-col={c.key} data-m={m}>
                   {nowHere && <span className="nowl" style={{ top: ((now.minutes - m) / 30) * ROWH - 1 }} title={t('cal.now')} />}
-                  {canNew && !none && <button type="button" className="cnew" aria-label={t('cal.newBookingAt', { date: c.date, time: hhmm(m) })} onClick={(e) => c.onNew(m, e)}><span>+</span></button>}
+                  {canNew && !none && <button type="button" className="cnew" aria-label={t('cal.newBookingAt', { date: c.date, time: formatClockMinutes(m) })} onClick={(e) => c.onNew(m, e)}><span>+</span></button>}
                   {s && s.label && <span className="capn cp-ok" title={s.tip}>{s.label}</span>}
                   {startsHere.map(({ bk, st, en, col, n }) => {
                     const top = 2 + ((Math.max(st, m) - m) / 30) * ROWH;
                     const height = Math.max(ROWH - 4, ((Math.min(en, endMin) - Math.max(st, startMin)) / 30) * ROWH - 4);
+                    if (isCalendarEvent(bk)) {
+                      const text = eventLabel(bk, t);
+                      return (
+                        <button key={'ev' + bk.id} type="button" className="bk2 sc ev" data-testid="calendar-event" data-event-id={bk.id}
+                          style={{ ...cssVar('--sc', eventColour(bk)), top, height, ...pos(col, n) }}
+                          onClick={() => onEventClick?.(bk.id)}
+                          aria-label={t('cal.eventAria', { details: text, time: `${formatClockMinutes(st)}–${formatClockMinutes(en)}` })}
+                          title={t('cal.eventTitle', { details: text, time: `${formatClockMinutes(st)}–${formatClockMinutes(en)}`, category: bk.category_name || t('cal.noCategory') })}>
+                          <span><span className="evm" aria-hidden="true">◆</span> {text}</span>
+                        </button>
+                      );
+                    }
                     const label = c.label(bk);
                     return (
                       <button key={bk.id} type="button" className="bk2 sc" data-service-id={bk.service_id}
                         style={{ ['--sc' as any]: cv(colorMap.get(bk.service_id) || SERVICE_COLOR_VARS[0]), top, height, ...pos(col, n) }}
                         onClick={() => onBookingClick(bk.id)}
-                        title={t('cal.bookingTitle', { details: `${bk.customer_name} · ${bk.service_name}${bk.addon_names ? ' + ' + bk.addon_names : ''}${bk.participant_count > 1 ? ` (${t('cal.peopleCount', { count: bk.participant_count })})` : ''}${bk.staff_name ? ' · ' + bk.staff_name : ''}`, time: `${hhmm(st)}–${hhmm(en)}`, payment: paymentStatusLabel(bk.payment_status) })}>
+                        title={t('cal.bookingTitle', { details: `${bk.customer_name} · ${bk.service_name}${bk.addon_names ? ' + ' + bk.addon_names : ''}${bk.participant_count > 1 ? ` (${t('cal.peopleCount', { count: bk.participant_count })})` : ''}${bk.staff_name ? ' · ' + bk.staff_name : ''}`, time: `${formatClockMinutes(st)}–${formatClockMinutes(en)}`, payment: paymentStatusLabel(bk.payment_status) })}>
                         <span>{label}</span>
                       </button>
                     );
                   })}
-                  {moreHere.map((mo) => <button key={'more' + mo.st} type="button" className="bk2 more" style={{ top: 2 + ((mo.st - m) / 30) * ROWH, height: ROWH - 4, ...pos(mo.col, mo.n) }} onClick={() => onMore?.(c.date)} title={t('cal.moreAt', { count: mo.count, time: hhmm(mo.st) })}>+{mo.count}</button>)}
-                  {g && <div className="gh" style={{ top: 2 + ((g.start - m) / 30) * ROWH, height: Math.ceil(g.len / 30) * ROWH - 4 }}>{g.label ? t('cal.ghostNew', { label: g.label }) : t('cal.newBooking')}<br />{hhmm(g.start)}–{hhmm(g.start + g.len)}</div>}
+                  {moreHere.map((mo) => <button key={'more' + mo.st} type="button" className="bk2 more" style={{ top: 2 + ((mo.st - m) / 30) * ROWH, height: ROWH - 4, ...pos(mo.col, mo.n) }} onClick={() => onMore?.(c.date)} title={t('cal.moreAt', { count: mo.count, time: formatClockMinutes(mo.st) })}>+{mo.count}</button>)}
+                  {g && <div className="gh" style={{ top: 2 + ((g.start - m) / 30) * ROWH, height: Math.ceil(g.len / 30) * ROWH - 4 }}>{g.label ? t('cal.ghostNew', { label: g.label }) : t('cal.newBooking')}<br />{formatClockMinutes(g.start)}–{formatClockMinutes(g.start + g.len)}</div>}
                 </div>
               );
             })}
@@ -721,6 +894,39 @@ export function TimeGrid({ columns, hourRange, timezone, dayHours, colorMap, onB
 // round 8; only what is free at that time is listed, Location before Staff (buttons up to 6, a dropdown
 // above). More options opens the full New Appointment window over the calendar, prefilled.
 // ============================================================
+
+/**
+ * What the "+" on an empty time or a month day asks first (spec 51 gap 6): New appointment (the popup above, unchanged)
+ * or New event (its own window). A small menu at the click; the first item has focus, arrows move, Escape or a click outside closes.
+ */
+export function NewChoiceMenu({ draft, onAppointment, onEvent, onClose }: { draft: { x: number; y: number; px?: number; py?: number }; onAppointment: () => void; onEvent: () => void; onClose: () => void }) {
+  const { t } = useTranslation('calendar');
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector<HTMLButtonElement>('button')?.focus(); }, []);
+  const W = 200;
+  const left = Math.max(8, Math.min((draft.px ?? draft.x) + 4, window.innerWidth - W - 8));
+  const top = Math.max(8, Math.min((draft.py ?? draft.y) + 4, window.innerHeight - 120));
+  const onKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab') {
+      const items = [...(ref.current?.querySelectorAll<HTMLButtonElement>('button') || [])];
+      const i = items.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === 'Tab') { e.preventDefault(); }
+      const next = (i + (e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey) ? -1 : 1) + items.length) % items.length;
+      if (e.key !== 'Tab') e.preventDefault();
+      items[next]?.focus();
+    }
+  };
+  return (
+    <>
+      <div className="plus-back" onClick={onClose} aria-hidden="true" />
+      <div ref={ref} className="dsa plus-menu" role="menu" aria-label={t('cal.addWhat')} style={{ left, top, width: W }} onKeyDown={onKey}>
+        <button type="button" role="menuitem" onClick={onAppointment}>{t('cal.menuNewAppointment')}</button>
+        <button type="button" role="menuitem" onClick={onEvent}>{t('cal.menuNewEvent')}</button>
+      </div>
+    </>
+  );
+}
 
 function NewBookingPopup({ businessId, timezone, draft, services, locationId: calLoc, staffServices, onLength, onLabel, onClose, onCreated, onMore }: {
   businessId: string; timezone: string; draft: NewBookingDraft; services: SvcItem[]; locationId: string; staffServices: { name: string; service_ids: string[] } | null;
@@ -782,7 +988,7 @@ function NewBookingPopup({ businessId, timezone, draft, services, locationId: ca
         service_id: serviceId, variant_id: variantId, staff_id: chosen.staff_id || undefined, start_time: chosen.start_time, participant_count: parts, override_rules: ovr,
         location_id: chosen.location_id || undefined,
       });
-      onCreated(t('cal.created', { service: svc.name, date: dayLabel(draft.date), time }));
+      onCreated(t('cal.created', { service: svc.name, date: dayLabel(draft.date), time: formatClock(time || '') }));
     } catch (err: any) {
       const e = err?.response?.data?.error; setError(typeof e === 'string' ? e : e?.message || t('cal.createFailed'));
     } finally { setSaving(false); }
@@ -812,7 +1018,7 @@ function NewBookingPopup({ businessId, timezone, draft, services, locationId: ca
 
   return (
     <div className="dsa pop2" style={{ left, top, width: W, maxHeight: `calc(100vh - ${top}px - 12px)` }} role="dialog" aria-label={t('cal.newBooking')}>
-      <h4><span>{t('cal.newBooking')}</span><small>{dayLabel(draft.date)} · {time ? `${time}${variant ? '–' + hhmm(toMin(time) + variant.duration) : ''}` : t('cal.chooseTime')}</small></h4>
+      <h4><span>{t('cal.newBooking')}</span><small>{dayLabel(draft.date)} · {time ? `${formatClock(time)}${variant ? '–' + formatClockMinutes(toMin(time) + variant.duration) : ''}` : t('cal.chooseTime')}</small></h4>
       <CustomerPicker businessId={businessId} customer={customer} onCustomer={setCustomer} walk={walk} onWalk={setWalk} walkName={walkName} onWalkName={setWalkName} compact startOpen />
       <ServicePicker services={services} serviceId={serviceId} onService={(id) => { setServiceId(id); setStaffId(draft.staffId || 'any'); setLocationId(calLoc || null); }} compact onlyFor={staffServices ? { name: staffServices.name, ids: staffServices.service_ids } : null} />
       <OptionChips svc={svc} variantId={variantId} onVariant={setVariantId} />
@@ -821,7 +1027,7 @@ function NewBookingPopup({ businessId, timezone, draft, services, locationId: ca
         <div className="mk-f">
           <div className="mk-l">{t('cal.timeRequired')}</div>
           {time && <p className="mk-warn">{t('cal.timeNotFree', { time, service: svc.name, option: variant?.name })}</p>}
-          {times.length ? <div className="chips" style={{ maxHeight: '104px', overflowY: 'auto' }}>{times.map((tm) => <button key={tm} type="button" className="ch" aria-pressed={tm === time} onClick={() => { setTime(tm); setLocationId(calLoc || null); }}>{tm}</button>)}</div>
+          {times.length ? <div className="chips" style={{ maxHeight: '104px', overflowY: 'auto' }}>{times.map((tm) => <button key={tm} type="button" className="ch" aria-pressed={tm === time} onClick={() => { setTime(tm); setLocationId(calLoc || null); }}>{formatClock(tm)}</button>)}</div>
             : <p className="mk-warn">{t('cal.nothingFreeService')}</p>}
         </div>
       )}
@@ -860,8 +1066,8 @@ export function topServices(list: MonthCap[]): MonthCap[] {
   return [...list].filter((c) => c.booked > 0).sort((a, b) => ((b.capacity ? b.booked / b.capacity : 0) - (a.capacity ? a.booked / a.capacity : 0)) || b.booked - a.booked);
 }
 
-function MonthView({ days, capacityDays = {}, services = [], colorMap, date, dayHours = {}, timezone = 'UTC', onDayClick, onNew, picked }: {
-  days: any[]; capacityDays?: Record<string, MonthCap[]>; services?: MonthSvc[]; colorMap?: Map<string, string>; date: string;
+function MonthView({ days, events = [], onEventClick, capacityDays = {}, services = [], colorMap, date, dayHours = {}, timezone = 'UTC', onDayClick, onNew, picked }: {
+  days: any[]; events?: CalendarEvent[]; onEventClick?: (id: string) => void; capacityDays?: Record<string, MonthCap[]>; services?: MonthSvc[]; colorMap?: Map<string, string>; date: string;
   dayHours?: Record<string, DayHoursEntry>; timezone?: string; onDayClick: (date: string) => void; onNew?: (date: string, e: React.MouseEvent) => void; picked?: string | null;
 }) {
   const { t } = useTranslation('calendar');
@@ -869,7 +1075,7 @@ function MonthView({ days, capacityDays = {}, services = [], colorMap, date, day
   const svcName = (id: string) => services.find((s) => s.id === id)?.name || '';
   const d = new Date(date + 'T12:00:00Z');
   const year = d.getUTCFullYear(); const month = d.getUTCMonth();
-  const lead = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
+  const lead = (new Date(Date.UTC(year, month, 1)).getUTCDay() - weekStart() + 7) % 7;
   const total = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const byDay = new Map<string, any>();
   for (const x of days) byDay.set(typeof x.date === 'string' ? x.date.split('T')[0] : x.date, x);
@@ -883,7 +1089,7 @@ function MonthView({ days, capacityDays = {}, services = [], colorMap, date, day
   );
   return (
     <div className="mon">
-      {Array.from({ length: 7 }, (_, i) => <span key={i} className="dow">{dayLabel(`2024-01-0${i + 1}`, { weekday: 'short' })}</span>)}
+      {weekdayOrder().map((wd) => <span key={wd} className="dow">{dayLabel(`2024-01-0${wd === 0 ? 7 : wd}`, { weekday: 'short' })}</span>)}
       {Array.from({ length: lead }, (_, i) => <span key={'l' + i} />)}
       {Array.from({ length: total }, (_, i) => {
         const ds = `${year}-${String(month + 1).padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`;
@@ -902,6 +1108,22 @@ function MonthView({ days, capacityDays = {}, services = [], colorMap, date, day
                 <span className="cnt">{t('cal.bookingCount', { count })}{people > count ? ` · ${t('cal.peopleCount', { count: people })}` : ''}</span>
                 {top.map(line)}
                 {more > 0 && <button type="button" className="mmore" aria-expanded={openDay === ds} onClick={(e) => { e.stopPropagation(); setOpenDay(openDay === ds ? null : ds); }}>{t('cal.moreCount', { count: more })}</button>}
+                {(() => {
+                  const evs = eventsOnDay(events, ds, timezone);
+                  if (evs.length === 0) return null;
+                  return (
+                    <>
+                      <span className="cnt evcnt">{t('cal.eventCount', { count: evs.length })}</span>
+                      {evs.slice(0, 2).map((e) => (
+                        <button key={e.id} type="button" className="mev" data-testid="month-event" style={cssVar('--sc', eventColour(e))} onClick={(ev) => { ev.stopPropagation(); onEventClick?.(e.id); }}
+                          aria-label={t('cal.eventAria', { details: eventLabel(e, t), time: formatClockMinutes(zonedParts(new Date(e.start_time), timezone).minutes) })}>
+                          <span className="sdot" aria-hidden="true" /><span className="nm">{e.title}</span>
+                        </button>
+                      ))}
+                      {evs.length > 2 && <button type="button" className="mmore" onClick={(ev) => { ev.stopPropagation(); onDayClick(ds); }}>{t('cal.moreEvents', { count: evs.length - 2 })}</button>}
+                    </>
+                  );
+                })()}
                 {openDay === ds && (
                   <div className={`mpop${col >= 4 ? ' r' : ''}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t('cal.allServicesOn', { date: ds })}>
                     <b>{dayLabel(ds, { weekday: 'short', day: 'numeric', month: 'short' })}</b>
@@ -918,8 +1140,8 @@ function MonthView({ days, capacityDays = {}, services = [], colorMap, date, day
   );
 }
 
-function MonthGrid({ capacityDays, services, days = [], colorMap, date, dayHours = {}, timezone = 'UTC', onDayClick, onNew }: {
-  capacityDays: Record<string, MonthCap[]>; services: MonthSvc[]; days?: any[]; colorMap: Map<string, string>; date: string;
+function MonthGrid({ capacityDays, events = [], onEventClick, services, days = [], colorMap, date, dayHours = {}, timezone = 'UTC', onDayClick, onNew }: {
+  events?: CalendarEvent[]; onEventClick?: (id: string) => void; capacityDays: Record<string, MonthCap[]>; services: MonthSvc[]; days?: any[]; colorMap: Map<string, string>; date: string;
   dayHours?: Record<string, DayHoursEntry>; timezone?: string; onDayClick: (date: string) => void; onNew?: (date: string, serviceId: string, e: React.MouseEvent) => void;
 }) {
   const { t } = useTranslation('calendar');
@@ -952,6 +1174,25 @@ function MonthGrid({ capacityDays, services, days = [], colorMap, date, dayHours
             <th className="mxs">{t('cal.total')}</th>
             {ds.map((x) => { if (closed(x)) return <td key={x} className="off">–</td>; const n = people(x); const b = count(x); return <td key={x}><button type="button" className="mxc" onClick={() => onDayClick(x)} title={n ? t('cal.openDayBooked', { date: dayLabel(x), n, bookings: t('cal.bookingCount', { count: b }) }) : t('cal.openDay', { date: dayLabel(x) })}>{n ? <b>{n}</b> : null}</button></td>; })}
           </tr>
+          {events.length > 0 && (
+            <tr>
+              <th className="mxs"><span className="sdot evdot" aria-hidden="true" />{t('cal.events')}</th>
+              {ds.map((x) => {
+                if (closed(x)) return <td key={x} className="off">–</td>;
+                const evs = eventsOnDay(events, x, timezone);
+                // one event: its window; several: the day
+                return (
+                  <td key={x}>
+                    <button type="button" className="mxc" data-testid="grid-event-cell" onClick={() => (evs.length === 1 ? onEventClick?.(evs[0].id) : onDayClick(x))}
+                      title={evs.length ? t('cal.eventsOn', { date: dayLabel(x), titles: evs.map((e) => e.title).join(', ') }) : t('cal.openDay', { date: dayLabel(x) })}
+                      aria-label={evs.length ? t('cal.eventsOn', { date: dayLabel(x), titles: evs.map((e) => e.title).join(', ') }) : t('cal.openDay', { date: dayLabel(x) })}>
+                      {evs.length ? <b>{evs.length}</b> : null}
+                    </button>
+                  </td>
+                );
+              })}
+            </tr>
+          )}
           {services.map((s) => (
             <tr key={s.id}>
               <th className="mxs" title={s.name}><span className="sdot" style={{ ['--sc' as any]: cv(colorMap.get(s.id) || SERVICE_COLOR_VARS[0]) }} />{s.name} <small>{s.unit}</small></th>
@@ -980,13 +1221,6 @@ function MonthGrid({ capacityDays, services, days = [], colorMap, date, dayHours
 // ============================================================
 // Helpers
 // ============================================================
-
-function getWeekStart(dateStr: string): Date {
-  const d = new Date(dateStr + 'T12:00:00Z');
-  const day = (d.getUTCDay() + 6) % 7;
-  d.setUTCDate(d.getUTCDate() - day); // Monday (weeks run Monday to Sunday)
-  return d;
-}
 
 /** Converts a UTC ISO start/end pair into top%/height% within the visible hour range, in business timezone. */
 function getTimeRangePosition(startISO: string, endISO: string, timezone: string, hourRange: HourRange = DEFAULT_HOUR_RANGE): { top: number; height: number } | null {

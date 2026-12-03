@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { entriesByColumn, MAX_FORM_COLUMNS } from '@daystream/shared';
 import type { FormDefinition, FormItem, FormAnswer } from '@daystream/shared';
+import { DateInput } from '../../design-system/components/forms/DateInput';
 
 /** True on a phone-sized screen, where a table of tick boxes folds into one column. */
 function useNarrowScreen(): boolean {
@@ -63,10 +64,10 @@ export function FormRenderer({
           case 'date':
             return (
               <Field key={item.id} id={id} label={item.label} required={item.required} error={err} errId={errId}>
-                <input id={id} style={s.input} type="date" disabled={disabled}
+                <DateInput id={id} style={s.input} disabled={disabled}
                   value={typeof answers[item.id] === 'string' ? (answers[item.id] as string) : ''}
                   aria-invalid={!!err} aria-describedby={err ? errId : undefined}
-                  onChange={(e) => onChange(item.id, e.target.value)} />
+                  onChange={(v) => onChange(item.id, v)} />
               </Field>
             );
           case 'yes_no':
