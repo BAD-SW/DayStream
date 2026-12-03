@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { adminPool } from '../src/db/pool';
 import { resetBusinessData } from './helpers/test-business';
 import * as checkout from '../src/services/checkout.service';
@@ -6,6 +6,7 @@ import { refundOrderLines } from '../src/services/order-refund.service';
 import { customerCancelWindow, getCancelSettings, setCancelSettings, DEFAULT_CANCEL_SETTINGS } from '../src/services/customer-cancellation.service';
 import { computeOrderCommissionLines, setRefundClawbackEnabled } from '../src/services/commission.service';
 import { hostBusinessId, hostCustomerId } from '../src/services/customer-events.service';
+import { removeTestData } from './helpers/cleanup';
 
 // Customer events and cancellation settings (Linear THE-20) and commission after a refund (THE-21).
 
@@ -49,6 +50,7 @@ async function journalLines(referenceType: string, referenceId: string) {
 }
 
 describe('Customer events and cancellations (THE-20), commission after a refund (THE-21)', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID, OTHER_BUSINESS_ID] }));
   beforeAll(async () => {
     BUSINESS_ID = await biz('Customer Events Test Biz', 'customer-events-test-biz');
     OTHER_BUSINESS_ID = await biz('Customer Events Other Biz', 'customer-events-other-biz');

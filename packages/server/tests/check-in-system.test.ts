@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -35,6 +36,7 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 describe('Check-In System', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
   beforeAll(async () => {
     const { rows: bizRows } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status) VALUES ($1, 'CheckIn Test Biz', 'checkin-test-biz', 'active')
@@ -54,7 +56,7 @@ describe('Check-In System', () => {
     await adminPool.query(`DELETE FROM apt_check_in_records WHERE booking_id IN (${mine})`, [BUSINESS_ID]);
     await adminPool.query(`DELETE FROM apt_check_in_qr_codes WHERE booking_id IN (${mine}) OR customer_id = $2`, [BUSINESS_ID, CUSTOMER_ID]);
     await adminPool.query(`DELETE FROM apt_no_show_records WHERE booking_id IN (${mine})`, [BUSINESS_ID]);
-    await adminPool.query('DELETE FROM apt_booking_status_history WHERE booking_id IN (SELECT id FROM apt_bookings WHERE business_id = $1 AND booking_reference LIKE $2)', [BUSINESS_ID, 'BK-CI-%']);
+    // The appointments' history goes with them (it cannot be deleted on its own, spec 51 gap 18).
     await adminPool.query('DELETE FROM apt_bookings WHERE business_id = $1 AND booking_reference LIKE $2', [BUSINESS_ID, 'BK-CI-%']);
 
     // Create a confirmed booking for today

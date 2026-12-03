@@ -2,12 +2,13 @@
  * Integration tests for the Pricing Engine (Phase 09).
  * Verifies cross-cutting flows across rules, codes, memberships, bundles, and tax.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as pricingService from '../src/services/pricing.service';
 import * as codesService from '../src/services/discount-codes.service';
 import * as bundlesService from '../src/services/pricing-bundles.service';
 import { calculateTax } from '../src/services/tax.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -17,6 +18,11 @@ let VARIANT_ID_2: string;
 let CUSTOMER_ID: string;
 let NEW_CUSTOMER_ID: string;
 let PLAN_ID: string;
+
+// The second business is created inside one test, so its id is kept here for the clean-up.
+let OTHER_BUSINESS_ID: string | undefined;
+
+afterAll(() => removeTestData({ businessIds: [BUSINESS_ID, OTHER_BUSINESS_ID] }));
 
 describe('Pricing Engine — Integration Tests', () => {
   beforeAll(async () => {
@@ -34,6 +40,8 @@ describe('Pricing Engine — Integration Tests', () => {
     await adminPool.query('DELETE FROM pri_discount_codes WHERE business_id = $1', [BUSINESS_ID]);
     await adminPool.query('DELETE FROM pri_bundles WHERE business_id = $1', [BUSINESS_ID]);
     await adminPool.query('DELETE FROM mem_memberships WHERE business_id = $1', [BUSINESS_ID]);
+    await adminPool.query('DELETE FROM mbr_enrollments WHERE business_id = $1', [BUSINESS_ID]);
+    await adminPool.query('DELETE FROM mbr_plans WHERE business_id = $1', [BUSINESS_ID]);
     await adminPool.query('DELETE FROM svc_services WHERE business_id = $1', [BUSINESS_ID]);
     await adminPool.query('DELETE FROM svc_categories WHERE business_id = $1', [BUSINESS_ID]);
     await adminPool.query('DELETE FROM svc_tax_categories WHERE business_id = $1', [BUSINESS_ID]);
@@ -88,17 +96,17 @@ describe('Pricing Engine — Integration Tests', () => {
     );
     NEW_CUSTOMER_ID = c2[0].id;
 
-    // Membership plan + active membership for CUSTOMER_ID
+    // Membership plan + active membership for CUSTOMER_ID: the mbr_* model, which pricing reads (spec 51, gap 19)
     const { rows: planRows } = await adminPool.query(
-      `INSERT INTO mem_plans (business_id, name, plan_type, billing_cycle, price) VALUES ($1, 'Gold', 'unlimited', 'monthly', 12900) RETURNING id`,
+      `INSERT INTO mbr_plans (business_id, name, billing_frequency, price) VALUES ($1, 'Gold', 'monthly', 12900) RETURNING id`,
       [BUSINESS_ID],
     );
     PLAN_ID = planRows[0].id;
 
     await adminPool.query(
-      `INSERT INTO mem_memberships (business_id, customer_id, plan_id, status, start_date, credit_balance, created_by)
-       VALUES ($1, $2, $3, 'active', CURRENT_DATE, 0, '00000000-0000-0000-0000-000000000010')`,
-      [BUSINESS_ID, CUSTOMER_ID, PLAN_ID],
+      `INSERT INTO mbr_enrollments (plan_id, business_id, customer_id, status, start_date, current_period_start, current_period_end)
+       VALUES ($1, $2, $3, 'active', CURRENT_DATE, CURRENT_DATE, CURRENT_DATE + 30)`,
+      [PLAN_ID, BUSINESS_ID, CUSTOMER_ID],
     );
 
     // Discount code
@@ -232,7 +240,7 @@ describe('Pricing Engine — Integration Tests', () => {
       );
       await adminPool.query(
         `INSERT INTO pri_rules (business_id, name, rule_type, discount_type, discount_value) VALUES ($1, 'Other Biz Rule', 'promotion', 'percentage', 99)`,
-        [otherBiz[0].id],
+        [(OTHER_BUSINESS_ID = otherBiz[0].id)],
       );
 
       const breakdown = await pricingService.calculatePrice({

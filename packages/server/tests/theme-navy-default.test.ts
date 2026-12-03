@@ -9,7 +9,7 @@ describe('Navy as the default theme', () => {
     const client = await adminPool.connect();
     try {
       await client.query('BEGIN');
-      const { rows: [biz] } = await client.query('SELECT id, tenant_id FROM sys_businesses LIMIT 1');
+      const { rows: [biz] } = await client.query('SELECT id, tenant_id FROM sys_businesses ORDER BY created_at LIMIT 1');
       await client.query("UPDATE sys_configuration_definitions SET default_value = '' WHERE key IN ('theme.system_active_theme_id', 'theme.system_active_built_in_theme')");
       await client.query('UPDATE sys_tenants SET active_custom_theme_id = NULL, active_built_in_theme = NULL WHERE id = $1', [biz.tenant_id]);
       await client.query('UPDATE sys_businesses SET active_custom_theme_id = NULL, active_built_in_theme = NULL WHERE id = $1', [biz.id]);

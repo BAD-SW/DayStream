@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -42,6 +43,8 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 describe('Service Catalog & Templates', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
+
   beforeAll(async () => {
     BUSINESS_SLUG = 'catalog-template-test-biz';
     const { rows: bizRows } = await adminPool.query(

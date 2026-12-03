@@ -4,6 +4,7 @@ import { generateJournalEntries } from './order-journal.service';
 import { touchActivity } from './person-identity.service';
 import { validateCode, redeemCode } from './discount-codes.service';
 import { withBookingLock } from './booking.service';
+import { msg } from '../i18n';
 
 interface CreateOrderInput {
   businessId: string;
@@ -15,7 +16,11 @@ interface CreateOrderInput {
 }
 
 interface AddItemInput {
-  itemType: 'service' | 'product' | 'membership' | 'package' | 'no_show_fee' | 'gift_card' | 'event';
+  itemType: 'service' | 'product' | 'membership' | 'package' | 'no_show_fee' | 'gift_card' | 'event' | 'add_on';
+  /** An add-on's line (spec 51, gap 15): the appointment's add-on it charges. */
+  bookingAddonId?: string;
+  /** An ad hoc add-on: the service whose tax category it takes. */
+  taxServiceId?: string;
   itemId?: string;
   itemName: string;
   variantId?: string;
@@ -59,18 +64,50 @@ interface CompleteOrderInput {
 }
 
 /**
+ * Run fn while holding a Postgres advisory lock named by key, so two requests for the same thing
+ * (two orders numbered at once, two checkouts of one booking) run one after the other.
+ */
+async function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const client = await adminPool.connect();
+  try {
+    await client.query('SELECT pg_advisory_lock(hashtext($1))', [key]);
+    return await fn();
+  } finally {
+    await client.query('SELECT pg_advisory_unlock(hashtext($1))', [key]).catch(() => undefined);
+    client.release();
+  }
+}
+
+/**
  * Create a new order (open cart).
  */
 export async function createOrder(input: CreateOrderInput) {
+  // The next number is MAX + 1, so numbering and inserting are done one order at a time per business;
+  // otherwise two orders created at the same moment get the same number.
+  return withLock(`fin_order_number:${input.businessId}`, () => insertOrder(input));
+}
+
+async function insertOrder(input: CreateOrderInput) {
   const { rows: numRows } = await adminPool.query(
     'SELECT generate_order_number($1) AS num', [input.businessId],
   );
   const orderNumber = numRows[0].num;
 
+  // Where the sale happens, so tracked products come out of the right stock (spec 51, gap 7):
+  // the booking's location, else the business's primary location. Staff can change it while open.
+  const { rows: locRows } = await adminPool.query(
+    `SELECT COALESCE(
+       (SELECT location_id FROM apt_bookings WHERE id = $2),
+       (SELECT id FROM sys_locations WHERE business_id = $1 AND status = 'active' ORDER BY is_primary DESC, created_at LIMIT 1)
+     ) AS location_id`,
+    [input.businessId, input.bookingId || null],
+  );
+
   const { rows } = await adminPool.query(
-    `INSERT INTO fin_orders (business_id, customer_id, booking_id, order_number, status, checked_out_by, credited_to, notes)
-     VALUES ($1, $2, $3, $4, 'open', $5, $6, $7) RETURNING *`,
-    [input.businessId, input.customerId || null, input.bookingId || null, orderNumber, input.checkedOutBy, input.creditedTo || null, input.notes || null],
+    `INSERT INTO fin_orders (business_id, customer_id, booking_id, order_number, status, checked_out_by, credited_to, notes, location_id)
+     VALUES ($1, $2, $3, $4, 'open', $5, $6, $7, $8) RETURNING *`,
+    [input.businessId, input.customerId || null, input.bookingId || null, orderNumber, input.checkedOutBy, input.creditedTo || null, input.notes || null,
+      locRows[0]?.location_id ?? null],
   );
   return rows[0];
 }
@@ -79,28 +116,37 @@ export async function createOrder(input: CreateOrderInput) {
  * Create an order pre-populated from a booking (service line item auto-added).
  */
 export async function createOrderFromBooking(bookingId: string, businessId: string, checkedOutBy: string) {
+  // One checkout of a booking at a time: a second request waits and then finds the open order.
+  return withLock(`fin_booking_checkout:${bookingId}`, () => openBookingOrder(bookingId, businessId, checkedOutBy));
+}
+
+async function openBookingOrder(bookingId: string, businessId: string, checkedOutBy: string) {
   // The service is paid once. When it was already paid (at reservation, spec 51 gap 5), checking
   // out after the service opens an order for anything else sold at the visit, without the service
   // line; with nothing added, completing it just finishes the appointment (payAndCompleteOrder).
   const { rows: paid } = await adminPool.query(
     `SELECT b.status AS booking_status, o.order_number FROM fin_orders o JOIN apt_bookings b ON b.id = o.booking_id
-      WHERE o.booking_id = $1 AND o.business_id = $2 AND o.status IN ('completed', 'refunded') ORDER BY o.completed_at LIMIT 1`,
+      WHERE o.booking_id = $1 AND o.business_id = $2 AND o.status IN ('completed', 'partially_refunded', 'refunded') ORDER BY o.completed_at LIMIT 1`,
     [bookingId, businessId],
   );
   if (paid.length > 0) {
     if (paid[0].booking_status === 'completed') {
-      throw Object.assign(new Error(`This booking has already been checked out (order ${paid[0].order_number})`), { code: 'ALREADY_CHECKED_OUT' });
+      throw Object.assign(new Error(msg('errors:checkout.thisBookingHasAlreadyBeenChecked', { order_number: paid[0].order_number })), { code: 'ALREADY_CHECKED_OUT' });
     }
     const { rows: extras } = await adminPool.query(
       `SELECT id FROM fin_orders WHERE booking_id = $1 AND business_id = $2 AND status = 'open' ORDER BY created_at LIMIT 1`, [bookingId, businessId],
     );
-    if (extras.length > 0) return getOrder(extras[0].id);
+    // Add-ons chosen after the reservation was paid go on the visit's order (spec 51, gap 15).
+    if (extras.length > 0) { await syncAddonLines(extras[0].id, bookingId); return getOrder(extras[0].id); }
     const { rows: bk } = await adminPool.query('SELECT customer_id, staff_id FROM apt_bookings WHERE id = $1 AND business_id = $2', [bookingId, businessId]);
     const extra = await createOrder({
       businessId, customerId: bk[0]?.customer_id || undefined, bookingId, checkedOutBy,
       creditedTo: bk[0]?.staff_id || undefined,
       notes: `Service paid at reservation (${paid[0].order_number})`,
     });
+    const { recordPayment } = await import('./booking-history.service');
+    await recordPayment(bookingId, { kind: 'order', order_id: extra.id, order_number: extra.order_number }, { userId: checkedOutBy || null });
+    await syncAddonLines(extra.id, bookingId);
     return getOrder(extra.id);
   }
   const { rows: bookings } = await adminPool.query(
@@ -115,14 +161,14 @@ export async function createOrderFromBooking(bookingId: string, businessId: stri
     [bookingId, businessId],
   );
 
-  if (bookings.length === 0) throw new Error('Booking not found');
+  if (bookings.length === 0) throw new Error(msg('errors:checkout.bookingNotFound'));
   const booking = bookings[0];
 
   // Check if an open order already exists for this booking
   const { rows: existing } = await adminPool.query(
     `SELECT id FROM fin_orders WHERE booking_id = $1 AND status = 'open'`, [bookingId],
   );
-  if (existing.length > 0) return getOrder(existing[0].id);
+  if (existing.length > 0) { await syncAddonLines(existing[0].id, bookingId); return getOrder(existing[0].id); }
 
   const order = await createOrder({
     businessId,
@@ -131,6 +177,11 @@ export async function createOrderFromBooking(bookingId: string, businessId: stri
     checkedOutBy,
     creditedTo: booking.staff_id || undefined,
   });
+  // The appointment's history: its Checkout was opened (spec 51, gap 18, criterion 5).
+  {
+    const { recordPayment } = await import('./booking-history.service');
+    await recordPayment(bookingId, { kind: 'order', order_id: order.id, order_number: order.order_number }, { userId: checkedOutBy || null });
+  }
 
   const price = booking.variant_price || booking.price || 0;
   await addItem(order.id, {
@@ -145,7 +196,69 @@ export async function createOrderFromBooking(bookingId: string, businessId: stri
     bookingId,
   });
 
+  // Its add-ons, each as its own line after the service (spec 51, gap 15).
+  await syncAddonLines(order.id, bookingId);
+
+  // The membership or package the booking is held against pays its service line (spec 51, gap 19).
+  const { attachBookingBenefit } = await import('./benefits.service');
+  await attachBookingBenefit(order.id, bookingId);
   return getOrder(order.id);
+}
+
+/** An add-on as it goes on an order (an appointment's, or one being priced before booking). */
+export interface AddonLine {
+  addon_id: string; name: string; price: number;
+  /** apt_booking_addons.id, when it is an appointment's */
+  booking_addon_id?: string;
+}
+
+/**
+ * Put one add-on on an open order (spec 51, gap 15; design 15.3): an 'add_on' line taxed like the
+ * service, credited to the service's staff member.
+ */
+export async function addAddonLine(orderId: string, a: AddonLine, ctx: { serviceId: string; staffId?: string | null; bookingId?: string | null }): Promise<void> {
+  await addItem(orderId, {
+    itemType: 'add_on', itemId: a.addon_id, itemName: a.name, quantity: 1, unitPrice: a.price, taxServiceId: ctx.serviceId,
+    creditedTo: ctx.staffId || undefined, bookingId: ctx.bookingId || undefined, bookingAddonId: a.booking_addon_id,
+  });
+}
+
+/**
+ * An appointment's open order follows its add-ons: each add-on not yet on an order (open or paid)
+ * gets its line here, and a line whose add-on was taken off is removed.
+ */
+export async function syncAddonLines(orderId: string, bookingId: string): Promise<void> {
+  const { rows: order } = await adminPool.query('SELECT status FROM fin_orders WHERE id = $1', [orderId]);
+  if (order[0]?.status !== 'open') return;
+  const { rows: bk } = await adminPool.query('SELECT service_id, staff_id FROM apt_bookings WHERE id = $1', [bookingId]);
+  if (!bk[0]) return;
+  // lines of add-ons taken off the appointment
+  const { rows: stale } = await adminPool.query(
+    `SELECT oi.id FROM fin_order_items oi JOIN apt_booking_addons ba ON ba.id = oi.booking_addon_id
+      WHERE oi.order_id = $1 AND ba.status = 'removed'`, [orderId]);
+  for (const s of stale) await removeItem(s.id, orderId);
+  // add-ons with no line on any order of the appointment that is open or paid
+  const { rows: missing } = await adminPool.query(
+    `SELECT ba.id AS booking_addon_id, ba.addon_id, ba.name, ba.price
+       FROM apt_booking_addons ba
+      WHERE ba.booking_id = $1 AND ba.status = 'active'
+        AND NOT EXISTS (SELECT 1 FROM fin_order_items oi JOIN fin_orders o ON o.id = oi.order_id
+                         WHERE oi.booking_addon_id = ba.id AND o.status IN ('open', 'completed', 'refunded', 'partially_refunded'))
+      ORDER BY ba.created_at, ba.name`, [bookingId]);
+  for (const m of missing) {
+    await addAddonLine(orderId, m, { serviceId: bk[0].service_id, staffId: bk[0].staff_id, bookingId });
+  }
+  // Charged on top of a membership or package, unless the appointment's package includes them.
+  if (missing.length > 0) {
+    const { payAddonsFromBookingPackage } = await import('./benefits.service');
+    await payAddonsFromBookingPackage(orderId, bookingId);
+  }
+}
+
+/** After an appointment's add-ons changed: its open order, if any, follows. */
+export async function syncBookingOrder(bookingId: string): Promise<void> {
+  const { rows } = await adminPool.query(`SELECT id FROM fin_orders WHERE booking_id = $1 AND status = 'open' ORDER BY created_at LIMIT 1`, [bookingId]);
+  if (rows[0]) await syncAddonLines(rows[0].id, bookingId);
 }
 
 /**
@@ -155,8 +268,8 @@ export async function addItem(orderId: string, input: AddItemInput) {
   const { rows: orderRows } = await adminPool.query(
     `SELECT id, status FROM fin_orders WHERE id = $1`, [orderId],
   );
-  if (orderRows.length === 0) throw new Error('Order not found');
-  if (orderRows[0].status !== 'open') throw new Error('Order is not open');
+  if (orderRows.length === 0) throw new Error(msg('errors:checkout.orderNotFound'));
+  if (orderRows[0].status !== 'open') throw new Error(msg('errors:checkout.orderIsNotOpen'));
 
   // Prorate membership if not the 1st of the month
   let unitPrice = input.unitPrice;
@@ -170,6 +283,23 @@ export async function addItem(orderId: string, input: AddItemInput) {
       const proratedPrice = Math.round(input.unitPrice * remainingDays / daysInMonth);
       unitPrice = proratedPrice;
       itemNotes = `Prorated: ${remainingDays}/${daysInMonth} days`;
+    }
+  }
+
+  // A tracked product: never more on the order than is on hand at the order's location (spec 51,
+  // gap 7, owner 15 Nov 2026). A larger quantity is limited to what is there; none left: refused.
+  let stockLimited: { requested: number; added: number; onHand: number } | null = null;
+  if (input.itemType === 'product' && input.itemId) {
+    const { availableForOrder, StockError } = await import('./inventory.service');
+    const avail = await availableForOrder(orderId, input.itemId, input.variantId || null);
+    if (avail) {
+      if (avail.available <= 0) {
+        throw new StockError(avail.onHand > 0 ? `All ${avail.onHand} in stock are already on this order.` : 'Out of stock.', 'OUT_OF_STOCK');
+      }
+      if (input.quantity > avail.available) {
+        stockLimited = { requested: input.quantity, added: avail.available, onHand: avail.onHand };
+        input = { ...input, quantity: avail.available };
+      }
     }
   }
 
@@ -208,6 +338,17 @@ export async function addItem(orderId: string, input: AddItemInput) {
       : (giftBusinessId ? await computeGiftCardExpiry(giftBusinessId) : null);
   } else if (input.taxAmount !== undefined) {
     taxAmount = input.taxAmount;
+  } else if (input.itemType === 'add_on') {
+    // An ad hoc add-on is taxed like its service; the category is kept on the line (spec 51, gap 15).
+    const { rows: svcRows } = input.taxServiceId
+      ? await adminPool.query('SELECT tax_category_id FROM svc_services WHERE id = $1', [input.taxServiceId])
+      : { rows: [] as Array<{ tax_category_id: string | null }> };
+    taxCategoryId = svcRows[0]?.tax_category_id ?? null;
+    if (taxCategoryId) {
+      const applied = await calculateTaxOnCategory(taxCategoryId, netAmount);
+      taxAmount = applied.amount;
+      taxRate = applied.rate;
+    }
   } else if (input.itemType === 'event' && input.itemId) {
     // An event ticket is taxed at the event's tax category, or at the selling business's
     // default tax when the event has none (THE-20).
@@ -229,18 +370,19 @@ export async function addItem(orderId: string, input: AddItemInput) {
   const totalPrice = netAmount + taxAmount;
 
   const { rows } = await adminPool.query(
-    `INSERT INTO fin_order_items (order_id, item_type, item_id, item_name, variant_id, variant_name, quantity, unit_price, discount_amount, tax_amount, tax_category_id, tax_rate, total_price, credited_to, booking_id, notes, gift_recipient_name, gift_recipient_email, gift_expiry)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING *`,
+    `INSERT INTO fin_order_items (order_id, item_type, item_id, item_name, variant_id, variant_name, quantity, unit_price, discount_amount, tax_amount, tax_category_id, tax_rate, total_price, credited_to, booking_id, notes, gift_recipient_name, gift_recipient_email, gift_expiry, booking_addon_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING *`,
     [orderId, input.itemType, input.itemId || null, input.itemName, input.variantId || null, input.variantName || null,
      input.quantity, unitPrice, discount, taxAmount, taxCategoryId, taxRate, totalPrice,
      input.creditedTo || null, input.bookingId || null, itemNotes,
      input.itemType === 'gift_card' ? (input.giftRecipientName || null) : null,
      input.itemType === 'gift_card' ? (input.giftRecipientEmail || null) : null,
-     input.itemType === 'gift_card' ? giftExpiry : null],
+     input.itemType === 'gift_card' ? giftExpiry : null,
+     input.bookingAddonId || null],
   );
 
-  await recalculateOrderTotals(orderId);
-  return rows[0];
+  await recalculateOrderTotals(orderId, { staffChanged: true });
+  return stockLimited ? { ...rows[0], stock_limited: stockLimited } : rows[0];
 }
 
 /**
@@ -250,13 +392,23 @@ export async function updateItem(itemId: string, orderId: string, updates: Parti
   const { rows: existing } = await adminPool.query(
     'SELECT * FROM fin_order_items WHERE id = $1 AND order_id = $2', [itemId, orderId],
   );
-  if (existing.length === 0) throw new Error('Item not found');
+  if (existing.length === 0) throw new Error(msg('errors:checkout.itemNotFound'));
 
   const { rows: orderRows } = await adminPool.query('SELECT status FROM fin_orders WHERE id = $1', [orderId]);
-  if (orderRows[0]?.status !== 'open') throw new Error('Order is not open');
+  if (orderRows[0]?.status !== 'open') throw new Error(msg('errors:checkout.orderIsNotOpen'));
 
   const item = existing[0];
-  const quantity = updates.quantity ?? item.quantity;
+  let quantity = updates.quantity ?? item.quantity;
+  // A tracked product: raising the quantity is limited to what is on hand (spec 51, gap 7).
+  let stockLimited: { requested: number; added: number; onHand: number } | null = null;
+  if (item.item_type === 'product' && item.item_id && quantity > item.quantity) {
+    const { availableForOrder } = await import('./inventory.service');
+    const avail = await availableForOrder(orderId, item.item_id, item.variant_id || null, item.id);
+    if (avail && quantity > avail.available) {
+      stockLimited = { requested: quantity, added: Math.max(avail.available, item.quantity), onHand: avail.onHand };
+      quantity = Math.max(avail.available, item.quantity);
+    }
+  }
   const unitPrice = updates.unitPrice ?? item.unit_price;
   const discount = updates.discountAmount ?? item.discount_amount;
   const netAmount = (unitPrice * quantity) - discount;
@@ -266,7 +418,8 @@ export async function updateItem(itemId: string, orderId: string, updates: Parti
   let taxCategoryId = item.tax_category_id;
   let taxRate = item.tax_rate;
   if (updates.quantity !== undefined || updates.unitPrice !== undefined || updates.discountAmount !== undefined) {
-    const applied = await calculateTaxOnAmount(item.item_type, item.item_id, netAmount);
+    const applied = await calculateTaxOnAmount(item.item_type, item.item_id, netAmount, item.id);
+    // (quantity above may have been limited to what is on hand)
     tax = applied.amount;
     taxCategoryId = applied.taxCategoryId;
     taxRate = applied.rate;
@@ -286,23 +439,47 @@ export async function updateItem(itemId: string, orderId: string, updates: Parti
      updates.notes !== undefined ? updates.notes : item.notes, taxCategoryId, taxRate, itemId],
   );
 
-  await recalculateOrderTotals(orderId);
-  return rows[0];
+  await recalculateOrderTotals(orderId, { staffChanged: updates.creditedTo !== undefined && (updates.creditedTo ?? null) !== (item.credited_to ?? null) });
+  return stockLimited ? { ...rows[0], stock_limited: stockLimited } : rows[0];
 }
 
 /**
  * Remove a line item from an open order.
  */
 export async function removeItem(itemId: string, orderId: string) {
-  const { rows: orderRows } = await adminPool.query('SELECT status FROM fin_orders WHERE id = $1', [orderId]);
-  if (orderRows[0]?.status !== 'open') throw new Error('Order is not open');
+  const { rows: orderRows } = await adminPool.query('SELECT status, booking_id FROM fin_orders WHERE id = $1', [orderId]);
+  if (orderRows[0]?.status !== 'open') throw new Error(msg('errors:checkout.orderIsNotOpen'));
+  // The service of the appointment being checked out stays on its order: it is what is being paid
+  // for (owner, 23 Nov 2026). Its price or credit can be changed; the appointment can be cancelled.
+  if (orderRows[0].booking_id) {
+    const { rows: own } = await adminPool.query(
+      `SELECT 1 FROM fin_order_items WHERE id = $1 AND order_id = $2 AND item_type = 'service' AND booking_id = $3`,
+      [itemId, orderId, orderRows[0].booking_id]);
+    if (own.length > 0) {
+      throw Object.assign(new Error(msg('errors:checkout.theAppointmentSServiceCanT')), { code: 'BOOKING_SERVICE' });
+    }
+  }
 
+  // What the line held of a membership or package is given back (a booking's hold, to the booking).
+  const { releaseForOrderItem } = await import('./benefits.service');
+  await releaseForOrderItem(itemId);
+  const { rows: addonRows } = await adminPool.query(
+    'SELECT booking_addon_id FROM fin_order_items WHERE id = $1 AND order_id = $2', [itemId, orderId]);
   const { rowCount } = await adminPool.query(
     'DELETE FROM fin_order_items WHERE id = $1 AND order_id = $2', [itemId, orderId],
   );
-  if ((rowCount ?? 0) === 0) throw new Error('Item not found');
+  if ((rowCount ?? 0) === 0) throw new Error(msg('errors:checkout.itemNotFound'));
+  // An add-on's line removed at Checkout: the appointment no longer has the add-on (spec 51, gap 15).
+  const bookingAddonId: string | null = addonRows[0]?.booking_addon_id ?? null;
+  if (bookingAddonId && orderRows[0].booking_id) {
+    const history = await import('./booking-history.service');
+    const before = await history.snapshotBooking(orderRows[0].booking_id);
+    const { rowCount: removed } = await adminPool.query(
+      `UPDATE apt_booking_addons SET status = 'removed', removed_at = NOW() WHERE id = $1 AND status = 'active'`, [bookingAddonId]);
+    if (removed) await history.recordChanges(orderRows[0].booking_id, before, { reason: 'Removed at Checkout' });
+  }
 
-  await recalculateOrderTotals(orderId);
+  await recalculateOrderTotals(orderId, { staffChanged: true });
   return true;
 }
 
@@ -340,31 +517,40 @@ function orderIdempotencyKey(orderId: string, method: string, input: CompleteOrd
   return `order:${orderId}:${instrument}`;
 }
 
+/** Checkout finishes the appointment (checked in or in progress), and says so in its history. */
+async function completeBookingAtCheckout(bookingId: string, userId: string | null | undefined, reason: string): Promise<void> {
+  const { rows } = await adminPool.query(
+    `UPDATE apt_bookings b SET status = 'completed'
+       FROM (SELECT id, status AS old FROM apt_bookings WHERE id = $1 FOR UPDATE) o
+      WHERE b.id = o.id AND b.status IN ('checked_in', 'in_progress') RETURNING o.old`,
+    [bookingId],
+  );
+  if (rows[0]) {
+    const { recordStatus } = await import('./booking-history.service');
+    await recordStatus(bookingId, rows[0].old, 'completed', { userId: userId || null, reason });
+  }
+}
+
 async function payAndCompleteOrder(orderId: string, businessId: string, input: CompleteOrderInput) {
   const { rows: orderRows } = await adminPool.query(
     'SELECT * FROM fin_orders WHERE id = $1 AND business_id = $2', [orderId, businessId],
   );
-  if (orderRows.length === 0) throw new Error('Order not found');
-  if (orderRows[0].status !== 'open') throw new Error('Order is not open');
+  if (orderRows.length === 0) throw new Error(msg('errors:checkout.orderNotFound'));
+  if (orderRows[0].status !== 'open') throw new Error(msg('errors:checkout.orderIsNotOpen'));
 
   const { rows: items } = await adminPool.query(
     'SELECT id FROM fin_order_items WHERE order_id = $1', [orderId],
   );
-  if (items.length === 0) {
-    // An appointment paid at reservation, with nothing else sold at the visit: finish the
-    // appointment, drop the empty order, and answer with the order that paid it.
-    const { rows: prepaid } = orderRows[0].booking_id
-      ? await adminPool.query(
-        `SELECT id FROM fin_orders WHERE booking_id = $1 AND id <> $2 AND status IN ('completed', 'refunded') ORDER BY completed_at LIMIT 1`,
-        [orderRows[0].booking_id, orderId],
-      )
-      : { rows: [] as any[] };
-    if (!prepaid[0]) throw new Error('Cannot complete an empty order');
+  // An appointment paid at reservation: the visit's order holds only what else is sold at the
+  // visit, and the tip. With neither, finish the appointment, drop the empty order, and answer
+  // with the order that paid it; with a tip only, the tip is paid on this order (spec 51, gap 14).
+  const { findPrepaidOrderId } = await import('./prepaid-order.service');
+  if (items.length === 0 && !(Number(orderRows[0].tip_amount) > 0 && (await findPrepaidOrderId(orderId, orderRows[0].booking_id)))) {
+    const prepaidId = await findPrepaidOrderId(orderId, orderRows[0].booking_id);
+    if (!prepaidId) throw new Error(msg('errors:checkout.cannotCompleteAnEmptyOrder'));
     await adminPool.query(`UPDATE fin_orders SET status = 'voided', updated_at = NOW() WHERE id = $1 AND status = 'open'`, [orderId]);
-    await adminPool.query(
-      `UPDATE apt_bookings SET status = 'completed' WHERE id = $1 AND status IN ('checked_in', 'in_progress')`, [orderRows[0].booking_id],
-    );
-    return getOrder(prepaid[0].id);
+    await completeBookingAtCheckout(orderRows[0].booking_id, input.checkedOutBy, 'Finished at Checkout (paid at reservation)');
+    return getOrder(prepaidId);
   }
 
   // The payment belongs to the order. It used to be the screen's job to take a card or gift
@@ -373,6 +559,27 @@ async function payAndCompleteOrder(orderId: string, businessId: string, input: C
   const openOrder = orderRows[0];
   const method = input.paymentMethod === 'transfer' ? 'bank_transfer' : input.paymentMethod;
   const manual = MANUAL_METHODS.includes(method);
+  // What the customer pays: the sale and its tip (spec 51, gap 14). The tip is not part of the sale.
+  const tip = Number(openOrder.tip_amount) || 0;
+  const payable = openOrder.total_amount + tip;
+  if (tip > 0 && manual) {
+    const { getTipSettings } = await import('./tips.service');
+    if (!(await getTipSettings(businessId)).onManual) {
+      throw new OrderPaymentError(msg('errors:checkout.thisBusinessTakesTipsOnCard'), 'TIP_CARD_ONLY');
+    }
+  }
+
+  // Tracked products leave stock before the payment (locked, so two tills cannot sell the last
+  // one twice); if the payment does not go through, they are put back (spec 51, gap 7).
+  const inventory = await import('./inventory.service');
+  await inventory.takeForSale(orderId, input.checkedOutBy);
+  try {
+    await takePayment();
+  } catch (e) {
+    await inventory.cancelSale(orderId, input.checkedOutBy).catch((err) => console.error('[Stock] Could not put back stock for order', orderId, err?.message || err));
+    throw e;
+  }
+  async function takePayment() {
 
   // One-time card payment: the client confirmed a one-time PaymentIntent; finalize it
   // here and record the charge. A walk-in (no customer) pays this way, and so does a
@@ -380,7 +587,7 @@ async function payAndCompleteOrder(orderId: string, businessId: string, input: C
   // This is the ONLY way a processed payment proceeds without a customer.
   const isWalkinCard = !manual && method === 'card' && !!input.oneTimeChargeRef;
 
-  if (openOrder.total_amount > 0 && isWalkinCard) {
+  if (payable > 0 && isWalkinCard) {
     const { finalizeOneTimeOrderCharge } = await import('./walkin-payment.service');
     const payment = await finalizeOneTimeOrderCharge({
       businessId, orderId, providerReference: input.oneTimeChargeRef!, processedBy: input.checkedOutBy,
@@ -389,15 +596,15 @@ async function payAndCompleteOrder(orderId: string, businessId: string, input: C
       throw new OrderPaymentError(payment.failureReason || 'The payment was declined', 'PAYMENT_DECLINED');
     }
     if (!input.paymentReference) input.paymentReference = payment.referenceNumber;
-  } else if (openOrder.total_amount > 0 && (openOrder.customer_id || !manual)) {
+  } else if (payable > 0 && (openOrder.customer_id || !manual)) {
     if (!openOrder.customer_id) {
-      throw new OrderPaymentError('Select a customer, or take a one-time card payment, to pay by card, direct debit or gift card', 'CUSTOMER_REQUIRED');
+      throw new OrderPaymentError(msg('errors:checkout.selectACustomerOrTakeA'), 'CUSTOMER_REQUIRED');
     }
     const { rows: tenantRows } = await adminPool.query('SELECT tenant_id FROM sys_businesses WHERE id = $1', [businessId]);
     const { takeOneTimePayment } = await import('./customer-payment.service');
     const payment = await takeOneTimePayment({
       businessId, tenantId: tenantRows[0].tenant_id, customerId: openOrder.customer_id,
-      method: method as any, amountCents: openOrder.total_amount,
+      method: method as any, amountCents: payable,
       paymentMethodId: input.paymentMethodId || null, giftCardCode: input.giftCardCode || null,
       checkNumber: method === 'check' ? (input.checkNumber || input.paymentReference || null) : null,
       bookingId: openOrder.booking_id || null, description: `Order ${openOrder.order_number}`,
@@ -410,6 +617,7 @@ async function payAndCompleteOrder(orderId: string, businessId: string, input: C
     // kept on the order; otherwise the order carries the payment's own reference.
     if (!manual || !input.paymentReference) input.paymentReference = payment.referenceNumber;
   }
+  }
 
   const { rows } = await adminPool.query(
     `UPDATE fin_orders SET status = 'completed', payment_method = $1, payment_reference = $2,
@@ -419,10 +627,17 @@ async function payAndCompleteOrder(orderId: string, businessId: string, input: C
   );
 
   if (orderRows[0].booking_id) {
-    await adminPool.query(
-      `UPDATE apt_bookings SET status = 'completed' WHERE id = $1 AND status IN ('checked_in', 'in_progress')`,
-      [orderRows[0].booking_id],
-    );
+    // The payment and the completion, in the appointment's history (spec 51, gap 18, criterion 5).
+    const { recordPayment } = await import('./booking-history.service');
+    // A no-show fee's own order is the fee charged; any other order, the appointment paid.
+    const { rows: fee } = await adminPool.query(
+      `SELECT 1 FROM fin_order_items WHERE order_id = $1 AND item_type = 'no_show_fee' LIMIT 1`, [orderId]);
+    await recordPayment(orderRows[0].booking_id, {
+      kind: fee.length > 0 ? 'fee' : 'paid', fee: fee.length > 0 ? 'no_show' : null,
+      order_id: orderId, order_number: rows[0].order_number,
+      amount_cents: Number(rows[0].total_amount) + (Number(rows[0].tip_amount) || 0), method: input.paymentMethod,
+    }, { userId: input.checkedOutBy || null });
+    await completeBookingAtCheckout(orderRows[0].booking_id, input.checkedOutBy, `Checked out (order ${rows[0].order_number})`);
   }
 
   // An event ticket paid on this order (online, or at reception through checkout)
@@ -437,6 +652,18 @@ async function payAndCompleteOrder(orderId: string, businessId: string, input: C
   if (paidPlaces.some((r: any) => r.pay_at !== 'online')) {
     const { queueEventEmail } = await import('./customer-events.service');
     for (const r of paidPlaces) if (r.pay_at !== 'online') await queueEventEmail(r.id, 'confirmed');
+  }
+
+  // What the membership or package held for its lines is now used (spec 51, gap 19).
+  {
+    const { useForOrder } = await import('./benefits.service');
+    await useForOrder(orderId).catch((err) => console.error('[Benefits] Allowance not counted as used for order', orderId, err?.message || err));
+  }
+
+  // The tip's shares: owed to the staff who served (electronic) or handed over now (manual).
+  if (tip > 0) {
+    const { recordShares } = await import('./tips.service');
+    await recordShares(orderId, method).catch((err) => console.error('[Tips] Shares not recorded for order', orderId, err?.message || err));
   }
 
   // Auto-generate journal entries for accounting
@@ -498,6 +725,40 @@ async function payAndCompleteOrder(orderId: string, businessId: string, input: C
   } catch (err: any) {
     console.error('[Enrollment] Failed to process membership enrollments:', err?.message || err);
     enrollmentWarnings.push({ planId: '', planName: null, reason: err?.message || 'Failed to process membership enrollments.' });
+  }
+
+  // Give the customer each package sold on this order (owner, 23 Nov 2026: a package bought at
+  // Checkout was charged but never given, so it could not be used). One purchase per package on
+  // the line; a failure is surfaced like a membership's, since the sale is already paid.
+  try {
+    const { rows: packageItems } = await adminPool.query(
+      `SELECT oi.id, oi.item_id, oi.item_name, oi.quantity,
+              (SELECT COUNT(*)::int FROM pkg_purchases pp WHERE pp.order_item_id = oi.id) AS given
+         FROM fin_order_items oi WHERE oi.order_id = $1 AND oi.item_type = 'package' AND oi.item_id IS NOT NULL`,
+      [orderId],
+    );
+    if (packageItems.length > 0 && orderRows[0].customer_id) {
+      const { purchasePackage } = await import('./package.service');
+      for (const item of packageItems) {
+        for (let n = item.given; n < item.quantity; n++) {
+          try {
+            await purchasePackage({ packageId: item.item_id, businessId, customerId: orderRows[0].customer_id, orderItemId: item.id, paid: true });
+          } catch (pkgErr: any) {
+            const reason = pkgErr?.message || 'The package could not be given to the customer';
+            console.error(`[Package] Order ${orderId} paid but package NOT given (package ${item.item_id}): ${reason}`);
+            enrollmentWarnings.push({ planId: item.item_id, planName: item.item_name ?? null, reason });
+            break;
+          }
+        }
+      }
+    } else if (packageItems.length > 0) {
+      for (const item of packageItems) {
+        enrollmentWarnings.push({ planId: item.item_id, planName: item.item_name ?? null, reason: 'No customer on the order — the package could not be given to anyone.' });
+      }
+    }
+  } catch (err: any) {
+    console.error('[Package] Failed to give packages:', err?.message || err);
+    enrollmentWarnings.push({ planId: '', planName: 'Package', reason: err?.message || 'Failed to give the package(s) sold.' });
   }
 
   // Create + fund any gift cards PURCHASED on this order (Model B, C7). Each
@@ -647,7 +908,7 @@ export async function applyPromoCode(orderId: string, businessId: string, promoC
   const { rows: orderRows } = await adminPool.query(
     'SELECT * FROM fin_orders WHERE id = $1 AND business_id = $2 AND status = $3', [orderId, businessId, 'open'],
   );
-  if (orderRows.length === 0) throw new Error('Order not found or not open');
+  if (orderRows.length === 0) throw new Error(msg('errors:checkout.orderNotFoundOrNotOpen'));
 
   // Find and validate promotion
   const { rows: promos } = await adminPool.query(
@@ -687,23 +948,23 @@ export async function applyPromoCode(orderId: string, businessId: string, promoC
   const today = now.toISOString().slice(0, 10);
   if (promo.date_from) {
     const fromStr = typeof promo.date_from === 'string' ? promo.date_from.split('T')[0] : promo.date_from.toISOString().slice(0, 10);
-    if (today < fromStr) throw new Error('Promotion has not started yet');
+    if (today < fromStr) throw new Error(msg('errors:checkout.promotionHasNotStartedYet'));
   }
   if (promo.date_to) {
     const toStr = typeof promo.date_to === 'string' ? promo.date_to.split('T')[0] : promo.date_to.toISOString().slice(0, 10);
-    if (today > toStr) throw new Error('Promotion has expired');
+    if (today > toStr) throw new Error(msg('errors:checkout.promotionHasExpired'));
   }
   if (promo.days_of_week && promo.days_of_week.length > 0) {
-    if (!promo.days_of_week.includes(now.getDay())) throw new Error('Promotion is not valid on this day of the week');
+    if (!promo.days_of_week.includes(now.getDay())) throw new Error(msg('errors:checkout.promotionIsNotValidOnThis'));
   }
   if (promo.time_from && promo.time_to) {
     const mins = now.getHours() * 60 + now.getMinutes();
     const [fh, fm] = String(promo.time_from).split(':').map(Number);
     const [th, tm] = String(promo.time_to).split(':').map(Number);
-    if (mins < fh * 60 + fm || mins > th * 60 + tm) throw new Error('Promotion is not valid at this time of day');
+    if (mins < fh * 60 + fm || mins > th * 60 + tm) throw new Error(msg('errors:checkout.promotionIsNotValidAtThis'));
   }
   if (promo.max_redemptions && promo.redemption_count >= promo.max_redemptions) {
-    throw new Error('Promotion has reached its maximum redemptions');
+    throw new Error(msg('errors:checkout.promotionHasReachedItsMaximumRedemptions'));
   }
 
   // Load items and determine scope
@@ -737,7 +998,7 @@ export async function applyPromoCode(orderId: string, businessId: string, promoC
     }
   }
 
-  if (qualifyingTotal <= 0) throw new Error('Promotion code does not apply to items in this order');
+  if (qualifyingTotal <= 0) throw new Error(msg('errors:checkout.promotionCodeDoesNotApplyTo'));
 
   // Calculate total promo amount
   let promoAmount = 0;
@@ -754,10 +1015,10 @@ export async function applyPromoCode(orderId: string, businessId: string, promoC
     promoAmount = promo.value;
     isDiscount = false;
   } else if (promo.type === 'price_override') {
-    throw new Error('Price override promotions cannot be applied as a code');
+    throw new Error(msg('errors:checkout.priceOverridePromotionsCannotBeApplied'));
   }
 
-  if (promoAmount <= 0) throw new Error('Promotion code does not apply to items in this order');
+  if (promoAmount <= 0) throw new Error(msg('errors:checkout.promotionCodeDoesNotApplyTo'));
 
   // Distribute promo amount to each qualifying line item proportionally
   let distributed = 0;
@@ -778,7 +1039,7 @@ export async function applyPromoCode(orderId: string, businessId: string, promoC
     const netAmount = qi.grossAmount - itemDiscount;
 
     // Recalculate tax on the net amount using this item's own rate
-    const applied = await calculateTaxOnAmount(qi.itemType, qi.itemId, netAmount);
+    const applied = await calculateTaxOnAmount(qi.itemType, qi.itemId, netAmount, qi.id);
     const tax = applied.amount;
     const totalPrice = netAmount + tax;
 
@@ -796,7 +1057,7 @@ export async function applyPromoCode(orderId: string, businessId: string, promoC
   );
 
   // Recalculate order totals (pure sum of line items)
-  await recalculateOrderTotals(orderId);
+  await recalculateOrderTotals(orderId, { staffChanged: false });
   return getOrder(orderId);
 }
 
@@ -808,7 +1069,7 @@ export async function removePromoCode(orderId: string, businessId: string) {
   const { rows } = await adminPool.query(
     'SELECT * FROM fin_orders WHERE id = $1 AND business_id = $2 AND status = $3', [orderId, businessId, 'open'],
   );
-  if (rows.length === 0) throw new Error('Order not found or not open');
+  if (rows.length === 0) throw new Error(msg('errors:checkout.orderNotFoundOrNotOpen'));
 
   // Reset all line item discounts and recalculate their tax
   const { rows: items } = await adminPool.query(
@@ -818,7 +1079,7 @@ export async function removePromoCode(orderId: string, businessId: string) {
   for (const item of items) {
     if (item.discount_amount !== 0) {
       const grossAmount = item.unit_price * item.quantity;
-      const applied = await calculateTaxOnAmount(item.item_type, item.item_id, grossAmount);
+      const applied = await calculateTaxOnAmount(item.item_type, item.item_id, grossAmount, item.id);
       const tax = applied.amount;
       const totalPrice = grossAmount + tax;
       await adminPool.query(
@@ -833,7 +1094,7 @@ export async function removePromoCode(orderId: string, businessId: string) {
     [orderId],
   );
 
-  await recalculateOrderTotals(orderId);
+  await recalculateOrderTotals(orderId, { staffChanged: false });
   return getOrder(orderId);
 }
 
@@ -846,7 +1107,10 @@ export async function updateOrderCreditedTo(orderId: string, businessId: string,
      WHERE id = $2 AND business_id = $3 AND status = 'open' RETURNING *`,
     [creditedTo, orderId, businessId],
   );
-  if (rows.length === 0) throw new Error('Order not found or not open');
+  if (rows.length === 0) throw new Error(msg('errors:checkout.orderNotFoundOrNotOpen'));
+  // a split of the tip by hand was for the old staff
+  const { refreshOrderTip } = await import('./tips.service');
+  await refreshOrderTip(orderId, { staffChanged: true });
   return getOrder(orderId);
 }
 
@@ -859,7 +1123,7 @@ export async function updateOrderCustomer(orderId: string, businessId: string, c
      WHERE id = $2 AND business_id = $3 AND status = 'open' RETURNING *`,
     [customerId, orderId, businessId],
   );
-  if (rows.length === 0) throw new Error('Order not found or not open');
+  if (rows.length === 0) throw new Error(msg('errors:checkout.orderNotFoundOrNotOpen'));
   return getOrder(orderId);
 }
 
@@ -872,7 +1136,9 @@ export async function voidOrder(orderId: string, businessId: string) {
      WHERE id = $1 AND business_id = $2 AND status = 'open' RETURNING *`,
     [orderId, businessId],
   );
-  if (rows.length === 0) throw new Error('Order not found or cannot be voided');
+  if (rows.length === 0) throw new Error(msg('errors:checkout.orderNotFoundOrCannotBe'));
+  const { releaseForOrder } = await import('./benefits.service');
+  await releaseForOrder(orderId);
   return rows[0];
 }
 
@@ -890,7 +1156,9 @@ export async function getOrder(orderId: string) {
   if (rows.length === 0) return null;
 
   const { rows: items } = await adminPool.query(
-    `SELECT oi.*, u.first_name AS credited_first_name, u.last_name AS credited_last_name
+    `SELECT oi.*, u.first_name AS credited_first_name, u.last_name AS credited_last_name,
+            -- taken from stock when sold (spec 51, gap 7): a refund asks back into stock or write off
+            EXISTS (SELECT 1 FROM inv_movements mv WHERE mv.order_item_id = oi.id AND mv.reason = 'sale') AS from_stock
      FROM fin_order_items oi
      LEFT JOIN usr_users u ON u.id = oi.credited_to
      WHERE oi.order_id = $1
@@ -898,15 +1166,25 @@ export async function getOrder(orderId: string) {
     [orderId],
   );
 
-  // The order that already paid this order's appointment (paid at reservation), if any.
-  const { rows: prepaid } = rows[0].booking_id
-    ? await adminPool.query(
-      `SELECT order_number FROM fin_orders WHERE booking_id = $1 AND id <> $2 AND status IN ('completed', 'refunded') ORDER BY completed_at LIMIT 1`,
-      [rows[0].booking_id, orderId],
-    )
-    : { rows: [] as any[] };
+  // The order that already paid this order's appointment (paid at reservation), if any: shown on
+  // the visit's order read only, its lines and payment staying on that order (spec 51, gap 14).
+  const { getPrepaidOrder } = await import('./prepaid-order.service');
+  const prepaid = await getPrepaidOrder(orderId, rows[0].booking_id);
 
-  return { ...rows[0], items, prepaid_order_number: prepaid[0]?.order_number ?? null };
+  // Each line paid with a membership or package: which one (spec 51, gap 19).
+  const { orderLineBenefits } = await import('./benefits.service');
+  const benefitOf = await orderLineBenefits(items.map((i: { id: string }) => i.id));
+  const withBenefits = items.map((i: { id: string }) => ({ ...i, benefit: benefitOf.get(i.id) ?? null }));
+
+  // What a suggested tip is of (spec 51, gaps 14 and 19): with a service paid at reservation, and
+  // lines paid with a membership or package at their normal price. Checkout's slider uses it.
+  const { tipBaseOf } = await import('./tips.service');
+  const tipBase = await tipBaseOf(orderId);
+
+  return {
+    ...rows[0], items: withBenefits, prepaid, prepaid_order_number: prepaid?.order_number ?? null,
+    tip_base: { total: tipBase.total, tax: tipBase.tax },
+  };
 }
 
 /**
@@ -1011,7 +1289,17 @@ async function applyDefaultTaxCategory(businessId: string, netAmount: number): P
   return { amount: Math.round(netAmount * rate / 10000), taxCategoryId: rows[0].id, rate };
 }
 
-export async function calculateTaxOnAmount(itemType: string, itemId: string | null, netAmount: number): Promise<AppliedTax> {
+export async function calculateTaxOnAmount(itemType: string, itemId: string | null, netAmount: number, orderItemId?: string): Promise<AppliedTax> {
+  // An ad hoc add-on is taxed like its appointment's service (spec 51, gap 15): the category was
+  // stored on the line when it was added, and stays with it (also while the line is at zero).
+  if (itemType === 'add_on') {
+    if (!orderItemId) return { amount: 0, taxCategoryId: null, rate: null };
+    const { rows } = await adminPool.query('SELECT tax_category_id FROM fin_order_items WHERE id = $1', [orderItemId]);
+    const stored: string | null = rows[0]?.tax_category_id ?? null;
+    if (!stored) return { amount: 0, taxCategoryId: null, rate: null };
+    if (netAmount <= 0) return { amount: 0, taxCategoryId: stored, rate: null };
+    return calculateTaxOnCategory(stored, netAmount);
+  }
   if (!itemId || netAmount <= 0) return { amount: 0, taxCategoryId: null, rate: null };
 
   let taxCategoryId: string | null = null;
@@ -1055,7 +1343,7 @@ export async function calculateTaxForItem(itemType: string, itemId: string | nul
 /**
  * Recalculate order totals as a pure sum of line items.
  */
-async function recalculateOrderTotals(orderId: string) {
+async function recalculateOrderTotals(orderId: string, tip: { staffChanged: boolean } = { staffChanged: false }) {
   const { rows } = await adminPool.query(
     `SELECT
        COALESCE(SUM(unit_price * quantity), 0)::int AS subtotal,
@@ -1071,4 +1359,7 @@ async function recalculateOrderTotals(orderId: string) {
      WHERE id = $5`,
     [rows[0].subtotal, rows[0].tax, rows[0].discount, rows[0].total, orderId],
   );
+  // The tip follows the order before payment (spec 51, gap 14; owner, 23 Nov 2026).
+  const { refreshOrderTip } = await import('./tips.service');
+  await refreshOrderTip(orderId, tip);
 }

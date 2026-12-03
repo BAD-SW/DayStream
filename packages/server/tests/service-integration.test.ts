@@ -2,11 +2,12 @@
  * Integration tests for the Service Management system (Phase 06).
  * Verifies cross-cutting behavior across multiple services.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -47,6 +48,9 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 describe('Service Management — Integration Tests', () => {
+  const otherBusinessIds: string[] = [];
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID, ...otherBusinessIds] }));
+
   beforeAll(async () => {
     BUSINESS_SLUG = 'svc-integration-test-biz';
     const { rows: bizRows } = await adminPool.query(
@@ -203,6 +207,7 @@ describe('Service Management — Integration Tests', () => {
         [TENANT_ID],
       );
       otherBusinessId = rows[0].id;
+      otherBusinessIds.push(otherBusinessId);
     });
 
     it('cannot see services from another business', async () => {

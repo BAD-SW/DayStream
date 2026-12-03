@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
@@ -11,6 +11,7 @@ import * as campaigns from '../src/services/marketing-campaigns.service';
 import * as funnels from '../src/services/marketing-funnels.service';
 import { adminPool } from '../src/db/pool';
 import { resetBusinessData } from './helpers/test-business';
+import { removeTestData } from './helpers/cleanup';
 
 /**
  * Phase 46 — People Foundation. One person record for leads and customers:
@@ -67,6 +68,8 @@ async function testBusiness(name: string, slug: string): Promise<string> {
 const person = (over: Partial<identity.PersonInput>) => identity.findOrCreatePerson({
   businessId: BUSINESS_ID, tenantId: TENANT_ID, source: 'manual', actorUserId: STAFF_ID, ...over,
 });
+
+afterAll(() => removeTestData({ businessIds: [BUSINESS_ID, OTHER_BUSINESS_ID] }));
 
 describe('People Foundation (spec 46)', () => {
   beforeAll(async () => {

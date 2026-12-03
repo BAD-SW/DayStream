@@ -2,6 +2,7 @@ import { adminPool } from '../db/pool';
 import { createBooking } from './booking.service';
 import { logger } from '../middleware/logger';
 import { localParts, localToUtc } from '../utils/business-time';
+import { msg } from '../i18n';
 
 interface CreateRecurringInput {
   businessId: string;
@@ -32,10 +33,10 @@ interface GenerationResult {
 export async function createRecurringSeries(input: CreateRecurringInput): Promise<{ series: any; generation: GenerationResult }> {
   // Validate
   if ((input.recurrencePattern === 'weekly' || input.recurrencePattern === 'biweekly') && input.dayOfWeek === undefined) {
-    throw new Error('day_of_week is required for weekly/biweekly patterns');
+    throw new Error(msg('errors:recurringBookings.dayOfWeekIsRequiredFor'));
   }
   if (input.recurrencePattern === 'monthly' && !input.dayOfMonth) {
-    throw new Error('day_of_month is required for monthly patterns');
+    throw new Error(msg('errors:recurringBookings.dayOfMonthIsRequiredFor'));
   }
 
   // Create series record
@@ -95,7 +96,6 @@ export async function generateInstances(series: any, tenantId: string, weeksAhea
         tenantId,
         // Only the minimum notice is waived. Opening hours, the provider's availability,
         // resources and capacity apply to every occurrence like to any other booking.
-        skipLeadTime: true,
         // Bulk series generation — don't blast one confirmation email per occurrence.
         suppressConfirmation: true,
       });
@@ -189,26 +189,40 @@ export async function cancelSeries(seriesId: string, businessId: string, userId:
   );
 
   // Cancel future bookings in the series
-  const { rowCount } = await adminPool.query(
+  const { rows: cancelled } = await adminPool.query(
     `UPDATE apt_bookings SET status = 'cancelled', cancelled_by = $3, cancelled_at = NOW(), cancellation_reason = 'Series cancelled'
      WHERE recurring_series_id = $1 AND business_id = $2
        AND start_time > NOW()
-       AND status IN ('pending', 'confirmed')`,
+       AND status IN ('pending', 'confirmed')
+     RETURNING id, (SELECT status FROM apt_bookings x WHERE x.id = apt_bookings.id) AS old`,
     [seriesId, businessId, userId],
   );
+  // Each one in its history (spec 51, gap 18).
+  const { recordStatus } = await import('./booking-history.service');
+  for (const b of cancelled) await recordStatus(b.id, b.old, 'cancelled', { userId, reason: 'Series cancelled' });
+  // Each cancelled appointment gives back the membership or package allowance held for it (spec 51, gap 19).
+  const { releaseForBooking } = await import('./benefits.service');
+  for (const b of cancelled) await releaseForBooking(b.id, { includeUsed: true });
 
-  return { cancelled: rowCount ?? 0 };
+  return { cancelled: cancelled.length };
 }
 
 /**
  * Cancel a single occurrence without affecting the series.
  */
 export async function cancelSingleOccurrence(bookingId: string, businessId: string, userId: string, tenantId: string): Promise<boolean> {
-  const { rowCount } = await adminPool.query(
+  const { rows: done, rowCount } = await adminPool.query(
     `UPDATE apt_bookings SET status = 'cancelled', cancelled_by = $3, cancelled_at = NOW(), cancellation_reason = 'Single occurrence cancelled'
      WHERE id = $1 AND business_id = $2 AND recurring_series_id IS NOT NULL
-       AND status IN ('pending', 'confirmed')`,
+       AND status IN ('pending', 'confirmed')
+     RETURNING (SELECT status FROM apt_bookings x WHERE x.id = apt_bookings.id) AS old`,
     [bookingId, businessId, userId],
   );
+  if ((rowCount ?? 0) > 0) {
+    const { recordStatus } = await import('./booking-history.service');
+    await recordStatus(bookingId, done[0]?.old || 'confirmed', 'cancelled', { userId, reason: 'Single occurrence cancelled' });
+    const { releaseForBooking } = await import('./benefits.service');
+    await releaseForBooking(bookingId, { includeUsed: true });
+  }
   return (rowCount ?? 0) > 0;
 }

@@ -8,6 +8,7 @@ import { success, error } from '../utils/response';
 import { adminPool } from '../db/pool';
 import * as charts from '../services/chart.service';
 import type { ChartActor } from '../services/chart.service';
+import { msg } from '../i18n';
 
 /**
  * Treatment charts (spec 51, gap 2). Only clinical roles may use any of this; the guard runs
@@ -64,14 +65,14 @@ function actorOf(req: Request): ChartActor {
 /** Reads business_id from the query and checks it; sends the error and returns null if it fails. */
 async function queryBusiness(req: Request, res: Response): Promise<string | null> {
   const businessId = req.query.business_id as string;
-  if (!businessId || !UUID_RE.test(businessId)) { error(res, 'business_id required', 'VALIDATION_ERROR', 400); return null; }
-  if (!(await ownBusiness(req, businessId))) { error(res, 'Business not found', 'NOT_FOUND', 404); return null; }
+  if (!businessId || !UUID_RE.test(businessId)) { error(res, msg('errors:charts.businessIdRequired'), 'VALIDATION_ERROR', 400); return null; }
+  if (!(await ownBusiness(req, businessId))) { error(res, msg('errors:charts.businessNotFound'), 'NOT_FOUND', 404); return null; }
   return businessId;
 }
 
 async function bodyBusiness(req: Request, res: Response): Promise<string | null> {
   const businessId = req.body.business_id as string;
-  if (!(await ownBusiness(req, businessId))) { error(res, 'Business not found', 'NOT_FOUND', 404); return null; }
+  if (!(await ownBusiness(req, businessId))) { error(res, msg('errors:charts.businessNotFound'), 'NOT_FOUND', 404); return null; }
   return businessId;
 }
 
@@ -79,7 +80,7 @@ async function bodyBusiness(req: Request, res: Response): Promise<string | null>
 chartsRouter.get('/customer/:customerId', async (req: Request, res: Response) => {
   try {
     const businessId = await queryBusiness(req, res); if (!businessId) return;
-    if (!UUID_RE.test(req.params.customerId)) { error(res, 'Customer not found', 'NOT_FOUND', 404); return; }
+    if (!UUID_RE.test(req.params.customerId)) { error(res, msg('errors:charts.customerNotFound'), 'NOT_FOUND', 404); return; }
     success(res, await charts.listCustomerCharts(businessId, req.params.customerId, actorOf(req)));
   } catch (e) { fail(res, e, 'Failed to list charts'); }
 });
@@ -88,7 +89,7 @@ chartsRouter.get('/customer/:customerId', async (req: Request, res: Response) =>
 chartsRouter.get('/booking/:bookingId', async (req: Request, res: Response) => {
   try {
     const businessId = await queryBusiness(req, res); if (!businessId) return;
-    if (!UUID_RE.test(req.params.bookingId)) { error(res, 'Booking not found', 'NOT_FOUND', 404); return; }
+    if (!UUID_RE.test(req.params.bookingId)) { error(res, msg('errors:charts.bookingNotFound'), 'NOT_FOUND', 404); return; }
     success(res, await charts.listBookingCharts(businessId, req.params.bookingId, actorOf(req)));
   } catch (e) { fail(res, e, 'Failed to list charts'); }
 });
@@ -97,22 +98,22 @@ chartsRouter.get('/booking/:bookingId', async (req: Request, res: Response) => {
 chartsRouter.get('/:id', async (req: Request, res: Response) => {
   try {
     const businessId = await queryBusiness(req, res); if (!businessId) return;
-    if (!UUID_RE.test(req.params.id)) { error(res, 'Chart not found', 'NOT_FOUND', 404); return; }
+    if (!UUID_RE.test(req.params.id)) { error(res, msg('errors:charts.chartNotFound'), 'NOT_FOUND', 404); return; }
     success(res, await charts.getChart(businessId, req.params.id, actorOf(req)));
-  } catch (e) { fail(res, e, 'Failed to load chart'); }
+  } catch (e) { fail(res, e, 'Failed to load the service record'); }
 });
 
 // GET /v1/charts/:id/pdf?business_id=
 chartsRouter.get('/:id/pdf', async (req: Request, res: Response) => {
   try {
     const businessId = await queryBusiness(req, res); if (!businessId) return;
-    if (!UUID_RE.test(req.params.id)) { error(res, 'Chart not found', 'NOT_FOUND', 404); return; }
+    if (!UUID_RE.test(req.params.id)) { error(res, msg('errors:charts.chartNotFound'), 'NOT_FOUND', 404); return; }
     const { data, filename } = await charts.getPdf(businessId, req.params.id, actorOf(req));
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.send(data);
-  } catch (e) { fail(res, e, 'Failed to load the chart PDF'); }
+  } catch (e) { fail(res, e, 'Failed to load the service record PDF'); }
 });
 
 const createSchema = Joi.object({
@@ -130,7 +131,7 @@ chartsRouter.post('/', validate(createSchema), async (req: Request, res: Respons
       customerId: req.body.customer_id, formId: req.body.form_id, bookingId: req.body.booking_id ?? null,
     }, actorOf(req));
     success(res, chart, undefined, 201);
-  } catch (e) { fail(res, e, 'Failed to start chart'); }
+  } catch (e) { fail(res, e, 'Failed to start the service record'); }
 });
 
 const saveSchema = Joi.object({
@@ -143,7 +144,7 @@ chartsRouter.put('/:id', validate(saveSchema), async (req: Request, res: Respons
   try {
     const businessId = await bodyBusiness(req, res); if (!businessId) return;
     success(res, await charts.updateChart(businessId, req.params.id, req.body.answers, actorOf(req)));
-  } catch (e) { fail(res, e, 'Failed to save chart'); }
+  } catch (e) { fail(res, e, 'Failed to save the service record'); }
 });
 
 const businessOnly = Joi.object({ business_id: Joi.string().uuid().required() });
@@ -154,7 +155,7 @@ chartsRouter.delete('/:id', validate(businessOnly), async (req: Request, res: Re
     const businessId = await bodyBusiness(req, res); if (!businessId) return;
     await charts.deleteDraft(businessId, req.params.id, actorOf(req));
     success(res, { deleted: true });
-  } catch (e) { fail(res, e, 'Failed to delete chart'); }
+  } catch (e) { fail(res, e, 'Failed to delete the service record'); }
 });
 
 // POST /v1/charts/:id/sign
@@ -162,7 +163,7 @@ chartsRouter.post('/:id/sign', validate(businessOnly), async (req: Request, res:
   try {
     const businessId = await bodyBusiness(req, res); if (!businessId) return;
     success(res, await charts.signOff(businessId, req.params.id, actorOf(req)));
-  } catch (e) { fail(res, e, 'Failed to sign off chart'); }
+  } catch (e) { fail(res, e, 'Failed to sign off the service record'); }
 });
 
 const amendSchema = Joi.object({

@@ -32,6 +32,13 @@ Requirements: requirements.md, Requirement 1 (criteria 1-11).
    - [1.13 Build order](#113-build-order)
 2. [Gap 2: Treatment charting](#2-gap-2-treatment-charting)
 3. [Gap 3: Virtual waiting room](#3-gap-3-virtual-waiting-room)
+6. [Gap 6: Scheduled events (Requirement 6)](#6-gap-6-scheduled-events-requirement-6)
+7. [Gap 7: Retail inventory (Requirement 7)](#7-gap-7-retail-inventory-requirement-7)
+14. [Gap 14: Tips (Requirement 14)](#14-gap-14-tips-requirement-14)
+15. [Service add-ons (Requirement 15)](#15-service-add-ons-requirement-15)
+17. [Starter templates (Requirement 17)](#17-starter-templates-requirement-17)
+18. [Appointment history (Requirement 18)](#18-appointment-history-requirement-18)
+19. [Paying with a membership or package (Requirement 19)](#19-paying-with-a-membership-or-package-requirement-19)
 
 ---
 
@@ -495,3 +502,617 @@ The calendar redesign made `/bookings` open the calendar for staff, which hid th
 4. Bookings page panes.
 5. Phone page and kiosk "Please come in", polling, ready email.
 6. Verification live with the owner.
+
+---
+
+## 6. Gap 6: Scheduled events (Requirement 6)
+
+Requirements: requirements.md, Requirement 6 (criteria 1-21). An appointment is requested by a customer; an event is started by the business, which sets the time and place and invites customers (owner, 3 Dec 2026). Everything that exists for events today is test data, so tables are changed in place and nothing is converted.
+
+### 6.1 Stages
+
+Each stage is usable on its own and is verified with the owner before the next.
+
+| Stage | Delivers | Criteria |
+|-------|----------|----------|
+| 1. Foundation | Events belong to a business; categories; per-event settings (staff, place and resources, capacity, registration, check-in, free or ticket price); events on the Bookings calendar; staff and resource time taken, with clash checks; New Event and the event window; the staff Events pages removed | 3-9, 11-17 (ticket price only) |
+| 2. Repeating | Schedules with several weekdays, sessions made ahead automatically, change or cancel one or later sessions | 10 |
+| 3. Services | The Booking Type replaced by "needs a staff member", resources and "people at the same time"; Group services removed | 1, 2 |
+| 4. Paying | Class passes and packages, membership credits, drop-in at check-in, promo codes | 9 (all ways) |
+| 5. Running | Event places in the check-in screens and kiosk; waiting-list offers sent, held and passed on; staff cancellations refunded; late-cancel and no-show rules; confirmations, reminders and change notices | 18-20 |
+| 6. Customers | Events in the booking widget and on the business's website | 21 |
+
+### 6.2 Data model
+
+Migration-numbered changes to the existing `evt_*` tables (stage 1 unless noted). Every table keeps `tenant_id` with its RLS policy; the new columns are added `NOT NULL` once the test data is cleared.
+
+```
+evt_events                       one session: a single event, or one date of a schedule
+  + business_id      UUID NOT NULL → sys_businesses     (criterion 12; was inferred from location or creator)
+  + category_id      UUID → evt_categories               (replaces event_type_id)
+  + place_kind       'location' | 'outside'
+    location_id      the business's location, when place_kind = 'location'
+  + place_name       TEXT    the outside place's name, e.g. "Riverside Park"
+  + place_address    TEXT    optional
+    capacity         INTEGER NULL = no limit             (criterion 6; today NOT NULL)
+  + registration_required BOOLEAN NOT NULL DEFAULT true  (criterion 7)
+  + check_in_required     BOOLEAN NOT NULL DEFAULT true  (criterion 8)
+  + is_free          BOOLEAN NOT NULL DEFAULT true       (criterion 9; false: priced through tiers, and in stage 4 passes and credits)
+  + headcount        INTEGER NULL                         people counted at an event without registration
+  + schedule_id      UUID → evt_schedules                 (stage 2; replaces recurrence_id)
+  + occurs_on        DATE                                 the schedule's date this session is for (stage 2)
+  + changed_from_schedule BOOLEAN DEFAULT false           edited on its own, so later schedule changes leave it (stage 2)
+  - event_type_id, location_name, recurrence_id, series_id, series_order, min_attendees, custom_fields
+
+evt_categories     (renamed from evt_types)   business_id, name, colour, display_order, status
+                   a business's own categories, for reporting, filtering and the calendar colour (criterion 11)
+
+evt_event_staff    (replaces evt_facilitators)   event_id, user_id → usr_users, role (e.g. 'lead', 'assistant')
+                   user_id, as apt_bookings.staff_id, so one query finds a staff member's appointments and events
+
+evt_event_resources  event_id, resource_id → res_resources      (criterion 5: rooms and equipment taken by the event)
+
+evt_registrations  as today (status, group_size, checked_in_at, order_id, pay_at, hold_expires_at)
+  + source           'registered' | 'door'      a person recorded at the door of an event without registration (criterion 7)
+  + benefit_use_id   → pay_benefit_uses          the pass or credit that paid for it (stage 4)
+
+evt_ticket_tiers   as today; a free event has none
+
+evt_schedules      (stage 2; replaces evt_recurring_templates)
+                   business_id, the event settings to copy (title, category, place, capacity, registration,
+                   check-in, price, staff, resources, tiers), weekdays SMALLINT[] (0-6), every_weeks (1 = weekly),
+                   start_time TIME, duration_minutes, starts_on DATE, ends ('never' | 'on' | 'after'),
+                   ends_on DATE, ends_after INTEGER, made_until DATE, status
+
+evt_series         removed: a fixed course of sessions is not in the requirements; a schedule that ends after N
+                   sessions covers it
+```
+
+Event times are stored in UTC and shown and repeated in the business's time zone, as appointments are.
+
+### 6.3 One business, one set of rules
+
+- Every event query, route guard and RLS check uses `business_id` (criterion 12). `hostBusinessId()` in `customer-events.service.ts` is removed; tax, cancellation settings, refunds and payments read `evt_events.business_id`.
+- Routes move under the Bookings permissions: staff who may see bookings see events (`bookings:read`), staff who may change bookings create and change them (`bookings:*`). The separate `events:*` permission and the `feature.events` module entry are retired for staff; customers keep their event pages (criterion 16).
+- Queries filter by `business_id` (and the tenant) explicitly, as every service in the codebase does with `adminPool`; no service uses a row-level-security pool today, so events follow the same pattern.
+
+### 6.4 Time taken: staff and resources
+
+One helper, `busyTimes(businessId, from, to)` in a new `services/busy-times.service.ts`, returns every block of time a staff member or resource is taken: confirmed appointments (as the conflict queries in `booking.service.ts` and `availability.service.ts` read them today) and events not cancelled, through `evt_event_staff` and `evt_event_resources`.
+
+- **Appointments** (criterion 14): availability (`getAvailabilityCombinations`) and the booking checks (`checkAndSaveBooking`, the staff and resource conflict queries) use `busyTimes`, so no appointment time is offered or saved over an event's staff or resources.
+- **Events**: saving an event (or a schedule's sessions) checks its staff and resources against `busyTimes` and the location's opening hours. A clash is returned as a warning listing what clashes; staff can save anyway (criterion 14 warns, it does not refuse), and the warning is recorded in the event's history.
+- An outside event takes its staff's time but no resource.
+
+### 6.5 The calendar
+
+- `GET /bookings/calendar` returns an `events` list beside `bookings`: id, title, category and colour, start, end, place, staff ids, resource ids, capacity, registered and checked-in counts, status, registration and check-in settings, schedule id.
+- **Day by staff**: an event is drawn in the column of each assigned staff member, like an appointment, with the category colour and "registered / capacity" (or "no limit").
+- **Day by service**: events have an **Events** column of their own.
+- **Events without staff** are drawn in a strip above the time grid in Day and Week views, so they never hide behind a staff column.
+- **Week and Month** show event chips beside appointments.
+- The service filter pills gain an **Events** pill and one per category, to show or hide them.
+- An empty slot's "+" offers New Appointment or New Event, the event starting at that time and, in a staff column, with that staff member.
+
+### 6.6 The event window
+
+- **New Event** sits beside New Appointment on the Bookings page (calendar and list). It opens `/bookings/events/new`, and an event opens `/bookings/events/:id`, the same full-page pattern as an appointment (`AppointmentPage`), returning to where it was opened from.
+- **Details**: title, category, date and times, place (a location with optional resources, or an outside place), staff, capacity or no limit, registration required, check-in, free or paid with its ticket prices, description and image. Check-in starts on when registration or payment is required, and cannot be off while payment is taken at the door (criterion 8).
+- **Who's coming**: registrations with their status, paid or not, checked in; Register a customer; Check in; Take payment (Checkout, as today); Cancel; Transfer; Export. For an event without registration: a headcount and "Add a person" (a registration with source 'door').
+- **Waiting list**, **Messages** (to everyone registered), **History** (changes, as an appointment's).
+- **Actions**: Publish, Unpublish, Cancel event (with the refund preview that exists today), Delete and Restore.
+- The good parts of today's Events pages are moved into this window: the change notice with its refund window, the cancel preview, ticket tiers, transfer and export. `pages/Events.tsx`, `EventCreate.tsx` and `EventDetail.tsx` are removed with the staff `/events` routes; event categories are managed in Business Setup next to service categories.
+
+### 6.7 Repeating (stage 2)
+
+- A schedule repeats on chosen weekdays every N weeks, from a start date, never ending, until a date or after a number of sessions (criterion 10).
+- A daily job (`event_schedules` in `jobs/job-registry.ts`) makes the sessions up to 12 weeks ahead, in the business's time zone, copying the schedule's settings, staff, resources and ticket tiers, and moves `made_until` forward. Saving a schedule makes its first sessions at once.
+- **This session**: changing or cancelling one session marks it `changed_from_schedule`. **This and later**: changes the schedule from that date (splitting it in two when its earlier sessions differ) and remakes the later sessions that have no registrations; sessions with registrations are changed in place and their people told (the change notice of 6.6).
+- Cancelling a schedule from a date cancels its later sessions, with the refunds of a cancelled event.
+
+### 6.8 Services (stage 3)
+
+- `svc_services` gains `needs_staff BOOLEAN NOT NULL DEFAULT true`; `max_capacity` becomes "people at the same time" (default 1); the resources a service needs stay in `svc_resource_requirements` (criterion 1).
+- `booking_type` is removed with its 71 uses on the server and 24 in the client (availability, booking, calendar, widget, catalogue, templates, imports): `resource` is `needs_staff = false` with a required resource; `shared` is a capacity above 1; `group` (a time the business sets) is now an event, so the Group sessions logic in availability goes.
+
+### 6.9 Paying (stage 4)
+
+- **Class passes and packages**: a package item can name an event category (`pkg_package_items.item_type = 'event'`, `category_id`), so "10 yoga classes" pays for any event in the Yoga category. A membership plan item can do the same (`mbr_plan_items`).
+- `benefits.service.ts` accepts an event registration as a target (`BenefitTarget.itemType = 'event'`), holding a use when the customer registers, using it when the event takes place or the place is paid, and releasing it on a cancellation within the rules (criterion 19).
+- **Drop-in**: checking in someone with nothing paid opens Checkout for the event line, as Take payment does today.
+- **Promo codes** apply to an event line like any other order line.
+
+### 6.10 Running (stage 5)
+
+- **Check-in**: today's registrations of events with check-in appear in the check-in screens, the kiosk and the customer's phone check-in beside their appointments (criterion 17).
+- **Waiting list**: when a place opens, the next person gets an email and in-app offer and their place is held (a registration `pending` with `hold_expires_at`, the hold length a business setting, default 4 hours). A job passes an offer not taken to the next person. The group size is kept on the waiting-list entry (criterion 18).
+- **Cancellation**: a staff cancellation refunds through the same path as a customer's (`cancelOwnRegistration`, generalised); late-cancel and no-show rules for events (a fee, or keeping the pass or credit) are business settings beside the appointment ones; no-shows are marked by a job after an event with check-in ends, never for events without check-in (criterion 19).
+- **Messages**: confirmation on registering, reminders at the business's Appointment reminders times (Settings → System), and the change and cancellation notices, through the email queue with the event email templates (criterion 20). The `TODO`s in `event-communications.service.ts` are replaced by these.
+
+### 6.11 Customers (stage 6)
+
+- The customer's event pages read events by business, with the new place, capacity and price settings.
+- The booking widget gains an Events step listing the business's upcoming events by category, and the website gains an events block for its pages (criterion 21).
+
+### 6.12 Build order for stage 1
+
+1. Migration: the `evt_events` columns, `evt_categories`, `evt_event_staff`, `evt_event_resources`; the removed columns and tables; test data cleared.
+2. Server: business scope and Bookings permissions on every event route; `busyTimes` used by availability, booking checks and event saving; `GET /bookings/calendar` with events.
+3. Client: the calendar drawing events; New Event and the event window with the moved parts of the Events pages; categories in Business Setup; the staff Events pages, route and menu entry removed.
+4. Tests: business scope, clash checks both ways, the calendar's events, registration and check-in settings.
+
+## 7. Gap 7: Retail inventory (Requirement 7)
+
+In-person sales only: stock is counted per product (or variant) and location, changed only through recorded movements, and valued at average cost.
+
+### 7.1 Data model
+
+```sql
+-- migration 180 (all new tables: tenant_id NOT NULL, business_id NOT NULL, RLS)
+ALTER TABLE prd_merchandise          ADD COLUMN track_stock BOOLEAN NOT NULL DEFAULT false,
+                                     ADD COLUMN cost_cents INTEGER, ADD COLUMN barcode VARCHAR(64),
+                                     ADD COLUMN supplier_id UUID REFERENCES fin_vendors(id);
+ALTER TABLE prd_merchandise_variants ADD COLUMN cost_cents INTEGER, ADD COLUMN barcode VARCHAR(64);
+
+-- one row per stock item (a product without variants, or a variant) and location
+CREATE TABLE inv_stock (
+  id, tenant_id, business_id, location_id, merchandise_id, variant_id NULL,
+  on_hand INTEGER NOT NULL DEFAULT 0,
+  avg_cost_cents INTEGER NOT NULL DEFAULT 0,
+  reorder_level INTEGER, reorder_qty INTEGER,
+  updated_at,
+  UNIQUE (location_id, merchandise_id, variant_id)
+);
+
+-- every change; never updated or deleted
+CREATE TABLE inv_movements (
+  id, tenant_id, business_id, location_id, merchandise_id, variant_id NULL,
+  qty_change INTEGER NOT NULL,                 -- + in, - out
+  reason VARCHAR(20) NOT NULL CHECK (reason IN ('sale','refund_restock','refund_write_off','receive',
+         'adjust','count','transfer_in','transfer_out','opening')),
+  adjust_reason VARCHAR(40),                   -- damaged, lost, used in a service, found, correction
+  unit_cost_cents INTEGER,
+  order_item_id UUID, po_line_id UUID, count_id UUID, transfer_id UUID,
+  note TEXT, created_by UUID, created_at
+);
+
+-- migration 182: purchase orders; account 1300 Inventory seeded for every business
+CREATE TABLE inv_purchase_orders (id, tenant_id, business_id, po_number (PO-0001), vendor_id, location_id,
+  status ('draft','sent','partly_received','received','closed','cancelled'), expected_on DATE, note, sent_at, created_by, created_at, updated_at);
+CREATE TABLE inv_po_lines (id, tenant_id, business_id, po_id, merchandise_id, variant_id NULL,
+  qty_ordered, qty_received DEFAULT 0, qty_billed DEFAULT 0, unit_cost_cents);
+ALTER TABLE inv_movements ADD COLUMN po_line_id;   -- a receipt says which order line it came in on
+ALTER TABLE fin_bills ADD COLUMN purchase_order_id; -- a bill says which order it bills
+-- migration 181: transfers
+CREATE TABLE inv_transfers (id, tenant_id, business_id, from_location_id, to_location_id, note, created_by, created_at);
+ALTER TABLE inv_movements ADD COLUMN transfer_id;
+
+ALTER TABLE fin_orders ADD COLUMN location_id UUID REFERENCES sys_locations(id);  -- where the sale happens
+```
+
+- `inv_stock.on_hand` is kept with each movement in the same transaction (row lock), so it always equals the sum of movements.
+- `prd_merchandise` has no `tenant_id` today; the new tables have it, as AGENTS.md requires.
+
+### 7.2 Stock changes
+
+- **Sale:** when an order is completed, each tracked product line writes a `sale` movement at the order's location at the stock item's average cost (in the same transaction as completion). An order's location is the booking's location, else the one chosen at Checkout (a business with one location: that one).
+- **Refund:** the refund screen asks per product line "Back into stock" or "Write off"; `refund_restock` adds it back at the cost it was sold at, `refund_write_off` records it with no stock change.
+- **Receiving:** each received line writes `receive` and updates average cost: `new avg = (on_hand × avg + qty × unit cost) / (on_hand + qty)` (on hand below zero counts as zero).
+- **Adjust, count, transfer:** an adjustment writes `adjust` with its reason; a transfer writes `transfer_out` and `transfer_in` at the source's average cost and arrives at once (no stock in transit).
+- **Count (owner, 18 Nov 2026: on the product's Stock card, no separate count sessions):** Count lists the product's options at a location with on hand; each count entered that differs sets on hand to it (`count`, the first one `opening`); empty boxes are not changed.
+- **Never more than is on hand (owner, 15 Nov 2026):** adding a tracked product, or raising its quantity, is limited to what is on hand at the order's location less what is already on the order's other lines for it; the answer says it was limited. None on hand: the line is refused. Completing the order checks again under the stock row lock (stock may have changed since); if a line no longer fits, the order is not completed and staff are told which line to reduce. Stock never goes below zero through a sale.
+
+### 7.3 Checkout
+
+- The product picker and each product line show "n in stock" at the order's location (per variant), coloured when at or below the reorder level.
+- A quantity above what is on hand is limited to it, with "Only 3 in stock, 3 added" on the line; an item with none on hand is shown as Out of stock and cannot be added.
+- The order shows its location; a business with several locations chooses it (default: the booking's, else the primary).
+
+### 7.4 Screens
+
+- **Product page:** Track stock, cost, barcode, supplier; a Stock card per location and option (on hand, average cost, reorder level and quantity) with its history and Change stock, Reorder, Count and Transfer buttons.
+- **No separate Inventory page (owner, 18 Nov 2026):** stock is managed on each product's Stock card: Change stock and Reorder per row; Count and Transfer (with more than one location) for the whole product; History. The low-stock list is a report (Reports > Inventory > Low Stock), and an automated process sends the low_stock notification (owner, 19 Nov 2026).
+- **Purchase orders (Accounting > Purchase Orders, next to Vendors and Bills):** a list (order, date, vendor, deliver to, expected, status, received of ordered, total, to bill) and an order page `/accounting/purchase-orders/:id` (`new` for a new one). A draft is edited there: vendor, delivery location (when there are several), expected date, a note for the vendor, and lines of tracked products (products the vendor supplies listed first; an option must be chosen; unit cost starts at the option's or product's cost price; the quantity starts at its reorder quantity at the delivery location, else 1, and can be changed; owner, 19 Nov 2026). Save draft; Email to vendor (needs the vendor's email) or Mark as sent. The email uses the business's Purchase Order template (Settings > Templates, document type `purchase_order.sent`; owner, 18 Nov 2026): placeholders for the business, vendor name and contact, PO number, order and expected dates, delivery location and address, order total, note, and the details table (product with unit cost, quantity, amount). Without an active template a built-in layout is sent. Replies go to the template's reply-to, else the business email. A sent order is received (Receive: arrived quantity per line, at most what is still to come, and its unit cost), in one go or in parts; Create bill makes a vendor bill for what was received and not yet billed (due by the vendor's payment terms; vendor invoice number optional), shown on the order. The bill is approved when it is created, so it can be paid straight away (owner, 19 Nov 2026). Cancel order (nothing received) or Close order (partly received: the rest is not coming).
+- **Notifications:** a `low_stock` event in Settings > Inbox (default: owners and managers, bell and email). An automated check every 15 minutes (with the reminder job) tells the business once when an item is at or below its reorder level, in one message listing every item that has newly fallen low (product, option, location when there are several, on hand, reorder level and quantity); an item is told about again only after it has been restocked above its level (`inv_stock.low_notified_at`, migration 183).
+
+### 7.5 Accounting and reports
+
+- Accounts: 1300 Inventory (migration 182); 5100 Inventory Adjustments, 3900 Opening Balance Equity and its heading 3000 Equity (migration 183); seeded for every business. Stock is carried at cost: a purchase order's bill Dr 1300 / Cr 2100 Accounts Payable (one entry per bill, through the existing bill posting; stock received and not yet billed is on hand but not yet on the books). A sale: Dr 5000 Cost of Goods Sold / Cr 1300 at the average cost it was sold at, as lines of the order's journal entry. Returned to stock on a refund: Dr 1300 / Cr 5000 at the cost it was sold at; written off: nothing more (its cost stays in 5000). Opening stock: Dr 1300 / Cr 3900. Counts and adjustments: stock found Dr 1300 / Cr 5100, stock gone Dr 5100 / Cr 1300, at cost. Transfers stay in 1300 and post nothing. Each stock posting other than a sale is its own entry (reference `inventory_movement`) in the same transaction as the movement; a missing account is logged and the posting skipped.
+- Reports, in their own Inventory category (owner, 19 Nov 2026), through the report framework (filters, grouping, totals, CSV and PDF export): **Stock on Hand & Value** (as of today, shown in place of From and To and not chosen (owner, 19 Nov 2026); on hand and average cost are rebuilt from the stock history up to that day, so the report could later be run for a past date; always grouped by location with a subtotal per location and no Group by options: product, variant, on hand, reorder at, cost price, average cost, stock value at average cost, retail price, retail value, margin per item and %, the margin using the average cost, else the cost price); **Low Stock** (as of today, grouped by location like Stock on Hand & Value, no SKU or supplier: items at or below their reorder level, with reorder quantity, what is still to come on sent purchase orders, and the reorder cost); **Stock Movements** (date range, From and To kept; grouped by location like Stock on Hand & Value: every movement with its date, reason, change, unit cost, value, on hand after and who; no time, reference or note columns (owner, 19 Nov 2026)). Product cells link to the product page; order references to the receipt. The report framework gained a fixed grouping (`groupBy` on a report: rows are always shown and exported in those groups, with no Group by options) and hidden columns (carried on the rows for grouping, not shown or exported).
+
+### 7.6 Build order
+
+1. Migration 180, stock service (movements, average cost, locks), product fields and the product Stock tab, opening stock by count.
+2. Sale and refund movements; Checkout quantity on hand, warnings and order location.
+3. Count and transfer on the product's Stock card.
+4. Purchase orders, receiving, bills (migration 182; Accounting > Purchase Orders).
+5. Low-stock notification; accounting postings (migration 183).
+6. Inventory reports: Stock on Hand & Value (cost price, average cost, stock value, retail value, margin) and Stock Movements.
+7. Verification live with the owner.
+
+---
+
+## 14. Gap 14: Tips (Requirement 14)
+
+A tip is money the customer gives the staff who served them. It is charged with the sale, never counted as a sale, and owed to staff until it is handed over (cash) or paid in payroll (electronic).
+
+### 14.1 Data model
+
+```sql
+-- migration 185
+ALTER TABLE fin_orders ADD COLUMN tip_amount INTEGER NOT NULL DEFAULT 0 CHECK (tip_amount >= 0),
+                       ADD COLUMN tip_refunded_cents INTEGER NOT NULL DEFAULT 0,
+                       ADD COLUMN tip_split JSONB;            -- a split set by hand: [{user_id, amount_cents}]
+-- each staff member's share of a paid tip
+CREATE TABLE fin_tip_shares (id, tenant_id, business_id, order_id, user_id,
+  amount_cents, refunded_cents DEFAULT 0,
+  electronic BOOLEAN,                 -- card / direct debit / wallet / gift card: paid through payroll
+  status ('owed','handed_over','paid','pool','allocated'), pay_period_id NULL, paid_cents, paid_at,
+  from_pool_share_id NULL,           -- a staff share made by sharing out a pool share (migration 187)
+  created_at, updated_at);
+-- migration 187: user_id NULL for a pool share; CHECK ((user_id IS NULL) = (status IN ('pool','allocated')))
+-- account 2700 Tips Payable (liability), seeded for every business
+-- settings (sys_business_configurations): tips.enabled (false), tips.default_percent (15), tips.max_percent (30, migration 189),
+--   tips.on_manual (true), tips.split ('value' | 'even'), tips.base ('before_tax' | 'after_tax', migration 186)
+```
+
+- `fin_orders.total_amount` stays the sale total. What the customer pays is `total_amount + tip_amount`, so every sales figure (Sales by Item, Revenue, Reconciliation's Sales, commission) leaves tips out by itself.
+
+### 14.2 Checkout
+
+- With tipping on, Checkout shows a Tip panel above the payment: a slider from No tip to the business's highest percentage of the total (after discounts; before tax by default, or including tax, as the business chose), in 1% steps, showing the percentage and the amount; and a typed amount; then the total to pay. A new order starts at the business's default percentage and that tip is put on the order; moving the slider saves where it is let go; no tip is kept as 0% so the default is not put back (owner, 23 Nov 2026; migration 189 replaces `tips.percentages` with `tips.default_percent` and `tips.max_percent`). `PUT /checkout/orders/:id/tip { tip_cents, split? }` stores it on the open order; a cash or other manual payment with a tip is refused when the business allows tips on card only.
+- A suggested percentage is sent as `percent` and the server works the tip out from it; `fin_orders.tip_percent` keeps it (migration 188; NULL for a typed amount). Every change that recalculates the order's totals (a line added, changed or removed, a promo) calls `refreshOrderTip`, as does a change to the order's credit: a percentage tip is worked out again, an order with no lines has no tip, and a split by hand is dropped when the tip or the staff change (owner, 23 Nov 2026).
+- Who gets it is shown under the tip: the staff on the order's lines (a line's credit, else the order's), shared by the value of their lines or evenly, as the business chose; Change opens a split by hand (amounts that must add up to the tip).
+- The payment takes `total_amount + tip_amount` in every path: a saved card or bank account, a gift card, a walk-in's one-time card (the PaymentIntent is created for the sum), and cash, transfer and check (recorded).
+- On completion the shares are written: `electronic` for card, direct debit, wallets and gift card, else handed over at the time (status `handed_over`).
+- The receipt (screen, PDF and email) shows each item before tax, then Tax and Tip as lines of their own with no quantity, then the total paid (owner, 22 Nov 2026).
+
+### 14.3 Accounting
+
+- The order's journal entry debits Cash (or Gift Card Liability) for sale + tip and credits 2700 Tips Payable for the tip. A tip handed over in cash: Dr 2700 / Cr 1100 when the order is completed.
+- Payroll: when a pay run is calculated, each staff member's electronic tips collected in the period and not yet in a finalised run are a `tips` line of gross pay (a staff member with tips but no pay rule still gets an entry). Finalising the run marks those shares `paid` with the pay period; the payroll journal debits 2700 for the tips part of gross pay instead of the wages account.
+- A refunded tip: Dr 2700 / Cr Cash; each share's `refunded_cents` takes its part (in the same proportions); a share already paid in payroll, or handed over in cash, goes below zero on what is owed, and the next pay run takes it off (Cr 2700 in the payroll entry).
+
+### 14.4 Refunds
+
+- The refund window lists the tip as its own line (amount left to refund); it can be refunded alone or with product lines. Refunding product lines never touches the tip.
+
+### 14.5 Settings and report
+
+- Settings > Payment Methods > Tips: on or off, where the tip slider starts and its highest percentage, whether they are of the total before or including tax, tips on cash and manual payments (yes / card only), how a tip is shared (by service value / evenly).
+- Reports > Staff > Tips (date range): per staff member, tips collected (electronic, cash), refunded, paid (handed over and in payroll) and owed, with a detail of each tip (order, date, method, share).
+
+### 14.6 Tip pool
+
+- An order paid with a tip and no staff member on it writes one share with `user_id` NULL and status `pool` (owner, 22 Nov 2026). A cash pool tip stays in the till; its order entry makes no Dr 2700 / Cr 1100.
+- Accounting > Payroll > Tip Pool shows what is waiting (electronic and cash) and shares it for a date range (`start` optional, `end` required, the business's local days):
+  - `hand`: an amount per staff member; the amounts must add up to the pool for the dates.
+  - `hours`: each pool tip among the staff clocked in on its day (`computeDailyHours` from `clk_events`), by their minutes worked that day.
+  - `even`: each pool tip evenly among the staff clocked in on its day.
+  - By the clock, a tip from a day nobody was clocked in stays in the pool, and the preview lists those days.
+- `GET /checkout/tip-pool` (summary and staff), `POST /checkout/tip-pool/plan` (preview, nothing changes; `unassigned_cents` shows what is still to give out by hand) and `POST /checkout/tip-pool/share`, all `settings:*`.
+- Sharing, in one transaction: each part becomes a staff share of the same order with the tip's own date and `from_pool_share_id`: electronic `owed` (into the next pay run), cash `handed_over`. The pool share becomes `allocated`. Cash shared out posts one entry Dr 2700 / Cr 1100 (`reference_type 'tip_pool'`). A pool share that changed after the preview (a refund) stops the share with a conflict.
+- Refunds skip `allocated` pool shares and come off the staff shares made from them. Payroll reads staff shares only (`user_id IS NOT NULL`).
+- The Tips report has a Tip pool section: each pool tip with its amount, refunded, shared out and waiting. Shared-out parts are already in the staff sections, so the pool section is not added to them.
+
+### 14.7 A service paid at reservation
+
+- The service stays on the order that paid it (the reservation order); the visit's order holds only what is sold at the visit and the tip, so nothing is posted twice (owner, 23 Nov 2026). The alternative, copying the service onto the visit's order as a prepaid line with a credit, was rejected: every report, commission, stock, journal and refund path would have to skip those lines.
+- `prepaid-order.service.ts`: the reservation order is another completed (or refunded) order of the same booking holding the booking's service line. `getOrder` returns it as `prepaid` (number, date, method, totals, lines with their staff).
+- Checkout shows a read-only Paid at reservation card above the items: its lines, Paid amount and a link to its receipt. No edit or remove; refunds stay on that order.
+- Tip: the suggested percentages are of the visit's total plus the reservation order's (not when refunded); the staff on its lines share the tip with the visit's (`tipOrders` in `tips.service.ts`). With no lines of its own, a visit keeps its tip.
+- Paying: with nothing else sold and no tip, Finish appointment (as before). With a tip, the visit's order is paid for the tip alone; its journal entry is Dr Cash / Cr 2700 only.
+- Receipt (screen, PDF and email, one builder `orderReceiptRows`): the reservation order's lines before tax, the visit's lines, Tax, "Paid at reservation (ORD-…)" taking off what was paid then, the Tip; the total is what was paid at the visit.
+
+### 14.8 Build order
+
+1. Migration 185, settings, tips service (shares, split), Checkout tip panel and payment, receipt.
+2. Journal, refunds, payroll, Tips report.
+3. Tip pool (migration 187): pool shares, Tip Pool screen, sharing by hand or by the clock, report section.
+4. The tip follows the order (migration 188); a service paid at reservation shown at the visit and tipped on (14.7).
+5. Verification live with the owner.
+
+---
+## 15. Service add-ons (Requirement 15)
+
+An add-on enhances a service and adds no time. It is added on the service like an option: a name, a description and a price; a service has as many as needed (owner, 24 Nov 2026, replacing a shared list of ad hoc and product add-ons built first). Staff and customers choose them with the service; each becomes its own line on the price, the order and the receipt.
+
+### 15.1 Data model (migrations 196 and 197)
+
+```sql
+-- a service's add-ons (tenant_id, business_id NOT NULL, RLS)
+CREATE TABLE svc_addons (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id UUID NOT NULL, business_id UUID NOT NULL,
+  service_id UUID NOT NULL REFERENCES svc_services(id),
+  name VARCHAR(200) NOT NULL, description TEXT,
+  price INTEGER NOT NULL CHECK (price >= 0),           -- cents
+  display_order INTEGER NOT NULL DEFAULT 0,
+  status VARCHAR(20) NOT NULL DEFAULT 'active',          -- 'archived' when deleted on the service
+  created_by, created_at, updated_at
+);
+-- what an appointment has: name and price as they were when chosen (criterion 5)
+CREATE TABLE apt_booking_addons (
+  id, tenant_id, business_id, booking_id, addon_id REFERENCES svc_addons(id),
+  name VARCHAR(200) NOT NULL, price INTEGER NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'active',          -- 'removed'
+  created_by, created_at, removed_by, removed_at
+);
+ALTER TABLE fin_order_items ADD COLUMN booking_addon_id UUID REFERENCES apt_booking_addons(id);
+-- fin_order_items.item_type gains 'add_on' (invoice, credit-note and debit-note lines keep their own types)
+ALTER TABLE pkg_package_items ADD COLUMN addon_id UUID REFERENCES svc_addons(id);  -- item_type 'add_on'
+```
+
+- Migration 196 made a shared list with product add-ons and per-service prices; migration 197 moved each add-on onto its service with its price and dropped the product columns and the per-service price table (only test data existed).
+- An add-on is chosen at most once per appointment, quantity 1, also on a group or shared booking.
+- Deleting an add-on on the service archives it: it is no longer offered; appointments that have it keep it at their price.
+
+### 15.2 Choosing add-ons
+
+- The appointment window shows the service's add-ons under the option as chips with prices. Changing the service drops the add-ons of the old service and says which. One already paid (at reservation) cannot be taken off; it is refunded from the order like any paid line.
+- The booking widget shows them after the option, as checkboxes with prices.
+- Create and update booking take `addons: string[]`; the server checks each is an active add-on of the booking's service and copies name and price into `apt_booking_addons`. Add-ons chosen when booking are set before the confirmation email is queued.
+- Each change is written to the appointment history: "Add-ons: none → Hot stones".
+
+### 15.3 Price and order lines
+
+- The price quote adds a line per add-on under the service, so New Appointment, the payment step and the widget show the same numbers.
+- `openBookingOrder` (via `syncAddonLines`) adds one `item_type 'add_on'` line per add-on after the service line, with `booking_addon_id`, credited to the booking's staff member, taxed with the service's tax category, which is kept on the line for any later recalculation.
+- An open order follows the appointment's add-ons; removing an add-on's line at Checkout takes it off the appointment ("Removed at Checkout"). When the service was paid at reservation, add-ons not on that order go on the visit's order.
+- 'add_on' lines post to Service Revenue (4100) and are refunded like service lines; revenue, staff performance, recognised revenue and commission count them with services.
+
+### 15.4 Memberships and packages (criterion 6)
+
+- A membership never pays an add-on.
+- A package item can be an add-on of a service (shown as "Hot stones (Massage)"). The benefit engine has a third target, `itemType 'add_on'`, packages only.
+- When the appointment's order is opened, and whenever its add-on lines change, each add-on line is paid from the package the appointment is held against, if that package includes the add-on and has some left (`payAddonsFromBookingPackage`); otherwise it is charged. The price shown while booking shows the same.
+
+### 15.5 Screens
+
+- **Service Details → Add-ons**: rows like the options, each with its name, price and description; Add Add-on opens name, description and price; edit and delete per row; saved with the page's Save changes.
+- **Appointment window**: add-on chips under the option; the price summary lists them.
+- **Calendar card and Bookings list**: "Massage + Hot stones".
+- **Receipt**: each add-on as a line after the service. **Appointment emails**: the service name reads "Massage + Hot stones".
+- **Package screen**: an included item can be an add-on.
+
+### 15.6 API
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/v1/services/:id/addons?business_id=` | The service's add-ons |
+| PUT | `/v1/services/:id/addons?business_id=` | Save them: `[{ addon_id?, name, description, price }]` in order; without `addon_id` is new, left out is deleted |
+| GET | `/v1/addons?business_id=` | The business's add-ons with their service (package items) |
+| POST, PUT | `/v1/bookings`, `/v1/bookings/:id`, `/v1/widget/booking` | `addons: string[]` |
+
+---
+## 17. Starter templates (Requirement 17)
+
+The platform keeps system templates, one set for every business. Platform administrators build them in a Templates tab of System Configuration, with the same editor as a business's Document Templates page. A business sees them read only and duplicates one to make its own copy. A business with no active template of its own for a document type sends with the system template for it (owner, 24 Nov 2026).
+
+### 17.1 Data model (migration 198)
+
+```sql
+-- the platform's templates: platform configuration, like sys_system_configurations (no tenant;
+-- read and written only through the platform administrators' routes)
+CREATE TABLE sys_document_templates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  artifact_type VARCHAR(40) NOT NULL,        -- the same catalog keys as pay_document_branding
+  name VARCHAR(120) NOT NULL,
+  language VARCHAR(10),                      -- kept for later; English only for now
+  is_active BOOLEAN NOT NULL DEFAULT false,
+  selection_rules JSONB,
+  logo_url TEXT, color_primary VARCHAR(9), color_secondary VARCHAR(9),   -- normally left empty
+  sender_name VARCHAR(120), reply_to VARCHAR(255),                       -- normally left empty
+  subject_template TEXT, body_template TEXT,
+  footer_text TEXT, footer_link_text VARCHAR(120), footer_link_url TEXT,
+  created_by UUID, updated_by UUID, created_at, updated_at
+);
+CREATE INDEX ON sys_document_templates (artifact_type, is_active);
+
+-- a business copy remembers the system template it came from (shown as "Copied from ...")
+ALTER TABLE pay_document_branding ADD COLUMN copied_from_system_id UUID REFERENCES sys_document_templates(id) ON DELETE SET NULL;
+```
+
+- The same columns as `pay_document_branding`, so one editor and one renderer serve both.
+- Branding and sender fields on a system template are normally empty: the renderer already treats an empty field as "use the business's branding / the platform default", so a system template looks like the business that sends it.
+
+### 17.2 Which template is used (criterion 4)
+
+`selectTemplate(businessId, type, language)` keeps its order for the business's own active templates (language match, then no language, then the first). When the business has none for the type, it takes the active system template for the type (the same language order). Only then does the plain fallback apply. Placeholders are filled from the queued data and the sending business, as today.
+
+The Appointment Reminder's plain fallback (with the check-in link) stays for a business that has no template and no active system template.
+
+### 17.3 The five new document types (criterion 5)
+
+Added to the shared catalog with their placeholders and samples, and to the sending path so they render through templates like the others:
+
+| Key | Label | Placeholders (besides business and customer) |
+|-----|-------|------|
+| `booking.reschedule` | Appointment Rescheduled | service, previous date and time, new date and time, staff, booking reference, add to calendar, check-in link |
+| `event.registration_confirmed` | Event Registration | event, when, location, ticket, booking reference |
+| `event.registration_reserved` | Event Place Reserved | event, when, location, ticket, booking reference, amount to pay |
+| `event.registration_cancelled` | Event Registration Cancelled | event, when, booking reference, refund |
+| `customer.task_reminder` | Task Reminder | task, task details, due date |
+
+- The reschedule notification is queued with the full appointment data (as the confirmation is), plus the previous start time, so its template has the customer, staff and links.
+- With neither a business nor a system template, these five keep today's plain email.
+
+### 17.4 Screens
+
+- **System Configuration → Templates** (platform administrators): the Document Templates screen in a system mode: the document type list, the template list, New Template, Edit, Duplicate, Delete, Preview with sample values, Active. Saving goes to the system routes.
+- **Business Setup → Templates**: the business's templates as today, then **System templates** for the chosen type, each marked "System", with View (the editor read only), Preview and **Duplicate**. Duplicate opens a new business template filled from it ("Copy of ...", not active until the business activates it, `copied_from_system_id` set). A note says which template the business's emails use for the type now: its own, or the system template.
+
+### 17.5 API
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/v1/admin/system-config/document-templates?artifact_type=` | System templates (platform administrators) |
+| POST, PUT, DELETE | `/v1/admin/system-config/document-templates[/:id]` | Create, edit, delete (platform administrators) |
+| GET | `/v1/payments/document-templates/system?business_id=&artifact_type=` | The active system templates, read only, for a business's Templates page |
+| POST | `/v1/payments/document-templates/from-system/:id?business_id=` | Duplicate a system template into the business |
+
+### 17.6 Starter wording (criterion 6)
+
+Migration 198 loads one starter system template per document type (16), in plain, friendly English with the placeholders in place, not active. The platform administrator reviews, changes and activates them on the Templates tab.
+
+### 17.7 As built (24 Nov 2026)
+
+- A system template on a business's Templates page has Preview (the template with sample values) and Duplicate; there is no separate read-only editor, as the preview shows the whole template.
+- The renderer now formats dates and times in the business's time zone (it used the server's), found while checking the starters.
+- The starter wording avoids sentences that read badly when a business has not filled in its phone or address.
+
+### 17.8 Forms, charts and check-in wording (criteria 7 to 9, migration 199)
+
+- `sys_form_templates (kind 'form'|'chart', name, language, definition JSONB, is_active, ...)`: built on System Configuration → Templates with the business's form builder in system mode (no "when this form is needed" box: services and renewal are each business's). `GET/POST/PUT/DELETE /v1/admin/system-config/forms`.
+- A business's Forms and Charts lists show the active system ones read only (`GET /v1/forms/system`), with Preview (the form rendered, disabled) and Duplicate (`POST /v1/forms/from-system/:id`): its own form or chart template, not active, applying to nothing, `frm_forms.copied_from_system_id` set. A system form never applies to a business by itself.
+- `sys_check_in_texts (language, texts)`: the platform's wording. A screen uses the built-in wording, then the platform's, then the business's own (`resolveTexts`). The business's Check-In editor shows the platform's wording as each piece's default (`defaults` on `GET /v1/checkin-texts`). `GET/PUT /v1/admin/system-config/check-in-texts`.
+
+### 17.9 Build order
+
+1. Migration 198 (table, copy link, starter templates); system template service and routes.
+2. `selectTemplate` falls back to the system template; the five document types in the catalog and the sending path; the reschedule notification's full data.
+3. System Configuration → Templates tab (the editor in system mode).
+4. Business Templates page: system templates read only, View, Preview, Duplicate; which template is used.
+5. Verification live with the owner.
+
+---
+## 18. Appointment history (Requirement 18)
+
+Everything that happens to an appointment is kept in one place, shown to staff on the appointment, and cannot be changed (owner, 23 Nov 2026).
+
+### 18.1 Data model (migration 192)
+
+The status history table becomes the appointment's history:
+
+```sql
+ALTER TABLE apt_booking_status_history
+  ALTER COLUMN to_status DROP NOT NULL,
+  ADD COLUMN event      VARCHAR(12) NOT NULL DEFAULT 'status',  -- created | status | changed | payment
+  ADD COLUMN changes    JSONB,         -- [{ field, from, to }]: names, not ids; times as ISO
+  ADD COLUMN details    JSONB,         -- a payment: { kind: order | paid | refunded | fee, order_id, order_number, amount_cents, method, fee }
+  ADD COLUMN actor_type VARCHAR(10),   -- staff | customer | system
+  ADD COLUMN source     VARCHAR(20),   -- staff | widget | customer_portal | self_check_in | import | job | system
+  ADD COLUMN job        VARCHAR(80);   -- an automatic job's name
+```
+
+- Existing rows: a creation (no previous status), a move ("Rescheduled") or a status change; by a staff member when one was recorded, else the system. `source` stays empty: shown as "before full history".
+- A trigger refuses any update or delete, except removing entries with their appointment (a cascade) and anonymising (`app.history_anonymise = 'on'` for that transaction only).
+- Entries are written with `clock_timestamp()`, so entries of one request keep their order.
+
+### 18.2 Who and where
+
+- `booking-history.service.ts`. An app-level middleware gives each request its context; who is read when an entry is written (after sign-in): a customer's own login, the booking widget, the customer link or self check-in is the customer; a signed-in staff member is staff; else the system. Where comes from the path: `/v1/widget` widget, `/v1/public/check-in` self check-in, `/v1/profile/customer` and other public links customer link, `/v1/import` import, else staff screen.
+- `runAsJob(name, fn)` runs a job's work as the system with its name; the automatic no-shows record their rule ("Marked No-Show automatically: not checked in 15 minutes after the start").
+
+### 18.3 What is recorded
+
+- Created (`booking.service`), every status change (`transitionStatus`, check-in, walk-in check-in, both automatic no-shows, a recurring series or occurrence cancelled, completed at Checkout).
+- Field changes: a snapshot before and after (`snapshotBooking`, `recordChanges`) in the appointment edit and Reschedule: time, service, option, staff, location, resource, people, price, notes, customer.
+- Payments (criterion 5): Checkout opened (the appointment's order), paid (amount, method), refunded, no-show fee charged. A late-cancellation fee is worked out but not charged anywhere yet, so there is nothing to record for it.
+- Fixed with it: a payment confirmed the appointment whatever its status, which undid a check-in (checked in → confirmed), so a paid appointment was never completed. Confirming now applies only to a pending appointment.
+
+### 18.4 Showing it
+
+- `GET /v1/bookings/:id/history` (staff with `bookings:read`; not a customer's own login): newest first, each with when, who (name, the customer, or System and its job), where, what happened in plain words, each field before → after, and the reason.
+- The appointment window (edit and view) has a History section, closed until opened.
+
+### 18.5 Anonymising
+
+- When a customer is anonymised, in the same transaction: their appointments' entries keep times, statuses, staff and payments; reasons are removed and the notes and customer values of changes are cleared.
+### 18.6 Long-term storage (migrations 193 and 194)
+
+So the table does not grow without end (owner, 23 Nov 2026): recent history stays in the database; the history of long-past appointments moves to file storage (the S3 bucket chosen on Configuration > Storage, or the local folder in development), one JSON file per appointment at `…/businesses/{b}/private/booking-history/{year}/{booking}.json` (private: never served publicly).
+
+- Job `booking_history_archive`, one per tenant (migration 194; owner, 23 Nov 2026): not per business (it would be forgotten or not understood), not one run for the platform (it would fall in some businesses' opening hours). Daily at the time the tenant chooses in its time zone, for all its businesses; `config: { months: 12, batch: 500 }`. Every tenant starts with it on at 03:00 in the tenant's time zone, and a new tenant gets it when created. It moves appointments finished (completed, cancelled, no-show) whose end is more than `months` ago.
+- The tenant's Processes page has an Appointment History Storage card: run time, time zone, months, on or off, next and last run, how many appointments have their history in the database and in files, Save and Run now (`GET`/`PUT /v1/bookings/history-storage`, `POST /v1/bookings/history-storage/run-now`, tenant level, `settings:*`). The file is written and read back first; only then are the rows removed (`app.history_archive = 'on'` for that transaction) and `apt_bookings.history_archive_path` / `history_archived_at` set. A failure leaves the rows where they are, for the next run.
+- An archived appointment changed later (a late refund): the new entry is in the table, shown with the archived ones, and added to the same file at the next run.
+- The History section reads the file and the table together; nothing looks different.
+- Anonymising a customer also rewrites their appointments' files without reasons, notes and their name. A bucket with S3 Object Lock in compliance mode would refuse that rewrite: use versioning (or governance mode) on the bucket instead.
+- A retention period after which files are removed is not set (a business and legal decision).
+## 19. Paying with a membership or package (Requirement 19)
+
+One place decides what a customer's memberships and packages cover, holds the allowance for a booking, and counts it as used at payment. New Appointment, the payment step, the price shown while booking and Checkout all use it.
+
+### 19.1 What counts
+
+- **Memberships** are the `mbr_*` model: an active enrollment (`mbr_enrollments`, `status = 'active'`, `cancelled_at IS NULL`) of a plan whose plan items (`mbr_plan_items`) include the service, for any option (`variant_id` empty) or for the option booked. Each item allows `quantity_per_period` uses per `access_frequency` window: `daily` (the calendar day), `weekly` (Monday to Sunday), `monthly` (a month counted from the membership's start day, which is the membership term for a monthly plan) or `unlimited`. The window is the one the appointment falls in, in the business's time zone. Product items cover products at Checkout the same way.
+- **Packages** are an active purchase (`pkg_purchases`, not expired on the appointment day) with an item for the service (any option, or the one booked) or the product. Sessions items use 1 per person; minutes items use the appointment's length.
+- The reads of the old `mem_*` tables (the booking payment step, membership pricing rules) are replaced by this.
+
+### 19.2 Holding and using an allowance
+
+A new table records each use, so it can be counted, shown, moved and given back:
+
+```sql
+-- the next free migration number
+CREATE TABLE pay_benefit_uses (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id     UUID NOT NULL,
+  business_id   UUID NOT NULL,
+  customer_id   UUID NOT NULL,
+  kind          VARCHAR(12) NOT NULL CHECK (kind IN ('membership', 'package')),
+  enrollment_id UUID REFERENCES mbr_enrollments(id),   -- membership
+  plan_item_id  UUID REFERENCES mbr_plan_items(id),
+  purchase_id   UUID REFERENCES pkg_purchases(id),     -- package
+  package_item_id UUID REFERENCES pkg_package_items(id),
+  booking_id    UUID REFERENCES apt_bookings(id),
+  order_item_id UUID REFERENCES fin_order_items(id),
+  quantity      INTEGER NOT NULL DEFAULT 1,             -- sessions or items
+  minutes       INTEGER,                                -- a minutes package
+  window_start  DATE, window_end DATE,                  -- a membership's allowance window
+  status        VARCHAR(10) NOT NULL CHECK (status IN ('held', 'used', 'released')),
+  created_at    TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW()
+);  -- RLS on tenant_id, as every table
+```
+
+- **Left** = allowance − (held + used) in the window (membership) or in total (package).
+- **Booking made** with a membership or package: a `held` row for the booking.
+- **Paid** (Checkout completed, or paid at reservation): the row becomes `used`, linked to the order line. A package use also writes its `pkg_redemptions` row and a membership use adds to `mbr_usage.quantity_used`, so the existing reports and the customer's timeline stay right.
+- **Cancelled** booking: `held` becomes `released`. A refund of the order line releases a `used` row and removes its redemption.
+- **Changed** at Checkout (another membership or package, or a normal method): the old row is released and, where one is chosen, a new one held.
+
+### 19.3 API
+
+- `GET /v1/bookings/benefits?business_id&customer_id&service_id&variant_id&start_time&participants`: every membership and package of the customer, each marked as covering the booking or not (with the reason: used up this week, expired, not for this option), with used, allowance, left and the window end or expiry.
+- `POST /v1/bookings` and `PUT /v1/bookings/:id` take `benefit: { kind, enrollment_id | purchase_id, item_id } | null`; the server checks it covers the booking and holds it in the same transaction as the booking.
+- Checkout: `PUT /v1/checkout/orders/:id/items/:itemId/benefit` sets or clears the benefit of a line (the service line of a booking, a product line); the line's price becomes zero (a discount recorded with the benefit's name, as now).
+- `payment-quote` and the price shown while booking take the same `benefit` and return the lines with it applied.
+
+### 19.4 Screens
+
+- **New Appointment, as soon as a customer is chosen:** the Price box lists the customer's memberships and packages that cover what is booked, with used and left. "Pay with membership or package" is first and preselected on the one that runs out soonest; the customer's other covering memberships and packages, and "Pay normally", can be picked instead. Ones that do not cover it are shown greyed with the reason.
+- **Reservation Payment Rules:** with a membership or package chosen the service costs nothing, so the reservation is saved without the payment step: "Charged at reservation" has nothing to charge, and "Taken but not charged" does not ask for a card (owner, 23 Nov 2026; this replaces keeping a card for extras and fees). The allowance is held now and counted as used at Checkout.
+- **Checkout:** each covered line shows "Paid with ⟨name⟩ (n left after this)" and a Change control: another covering membership or package, or a normal method. Lines not covered are paid as usual.
+- **Receipt:** covered lines show the membership or package that paid them.
+
+### 19.5 As built (23 Nov 2026)
+
+- Migration 190 `pay_benefit_uses`, as 19.2, plus `order_id`, and `redemption_id` / `mbr_usage_id` (what a use added when used, removed when it is given back).
+- `benefits.service.ts`: `benefitOptions` (what covers, sorted: covering first, then the one that runs out soonest), `holdBenefit` (an advisory lock per allowance), `markUsed`, `releaseUse`; bookings: `setBookingBenefit`, `recheckBookingBenefit` (after a change of service, option, time, people or customer: kept if it still covers, else given back and the answer says why); orders: `attachBookingBenefit` (the booking's hold pays its service line when the order opens), `setLineBenefit`, `useForOrder` (on payment), `releaseForOrderItem` (a removed line; a booking's hold goes back to the booking), `releaseForOrder` (a voided order).
+- A booking already used, or paying its open order's line, keeps its choice: saving it again changes nothing; another choice is made on the line at Checkout.
+- Cancelling gives back what was held or used for the booking; a no-show gives back only what was held (owner to confirm). A refunded product line paid with a benefit gives back what it used (no money moves).
+- The price shown while booking (`pricing.service.ts`, rules for members of some plans) reads `mbr_enrollments`; the payment step's old `mem_*` and single-package logic is replaced by the chosen benefit.
+- The line keeps its normal `unit_price`; the benefit is its discount, noted "Paid with ⟨name⟩", as the journal already books discounts.
+- Added in testing with the owner (23 Nov 2026):
+  - A package sold at Checkout is given to the customer when the order is paid (one purchase per package on the line, `pkg_purchases.order_item_id`, migration 191, which also gave the packages already sold without one). The intro-offer check is not made again after payment.
+  - The customer's Packages tab: each package bought, what it includes, used / booked / left, and each use with its appointment and order (`GET /v1/packages/purchases/customer/:id/usage`).
+  - With a membership or package chosen, New Appointment saves without the payment step and no card is required (19.4).
+  - The default is a covering membership first, then the package that expires soonest, then Pay normally; it follows the day, time and option until staff choose one.
+  - Only what can be used is listed: expired or used-up packages, paused or ended memberships are left out; a membership cancelled to end at the close of its period covers until then.
+  - Allowances are counted on the appointment's day: before a time is chosen, the day chosen; a line added at an appointment's Checkout, the appointment's day; a rescheduled appointment's hold moves with it.
+  - Checkout: the appointment's own service line cannot be removed; services can be added as lines.
+- Not in this build: a plan's member price (`discount_services_pct`) and the customer booking widget (it pays normally).
+
+### 19.6 Tips on what a membership or package paid (Requirement 19, criteria 10 and 11)
+
+- A line paid with a benefit keeps its normal price on the line (`unit_price`; the benefit is its discount), so the tip base uses `unit_price × quantity` for it, plus the tax it would have had when the tip setting is including tax; the split by value uses the same normal value (owner, 23 Nov 2026).
+- The tip is paid by the order's normal payment method; with nothing else to pay, the order is paid for the tip alone (as design 14.7).
+- Paid at reservation (design 14.7) shows a benefit-paid line as "Paid with ⟨name⟩" and the tip follows the rule above.
+
+### 19.7 Build order
+
+1. A migration (the next free number) and the benefits service (what covers, held / used / released), replacing the `mem_*` reads.
+2. Benefits endpoint; booking create / update hold the chosen benefit; cancel releases it.
+3. New Appointment price box with the choice; payment step and quote follow it.
+4. Checkout: benefit per line, change, used on completion; refund releases.
+5. Receipt lines; verification live with the owner.

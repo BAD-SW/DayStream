@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 /**
  * A request names the business it acts on (`business_id`). The server must check that the
@@ -54,6 +55,7 @@ function request(method: string, path: string, body?: any, token?: string, heade
 }
 
 describe('Business scope of a request', () => {
+  afterAll(() => removeTestData({ businessIds: [SIBLING_BUSINESS_ID, OTHER_TENANT_BUSINESS_ID], tenantIds: [OTHER_TENANT_ID] }));
   beforeAll(async () => {
     const { rows: sibling } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status) VALUES ($1, 'Scope Test Biz', 'scope-test-biz', 'active')

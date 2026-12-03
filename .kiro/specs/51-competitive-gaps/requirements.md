@@ -21,7 +21,7 @@ The acceptance criteria below set the capability each gap must reach. They are r
 
 **User Story**: As a business owner, I want customers to complete intake forms, health questionnaires and waivers online and sign them before their first visit, so that I have their consent and history on file without paper.
 
-**Current state**: Scaffolding only. Customers can have uploaded files (`cus_documents`, no type or signature), free-text notes, and the website has a contact form (`web_form_submissions`). No form builder, no form definitions, no signatures. Files go through one storage service whose S3 backend is not implemented, so all files are on local disk. Anonymisation clears name, email and notes but leaves uploaded documents and their files, the photo, personal-data export files and activity text.
+**Current state**: ✅ Complete, closed with the owner (3 Dec 2026); the description below is what was there before. Scaffolding only. Customers can have uploaded files (`cus_documents`, no type or signature), free-text notes, and the website has a contact form (`web_form_submissions`). No form builder, no form definitions, no signatures. Files go through one storage service whose S3 backend is not implemented, so all files are on local disk. Anonymisation clears name, email and notes but leaves uploaded documents and their files, the photo, personal-data export files and activity text.
 
 **Agreed with the owner**: forms are each business's own (no franchise-level forms); what a form contains and when it is used depend on the business (information gathering, liability release and so on); a missing form never blocks a booking or check-in, collecting it is staff's responsibility; any staff member may see completed forms for now; businesses write their own language versions; the stored PDF is the record (answers are not kept as data); both local and S3 storage must work, chosen on Configuration > Storage; existing files are moved once into the new folder structure (a real deployment starts with new files only).
 
@@ -43,7 +43,7 @@ The acceptance criteria below set the capability each gap must reach. They are r
 
 **User Story**: As a therapist or practitioner, I want structured treatment notes per session, so that I can record what was done and see the customer's history at the next visit.
 
-**Current state**: Not started. Customer notes are encrypted free text with an optional category. They can be added and deleted but not edited, are not linked to a booking, delete permanently without an audit entry, and show "sensitive" notes only to the business owner and manager (a fixed list of role names, not a permission). Nothing in the system records a clinical session, a sign-off or an amendment. Reception, therapist and trainer share one "Staff" permission set, and there is no screen to change a role's permissions. The only read that is audited today is a sensitive note.
+**Current state**: ✅ Complete, closed with the owner (3 Dec 2026); the description below is what was there before. Not started. Customer notes are encrypted free text with an optional category. They can be added and deleted but not edited, are not linked to a booking, delete permanently without an audit entry, and show "sensitive" notes only to the business owner and manager (a fixed list of role names, not a permission). Nothing in the system records a clinical session, a sign-off or an amendment. Reception, therapist and trainer share one "Staff" permission set, and there is no screen to change a role's permissions. The only read that is audited today is a sensitive note.
 
 ##### Acceptance Criteria
 
@@ -63,7 +63,7 @@ The acceptance criteria below set the capability each gap must reach. They are r
 
 **User Story**: As a customer, I want to tell the business I have arrived from my phone and be told when to come in, so that I don't queue at the desk.
 
-**Current state**: Partial. Kiosk, QR and phone-link check-in (with forms), reception check-in, walk-ins and no-show handling are built. Missing: a waiting list for staff (the Bookings page shows only a status badge), a "ready for you" message, an alert to the practitioner and front desk when someone arrives, and a way to mark a session as started (the "in progress" status exists but nothing sets it). The staff Check-in button on the Bookings page skips the check-in window rules and writes no check-in record, so it differs from the kiosk and the phone link. The Bookings page lists every appointment with no date range.
+**Current state**: ✅ Complete, closed with the owner (3 Dec 2026); the description below is what was there before. Partial. Kiosk, QR and phone-link check-in (with forms), reception check-in, walk-ins and no-show handling are built. Missing: a waiting list for staff (the Bookings page shows only a status badge), a "ready for you" message, an alert to the practitioner and front desk when someone arrives, and a way to mark a session as started (the "in progress" status exists but nothing sets it). The staff Check-in button on the Bookings page skips the check-in window rules and writes no check-in record, so it differs from the kiosk and the phone link. The Bookings page lists every appointment with no date range.
 
 ##### Acceptance Criteria
 
@@ -109,6 +109,8 @@ The acceptance criteria below set the capability each gap must reach. They are r
 3. THE system SHALL respect each customer's channel consent and the provider's opt-out keywords.
 4. THE system SHALL use the same connection for booking reminders and campaigns, not only the Inbox.
 
+**Owner's direction (15 Nov 2026, to agree with David)**: reminders go by email (perhaps SMS later). The email carries links for the customer to reply by email, by WhatsApp (a click-to-chat link to the business's number with a reference filled in) or by SMS (a text link, for phones), and the reply lands in the Inbox. Because the customer starts the conversation, WhatsApp needs no approved templates for these replies (free-form within 24 hours of the customer's last message); business-initiated WhatsApp would. Needs: a provider account and number per channel (monthly and per-message costs, and registration in some countries such as US 10DLC), inbound email into the Inbox (not built), and a decision on whether DayStream holds one account or each business connects its own.
+
 #### Requirement 5: Book-and-Pay Links
 
 **User Story**: As front-desk staff, I want to send a customer a link that books a specific service and takes payment in one step, so that a conversation turns into a paid booking without a call.
@@ -132,62 +134,103 @@ The acceptance criteria below set the capability each gap must reach. They are r
 7. WHEN a service requires a card, THE system SHALL NOT ask a walk-in for one, because the customer is already at the business.
 8. THE system SHALL offer the reservation's card first at Checkout, for the final total including anything added, SHALL let staff choose another card or method there, and SHALL charge a no-show fee to the reservation's card before any other saved card.
 9. WHEN a customer is not present to give a card, THE system SHALL let staff send the customer a link to give it (the book-and-pay link of this requirement).
+10. WHEN staff mark an appointment as a no-show and its option has a no-show fee, THE system SHALL show the fee and the card it would be charged to, or say that there is no card on file, and SHALL let staff choose to charge the fee or not charge it (the fee is at the owner's discretion; the amount is the option's).
+11. WHEN a no-show fee is not charged, THE system SHALL tell staff why (waived, no card on file, or the card declined), SHALL keep an unpaid fee as an open order to collect at Checkout, and SHALL record a waived fee in the appointment history and on the no-show record.
+12. THE system SHALL NOT offer No-show on a walk-in appointment (one with no customer), SHALL refuse to mark one as a no-show, and SHALL leave walk-ins out of any automatic no-show, because the customer is already at the business.
+13. WHEN an appointment reserved with a membership or package is marked as a no-show and its option has a no-show fee, THE system SHALL charge the no-show to that membership or package (using the allowance held for the appointment) and SHALL NOT charge a card; WHEN staff choose not to charge it, THE system SHALL give the allowance back (owner, 23 Nov 2026).
 
 ### Classes and retail
 
-#### Requirement 6: Class Scheduling Depth
+#### Requirement 6: Scheduled Events (Classes and Events)
 
-**User Story**: As a studio owner, I want classes to work the way a class-based studio expects, so that I can run a timetable as easily as in a class-centric product.
+**User Story**: As a business, I want anything I schedule (a class, a workshop, yoga in the park, a weekly 5K run) to be one kind of event, on the same calendar as appointments, set up event by event, so that staff run the whole day from one screen and customers can join.
 
-**Current state**: Partial. Recurring events, capacity, waitlists, event check-in, packages, memberships with credits and punchcards exist. Not confirmed: a class timetable view, a roster, automatic waitlist promotion, late-cancel and no-show rules for class spots, and class-pass credit use.
+**Current state**: Partial, confirmed in the code (3 Dec 2026). Events (Phase 14) have registrations with capacity and group size, ticket tiers paid as real orders (online or at reception, with tax and refunds), a waiting list, check-in and a recurring-template generator. But events belong to the tenant, not a business; they are not on the Bookings calendar and block no staff or resource time; recurring sessions are generated by hand 90 days at a time without tickets or staff; packages, passes and membership credits cannot pay for them; waiting-list offers, reminders and preparation messages are not sent; a staff cancellation refunds nothing; no-shows are marked by hand. Their staff screens are a separate Events page built apart from the rest of the application. Separately, a service has a Booking Type (individual, shared, group, resource) made before events existed.
+
+**Appointment or event (owner, 3 Dec 2026)**: an appointment is something a customer asks for: the customer (or staff on their behalf) requests a service at a time that suits them. An event is something the business starts: it sets the time and place and invites customers to take part. That is the difference between them; everything else (staff, resources, capacity, price, repeating) can apply to either.
+
+**Transition**: everything that exists today is test data (owner, 3 Dec 2026), so nothing is converted: existing events, Group services and their bookings may be removed or recreated as the new feature needs.
 
 ##### Acceptance Criteria
 
-1. THE system SHALL show a weekly class timetable for staff and customers.
-2. THE system SHALL give the instructor a roster for each class with check-in.
-3. THE system SHALL promote the next waitlisted customer automatically when a spot opens, and tell them.
-4. THE system SHALL apply the business's late-cancel and no-show rules to class spots, including credit return or charge.
-5. THE system SHALL use class passes and membership credits when a customer books a class.
+Services (appointments)
+
+1. THE system SHALL describe a service by whether it needs a staff member, which resources from Business Setup it needs, and how many people can be booked at the same time (one unless set), in place of the Booking Type.
+2. THE system SHALL treat an appointment as requested by a customer (or by staff on their behalf) at a time that suits them, and an event as started by the business at a time and place it sets, to which it invites customers.
+
+An event, defined event by event when staff create it
+
+3. THE system SHALL let staff create an event from the Bookings page with a New Event button, giving it a title, a date, a start and end time, and a category.
+4. THE system SHALL let an event have no staff, one or several staff members; each assigned staff member's time is taken by the event.
+5. THE system SHALL let an event take place at one of the business's locations, optionally using resources from Business Setup (such as a room, whose time is then taken), or at an outside place that is only named (such as a park).
+6. THE system SHALL let an event have a capacity or no limit on the number of people.
+7. THE system SHALL let each event say whether registration is required. Without it, people can simply come; staff can still record who came, or how many, to keep track of attendance.
+8. THE system SHALL let each event say whether people check in. With check-in, each person is checked in when they arrive (from the event's list of who is coming, the business's check-in screens or the kiosk), which is also where anything still to pay is taken; without it, nobody is asked to check in. Check-in goes with registration and payment: an event that takes payment at the door needs check-in, and the setting starts on for an event that requires registration or payment, which staff can change.
+9. THE system SHALL let an event be free or paid; a paid event is paid for in any of the ways the business offers for it (a ticket price, drop-in at the door, a class pass or package, membership credits).
+10. THE system SHALL let an event repeat (for example weekly on several days), until a date, for a number of times or with no end, creating each session ahead of time with the event's settings; staff SHALL be able to change or cancel one session or that session and all later ones.
+11. THE system SHALL let a business keep its own event categories, used for reporting and filtering, in place of event types; there SHALL be no difference between a class and a workshop.
+12. THE system SHALL keep every event in one business, seen and managed only by that business's staff and offered only to its customers.
+
+One calendar
+
+13. THE system SHALL show events on the Bookings calendar together with appointments, in each of its views, on the calendar of each staff member assigned and with the place and the number registered.
+14. THE system SHALL NOT offer an appointment time over an event's assigned staff or resources, and SHALL warn staff when an event they create or change clashes with an appointment or another event.
+15. THE system SHALL open an event from the calendar in its own window, where staff see and change its details, registrations, waiting list, check-in and messages, and cancel it.
+16. THE system SHALL have no separate staff Events page; customers keep their event pages until events are offered in the booking widget.
+
+Running an event
+
+17. THE system SHALL let staff register a customer, check people in from the event's list of who is coming and from the business's check-in screens, and take payment at the door.
+18. THE system SHALL offer a place that opens to the next person on the waiting list automatically, tell them, hold the place for a time, and offer it to the next person if they do not take it.
+19. THE system SHALL apply the business's cancellation, late-cancel and no-show rules to an event's places, including refunds and the return or use of a pass or credit, whether the customer or staff cancel.
+20. THE system SHALL send the people registered a confirmation, reminders at the business's reminder times, and a notice when the event changes or is cancelled.
+
+Customers
+
+21. THE system SHALL let customers see a business's upcoming events, register, pay and cancel within the business's rules, first on their own event pages and later in the booking widget and on the business's website.
+
+**Owner's direction (15 Nov 2026)**: a class is scheduled by the business (date, time, place, instructor, capacity) and customers sign up to it; the first ones to sign up, up to the capacity, get a place. Customers do not choose a date and time themselves, as they do for a Group service in the appointment calendar today (it offers any free start time).
+
+**Owner's direction (3 Dec 2026)**: classes and events are one feature, not two. Any event can recur, appear in the same calendar as appointments, and be paid for in any of the ways a business offers (ticket, drop-in, class pass or package, membership credit). No separate Events page (/events) for staff: appointments and events or classes are on the same calendar, so any staff member sees both without changing screen, and a New Event button on the Bookings page (/bookings) creates one.
+
+**Owner's direction (3 Dec 2026, after the code was checked)**: an event is something the business schedules. It can be inside the business, needing a resource such as a room, or outside at a place that is only named (for example a park). A staff member is assigned to it, so it is on their calendar. There is no difference between a class and a workshop: the event type becomes a category for reporting, like a service's category. The Booking Type options on a service (individual, shared, group, resource) were made before events existed and are questioned, the resource type included, since resources are already set up in Business Setup. The current Events pages and functions were built without much regard for the rest of the application: the good parts are kept and the feature is cleaned up and brought into it. Customers keep their own event pages until sessions are in the booking widget.
 
 #### Requirement 7: Retail Inventory
 
 **User Story**: As a business owner who sells products, I want stock levels tracked as I sell and receive goods, so that I know what to reorder.
 
-**Current state**: Not started. Phase 28 left inventory out as a short-term scope decision ("no stock levels, reorder points or quantity management"); it was always expected long term. Products and variants are sold at the point of sale.
+**Current state**: ✅ Complete, closed with the owner (19 Nov 2026); the description below is what was there before. Phase 28 left inventory out as a short-term scope decision ("no stock levels, reorder points or quantity management"); it was always expected long term. Confirmed in the code (15 Nov 2026):
+- Products (`prd_merchandise`) have a name, SKU, price, category, tax and status; variants (`prd_merchandise_variants`) are a flat name, SKU and price. There is no quantity, cost price, barcode, supplier, reorder level or location on either, and products have no `tenant_id` column.
+- Selling a product at Checkout and refunding it change no stock. Product refunds work line by line.
+- Accounts payable has vendors, bills with free-text lines, and expenses, with no link to products, purchase orders or receiving.
+- No report covers stock; "Sales by item" notes there is no inventory module. Product sales post to revenue (4300); the chart of accounts has Cost of Goods Sold (5000) but nothing posts to it, and there is no inventory asset account.
+- The data migration (Phase 50) does not import products or stock.
 
 ##### Acceptance Criteria
 
-1. THE system SHALL track stock per product variant and location, reduced by sales and restored by refunds.
-2. THE system SHALL let staff receive stock, adjust it with a reason, and count it.
-3. THE system SHALL warn when a variant falls below its reorder level.
-4. THE system SHALL report stock on hand and its value.
+**Agreed with the owner (15 Nov 2026)**: all the missing pieces above are in scope, plus the quantity on hand shown while an order is being put together. All sales are made in person at the business: there is no online shop, no stock reserved for online orders, and no shipping.
+
+1. THE system SHALL let a business choose, per product, whether its stock is tracked, and SHALL track stock for each tracked product (or each of its variants) at each location.
+2. THE system SHALL keep, per product or variant, a cost price, a barcode, a supplier, and, per location, a reorder level and a reorder quantity.
+3. WHEN an order is completed at Checkout, THE system SHALL reduce stock at the order's location by the quantity sold; WHEN a product line is refunded, THE system SHALL let staff choose whether the item goes back into stock or is written off, and SHALL record it either way.
+4. WHILE products are being added to an order, THE system SHALL show the quantity on hand at the order's location for each product and variant, and SHALL NOT let more of a tracked product onto the order than is on hand: a larger quantity is limited to what is on hand (for example, 5 candles wanted, 3 in stock: 3 go on the order, and staff are told), and a product with none on hand cannot be added. The rest of the order is not affected (owner, 15 Nov 2026).
+5. THE system SHALL let staff raise a purchase order to a vendor (Accounting > Purchase Orders), with each line's quantity starting at the reorder quantity of the product or variant at the delivery location, email it to the vendor using the business's Purchase Order template or mark it as sent, receive it in full or in part, and record what was received at which location and at what cost; what was received SHALL be able to become the vendor bill in Accounts Payable, approved and ready to pay (owner, 19 Nov 2026).
+6. THE system SHALL let staff, on a product's Stock card, adjust its stock with a reason (damaged, lost, used in a service, found, correction), count it (each variant at a location; a counted number that differs from on hand becomes the new on hand), and move it between locations. There is no separate count of all products at once (owner, 18 Nov 2026).
+7. THE system SHALL record every stock change (what, where, how many, why, the order, purchase order or transfer it came from, who and when), SHALL NOT let anyone edit or delete those records, and SHALL show a product's stock history.
+8. WHEN a product's stock at a location falls to or below its reorder level, THE system SHALL show it on the Low Stock report and SHALL tell the staff who look after stock, once, by an automated check (the Inbox event "A product is at or below its reorder level", owners and managers by default); it SHALL be told about again only after it has been restocked above its reorder level (owner, 19 Nov 2026).
+9. THE system SHALL value stock at average cost (updated on each receipt), and SHALL report, in an Inventory category of Reports grouped by location and product: stock on hand and value as of today, low stock as of today, and stock movements over a chosen period (owner, 19 Nov 2026).
+10. THE system SHALL post the cost of products sold to Cost of Goods Sold and keep the value of stock in an inventory asset account, so the accounts show margin and stock value; counts and adjustments SHALL post to an inventory adjustments account and opening stock to opening balance equity.
+11. THE system SHALL let a business set its opening stock with a count, and SHALL treat a product with no stock tracking as it does today (sold without stock checks).
 
 ### Staff tools and content
 
 #### Requirement 8: Staff Mobile App
 
-**User Story**: As a staff member, I want my schedule, my customers and check-in on my phone, so that I don't need a desk computer.
-
-**Current state**: Not started. The customer mobile app is built (Phase 19); staff tools are web only.
-
-##### Acceptance Criteria
-
-1. THE system SHALL give staff a mobile app showing their schedule and bookings.
-2. THE system SHALL let staff look up a customer, see their notes and forms, and check them in by scanning their QR code.
-3. THE system SHALL let staff clock in and out, and receive Inbox and booking notifications.
-4. THE system SHALL show each staff member only what their role allows.
+**Current state**: ➡️ Moved to **Phase 52 (Post-MVP Features)**, Requirement 1, by the owner on 3 Dec 2026: planned for after the first (MVP) release. Its user story, current state and acceptance criteria are there.
 
 #### Requirement 9: Video Hosting and Livestream
 
-**User Story**: As a studio owner, I want to upload videos and stream live classes inside DayStream, so that online members don't need a second platform.
-
-**Current state**: Partial. On-demand video and courses are built (Phase 22), but a video is only a link to somewhere else. No upload, no hosting, no livestream. Course authoring screens and paid access are unconfirmed.
-
-##### Acceptance Criteria
-
-1. THE system SHALL let a business upload videos and play them to members with access, without a third-party account.
-2. THE system SHALL let a business schedule a livestream class, sell or include access, and record it for on-demand afterwards.
-3. THE system SHALL restrict videos and streams to the customers whose membership or purchase includes them.
+**Current state**: ➡️ Moved to **Phase 52 (Post-MVP Features)**, Requirement 2, by the owner on 3 Dec 2026: planned for after the first (MVP) release. Its user story, current state and acceptance criteria are there.
 
 ### Payroll, language, AI and phone
 
@@ -206,7 +249,9 @@ The acceptance criteria below set the capability each gap must reach. They are r
 
 **User Story**: As a business in a non-English market, I want DayStream and everything it sends in my customers' languages, so that I can sell to them.
 
-**Current state**: Scaffolding only. Multiple languages were expected from the start: the top bar already has a language selector, the i18n library is installed and a few Spanish strings exist, but almost nothing is translated yet. Finished in **Phase 44**; tracked here.
+**Current state**: ✅ Complete, closed with the owner (25 Nov 2026) when Phase 44 closed; the description below is what was there before. Scaffolding only. Multiple languages were expected from the start: the top bar already has a language selector, the i18n library is installed and a few Spanish strings exist, but almost nothing is translated yet. Finished in **Phase 44**; tracked here. Confirmed in the code (24 Nov 2026): no screen uses the translation files, the supported list holds English only, the user account has no language, and the server translates 11 of about 600 messages; the full state is in Phase 44's requirements.
+
+**Agreed with the owner (24 Nov 2026)**: Spanish (Spain) first; tenant, business and customer screens, public pages and customer messages translated, the System persona's screens in English; the user's saved language, else the device's, else English, changed from the menu bar; customer emails in the customer's account language, else the English template; translations from Google's translation service using the platform's Google API key; text entered by businesses and customers is not translated; the mobile app adds language support when it is built.
 
 ##### Acceptance Criteria
 
@@ -214,25 +259,11 @@ The acceptance criteria below set the capability each gap must reach. They are r
 
 #### Requirement 12: AI Assistant and Receptionist
 
-**User Story**: As a business owner, I want an assistant that answers customers and books for them when staff are busy, so that no enquiry goes unanswered.
-
-**Current state**: Not started; Phase 21 has requirements only. DayStream's overview says not to claim AI. Finished in **Phase 21**; tracked here.
-
-##### Acceptance Criteria
-
-1. THE system SHALL meet the requirements of Phase 21, and this gap SHALL close when Phase 21 does.
+**Current state**: ➡️ Moved to **Phase 52 (Post-MVP Features)**, Requirement 3, by the owner on 3 Dec 2026: planned for after the first (MVP) release. Its user story, current state and acceptance criteria are there.
 
 #### Requirement 13: Integrated Phone
 
-**User Story**: As front-desk staff, I want calls to and from the business inside DayStream, with the caller recognised, so that I can help them with their record open.
-
-**Current state**: Not started; no spec.
-
-##### Acceptance Criteria
-
-1. THE system SHALL place and receive calls through a connected provider and recognise the caller as a customer by number.
-2. THE system SHALL log each call on the customer's timeline, with missed calls shown to staff.
-3. THE system SHALL let a missed call be answered by text.
+**Current state**: ➡️ Moved to **Phase 52 (Post-MVP Features)**, Requirement 4, by the owner on 3 Dec 2026: planned for after the first (MVP) release. Its user story, current state and acceptance criteria are there.
 
 ### Payments
 
@@ -240,32 +271,41 @@ The acceptance criteria below set the capability each gap must reach. They are r
 
 **User Story**: As a business owner whose staff are tipped, I want customers to be able to add a tip when they pay, so that the tip reaches the staff member and is kept separate from the sale.
 
-**Current state**: Not started. Nothing in the system knows about tips. An order's total is the sum of its item lines, with no order-level amount, and that total is what the card is charged, what the receipt prints, what the ledger books as cash received and what the payments report sums. Commission is worked out from the item lines only, so it would be unaffected by a tip. Payroll has no pay component for tips and no liability account for tips owed. Refunds work line by line and say nothing about a tip. Staff checkout (card, cash, transfer, check, gift card) is the only path that takes payment through orders; the booking widget's payment step is a simulation, and there is no card-terminal or kiosk payment.
+**Current state**: ✅ Complete, closed with the owner (23 Nov 2026); the description below is what was there before. Nothing in the system knows about tips. An order's total is the sum of its item lines, with no order-level amount, and that total is what the card is charged, what the receipt prints, what the ledger books as cash received and what the payments report sums. Commission is worked out from the item lines only, so it would be unaffected by a tip. Payroll has no pay component for tips and no liability account for tips owed. Refunds work line by line and say nothing about a tip. Staff checkout (card, cash, transfer, check, gift card) is the only path that takes payment through orders; the booking widget's payment step is a simulation, and there is no card-terminal or kiosk payment.
 
 ##### Acceptance Criteria
 
-1. THE system SHALL let a tip be added to an order at checkout, as a percentage of the sale or a typed amount, and SHALL let the business choose the suggested percentages.
-2. THE system SHALL charge the sale and the tip together in one payment, and SHALL show the tip as its own line on the receipt.
-3. THE system SHALL record a tip as money owed to staff, separate from revenue, tax and commission, and SHALL keep it out of sales and profit reports.
-4. THE system SHALL attribute each tip to the staff member who served the customer, and SHALL let staff change that attribution or split it between staff.
-5. THE system SHALL show each business the tips collected and owed to each staff member for a period, and SHALL let the business record paying them out or add them to a pay run.
-6. THE system SHALL let a business switch tipping off, and SHALL let it decide whether a tip may be added on cash and other manual payments.
-7. THE system SHALL state what happens to a tip when an order is refunded.
-#### Requirement 15: Service and Product Add-Ons
+**Agreed with the owner (19 Nov 2026).**
 
-**User Story**: As a business owner, I want customers and staff to be able to add extras to a booking, such as a longer session, an upgrade or a product, so that I earn more per visit and the extra time is reserved.
+1. THE system SHALL let a business switch tipping on or off (off by default), and SHALL let it choose a default tip percentage (15% by default) and the highest percentage offered (30% by default).
+2. WHEN tipping is on, THE system SHALL offer a tip at Checkout just before payment on a slider from no tip up to the highest percentage, starting at the business's default, or as a typed amount (owner, 23 Nov 2026); a choice of no tip SHALL be kept; a percentage SHALL be worked out on the sale total after discounts, before tax or including tax as the business chooses (before tax by default; owner, 22 Nov 2026), and the tip itself SHALL carry no tax. WHEN the order changes before payment (a line added, changed or removed, a promo, or who a line or the order is credited to), THE system SHALL work a percentage tip out again on the new total, SHALL keep a typed tip amount as typed, SHALL remove the tip when no lines are left, and SHALL drop a split by hand so the tip is shared among the staff now on the order (owner, 23 Nov 2026).
+3. THE system SHALL charge the sale and the tip together in one payment, including a walk-in's card, and SHALL show the tip as its own line on the receipt; the receipt SHALL show each item before tax, then the tax and the tip as their own lines, as Checkout does (owner, 22 Nov 2026).
+4. THE system SHALL let a business decide whether a tip may be added to cash and other manual payments (allowed by default) or to card payments only.
+5. THE system SHALL record a tip as money owed to staff (a Tips Payable liability), separate from revenue, tax and commission, and SHALL keep it out of sales and profit reports.
+6. THE system SHALL give each tip to the staff who served the customer, as the business chooses: split by the value of each staff member's services on the order (the default), or split evenly between every staff member on the order's services. An order credited to one staff member only gives them the whole tip. Staff SHALL be able to change who gets the tip, or split it by hand, before the order is paid.
+7. THE system SHALL include each staff member's card and other electronic tips in the payroll calculation of the pay period they were collected in, as their own line of gross pay on the payslip, and SHALL clear them from what is owed once that pay run is finalised (owner, 19 Nov 2026). A tip added to a cash or other manual payment SHALL be recorded as handed to the staff member at the time and SHALL NOT be added to pay. THE system SHALL show each business the tips collected, paid and owed to each staff member for a period. Paying the staff member's bank account is Requirement 10.
+8. WHEN an order is refunded, THE system SHALL leave its tip unchanged unless the tip is refunded as its own line; refunding a tip SHALL take it off what each staff member is owed, in the same shares.
+9. WHEN a tip is paid on an order with no staff member on it, THE system SHALL put the tip in the business's tip pool, and SHALL let the owner or a manager share the pool for a range of dates in one of three ways: by hand (amounts per staff member that add up to the pool for those dates), by the hours each staff member was clocked in on the day of each tip, or evenly among the staff clocked in on the day of each tip (owner, 22 Nov 2026). A tip from a day when nobody was clocked in SHALL stay in the pool until it is shared by hand. Once shared, each part SHALL be treated as that staff member's own tip (electronic parts paid in payroll, cash parts handed over from the till), and THE system SHALL show what is waiting in the pool.
+10. WHEN an appointment whose service was paid at reservation is checked out, THE system SHALL show the service lines and their payment at Checkout as already paid, SHALL base a suggested tip and the staff it goes to on them as well as on anything else sold at the visit, and SHALL charge only what is sold at the visit and the tip (owner, 23 Nov 2026). THE system SHALL NOT let those lines or their payment be changed or removed at the visit, SHALL NOT post their revenue or payment again, and SHALL show them on the visit's receipt with the earlier payment taken off.
+11. WHEN a line is paid with a membership or package, THE system SHALL base the tip on its normal price as Requirement 19, criterion 10, says.
+#### Requirement 15: Service Add-Ons
 
-**Current state**: Not started. A booking is one service and variant, and an order is a list of item lines, so an extra can only be sold today as a separate line at checkout, after the visit. Nothing links an extra to the service it goes with, adds its time to the booking, or offers it while booking. The only trace of the idea is an unused "free add-on" membership benefit type.
+**User Story**: As a business owner, I want to offer extras that enhance a service, such as hot stones with a massage, each with its own price, so that staff can add them when booking and I earn more per visit.
+
+**Current state**: ✅ Complete, closed with the owner (24 Nov 2026); the description that follows is what was there before. A booking is one service and variant, and an order is a list of item lines, so an extra can only be sold today as a separate line at checkout, after the visit. Nothing links an extra to the service it goes with or offers it while booking. The only trace of the idea is an unused "free add-on" membership benefit type.
+
+**Agreed with the owner (23 Nov 2026, changed 24 Nov 2026)**: an add-on enhances the service; it does not add time. It is kept simple: like an option, it is added on the service, with a name, a description and a price, and a service can have as many as needed. There is no shared list of add-ons and no product add-on (24 Nov 2026). An add-on has no tax category of its own. Customers choose add-ons online too. Add-ons are charged on top of a membership or package, unless a package includes them.
 
 ##### Acceptance Criteria
 
-1. THE system SHALL let a business define add-ons, each with a name, a price, an optional extra duration and an optional product it uses, and attach them to the services they can be added to.
-2. THE system SHALL offer a service's add-ons when it is booked, by staff and online, and SHALL let one or several be chosen.
-3. THE system SHALL add an add-on's duration to the booking, checking staff and resource availability for the longer time.
-4. THE system SHALL put each add-on on the order as its own line, with the price, tax and staff credit rules of any other line.
-5. THE system SHALL let staff add or remove an add-on on an existing booking, and SHALL show the add-ons on the calendar, the booking and the receipt.
-6. THE system SHALL let a membership benefit make named add-ons free.
-
+1. THE system SHALL let a business add, on each service, zero to many add-ons, each with a name, a description and a price, and SHALL let an add-on be edited or deleted there (a deleted add-on is no longer offered; appointments that have it keep it).
+2. WHEN a service is chosen while making or changing an appointment, by staff or by a customer online, THE system SHALL show that service's add-ons with their prices, and SHALL let none, one or several be chosen.
+3. THE system SHALL NOT change the appointment's length or the times offered because of an add-on.
+4. THE system SHALL show each chosen add-on as its own line with its price, under the service, in the price shown while booking, and SHALL include it in the total and in what is charged at reservation.
+5. THE system SHALL keep the price of each add-on as it was when it was chosen, and SHALL put each add-on on the appointment's order at Checkout as its own line, taxed like its service and credited to the service's staff member.
+6. THE system SHALL charge add-ons in addition to a membership or package that pays for the service, unless the package includes that add-on; THE system SHALL let a package include add-ons, used and given back by the rules of Requirement 19.
+7. THE system SHALL let staff add or remove add-ons on an existing appointment until it is checked out, and SHALL record the change in the appointment history. WHEN an add-on already paid is removed (for example it is not available on the day), THE system SHALL let staff refund it to the payment, as account credit, or not at all (an alternative being given), SHALL make the refund before taking it off, and SHALL record the choice and reason in the history (owner, 24 Nov 2026).
+8. THE system SHALL show the chosen add-ons on the appointment, the calendar, the customer's appointment emails and the receipt.
 ### Customers
 
 #### Requirement 16: Customer Self-Service
@@ -290,23 +330,28 @@ The acceptance criteria below set the capability each gap must reach. They are r
 
 **User Story**: As a business owner setting up DayStream, I want ready-made, well-worded templates for every email and document the system sends, so that customers get a proper message from the first day and I only change what I want to.
 
-**Current state**: Not started. No template is created for a new business. A business that has not built a template for an appointment, receipt, invoice or other document gets a bare email with a greeting, the logo bar and a footer, and no details. The one exception is the appointment reminder, which falls back to a plain reminder with the check-in link while the business has no Appointment Reminder template. Each business has to write every template from a blank editor, in the Templates tab of Business Setup.
+**Current state**: ✅ Complete, closed with the owner (24 Nov 2026); the description below is what was there before. No template is created for a new business. A business that has not built a template for an appointment, receipt, invoice or other document gets a bare email with a greeting, the logo bar and a footer, and no details. The one exception is the appointment reminder, which falls back to a plain reminder with the check-in link while the business has no Appointment Reminder template. Each business has to write every template from a blank editor, in the Templates tab of Business Setup. Five customer emails have no template type at all and are always sent as plain text: appointment rescheduled, event registration confirmed, event place reserved, event registration cancelled, and the task reminder.
+
+**Agreed with the owner (24 Nov 2026)**: the platform keeps system templates, built by platform administrators in a Templates tab of System Configuration (/admin/config) that works like the business's Document Templates page. A business sees the system templates read only and can duplicate one to make its own copy, which it then customises (wording, logo, colours). Placeholders fill in with the sending business's details as they do today. Languages other than English are left for later.
 
 ##### Acceptance Criteria
 
-1. THE system SHALL give every new business a starter template for each template type it can send, written in plain, friendly wording with the placeholders already in place.
-2. THE system SHALL let a business give an existing business the starter templates for the types it has no template for, without touching templates it has already written.
-3. THE system SHALL keep each starter template editable and deletable like any other template, and SHALL mark it as a starter until the business changes it.
-4. THE system SHALL provide the starter wording in each language the system supports, using the business's language.
-5. THE system SHALL show a preview of the starter template with sample values before the business activates it.
-
+1. THE system SHALL let a platform administrator create, edit, preview, activate and delete system templates in a Templates tab of System Configuration, choosing the document type from the same list as the business's Document Templates page and using that type's placeholders.
+2. THE system SHALL show a business the system templates alongside its own on its Document Templates page, marked as system templates, read only (viewable and previewable, not editable or deletable by the business).
+3. THE system SHALL let a business duplicate a system template into its own template, which it can then edit, activate or delete like any template it wrote.
+4. WHEN a business has no active template of its own for a document type, THE system SHALL send that document using the active system template for the type, with the placeholders filled in with the business's details; WHEN the business has an active template of its own for the type, THE system SHALL use that instead.
+5. THE system SHALL add document types, with their placeholders, for the five customer emails that have none: appointment rescheduled, event registration confirmed, event place reserved, event registration cancelled, and task reminder; these SHALL use a business template or a system template like any other type.
+6. THE system SHALL provide starter wording for a system template of every document type, in plain, friendly English with the placeholders in place, for the platform administrator to review, change and activate.
+7. THE system SHALL offer the same template types on System Configuration → Templates as on a business's Templates page, including Forms, Charts and Check-In (owner, 24 Nov 2026: system templates are not limited to emails).
+8. THE system SHALL let a platform administrator build system forms and chart templates with the same form builder a business uses; THE system SHALL show a business the active ones read only, with Preview and Duplicate; a duplicate SHALL become the business's own form or chart template, which the business customises and attaches to its services; a system form or chart SHALL NOT apply to a business by itself; THE system SHALL provide starters for a health intake form, a consent and waiver form and a treatment note chart.
+9. THE system SHALL let a platform administrator change the default wording of the check-in screens for the platform; a business that has not changed a text SHALL see the platform's wording, and a text the business has changed SHALL stay its own.
 ### Records
 
 #### Requirement 18: Appointment History
 
 **User Story**: As a business owner, I want to see everything that happened to an appointment (who changed what, when, and why), so that I can explain any change, whether it was made by staff, by the customer or by the system.
 
-**Current state**: Partly recorded, not shown. Confirmed in the code:
+**Current state**: ✅ Complete, closed with the owner (23 Nov 2026); the description below is what was there before. Partly recorded, not shown. Confirmed in the code:
 - Status changes go to `apt_booking_status_history` (from, to, who, reason, when) from most places: creation, the lifecycle changes, check-in and the automatic no-show. The automatic no-show records no person; it only has a reason. Completing a sale at Checkout and cancelling a recurring series change the status without writing a history row.
 - Moving an appointment writes a history row ("Rescheduled") and an audit row with the old and new time; other edits (service, option, staff, location, notes, price, number of people) record nothing.
 - Creation, status changes, "ready for you" and moves also write to the general audit log, which only system administrators can query.
@@ -323,6 +368,57 @@ The acceptance criteria below set the capability each gap must reach. They are r
 5. THE system SHALL record changes to an appointment's payment that follow from the appointment (order created, paid, refunded, no-show or late-cancellation fee charged) in the same history.
 6. THE system SHALL keep the history when the appointment is cancelled or completed, and SHALL remove or anonymise it with the customer's other personal data when the customer is anonymised.
 7. THE system SHALL NOT let anyone edit or delete history entries.
+8. THE system SHALL show the history in a History section of the appointment, to every staff member who may see the appointment, and SHALL NOT show it to customers (owner, 23 Nov 2026).
+9. FOR appointments made before the full history, THE system SHALL show the status changes and moves already recorded, and SHALL say that other changes were not recorded then (owner, 23 Nov 2026).
+
+### Payments
+
+#### Requirement 19: Paying with a Membership or Package
+
+**User Story**: As front-desk staff, I want to see what a customer's memberships and packages cover when I book them, and use one to pay for the appointment, so that members and package holders are not charged for what they already paid for, and their allowance is always right.
+
+**Current state**: ✅ Complete, closed with the owner (23 Nov 2026); the description below is what was there before. Confirmed in the code (15 Nov 2026):
+- Memberships live in the `mbr_*` tables (plans, plan items with a quantity and how often it resets, enrollments), but the booking payment step and the membership pricing rules read the older `mem_*` tables, which nothing fills any more. A membership is therefore not recognised when booking.
+- Packages are recognised only on the "Charged at reservation" payment step, and only one: the first package that has a session left for the service. The option chosen is ignored, minutes packages and products are not handled, and the session is used before payment, with nothing to undo it.
+- Checkout applies no membership or package at all, and charges the option's list price.
+- No use of a membership is counted (the usage table exists, nothing writes it), and a package session is never given back when a booking is cancelled.
+- No screen shows a customer's packages or what is left of any membership or package.
+
+##### Acceptance Criteria
+
+1. WHEN a customer is chosen on a booking, THE system SHALL show every membership and package the customer holds that covers the service and option being booked, each with how much is used and how much is left (for a membership, in its current allowance period; for a package, in total, with its expiry date).
+2. THE system SHALL handle customers with several memberships, several packages, or both, and SHALL let staff choose which one pays; THE system SHALL offer "Pay with membership or package" first, preselecting the one that runs out soonest, and SHALL always let staff pay with a normal payment method instead.
+3. WHEN a membership or package is chosen, THE system SHALL reduce the price of what it covers to zero, and SHALL leave anything it does not cover (other services, add-ons, products) to be paid by another method.
+4. THE system SHALL count a membership's allowance per period as the plan item says (per day, week or month, or without limit), and a package's allowance per item until it expires; THE system SHALL NOT offer a membership or package whose allowance for that appointment is used up, has expired, or is not active.
+5. THE system SHALL hold the allowance for the booking when it is made, so the same allowance cannot be promised twice, and SHALL count it as used when the appointment is checked out (or paid at reservation).
+6. THE system SHALL show the chosen membership or package at Checkout, and SHALL let staff change it, choose another, or pay with a normal method instead, before completing the order; extras and products added at Checkout SHALL be paid as usual, or by a membership or package that covers them.
+7. WHEN a booking held against a membership or package is cancelled, THE system SHALL give the allowance back; WHEN a used allowance is refunded, THE system SHALL give it back.
+8. THE system SHALL record on the order and its receipt which membership or package paid for which line.
+9. THE system SHALL apply the same membership and package rules wherever a booking or sale is priced (New Appointment, the payment step, Checkout and the price shown while booking), so they never disagree.
+10. THE system SHALL count a line paid with a membership or package at its normal price for a tip (before tax, or including the tax it would have had, as the business's tip setting says), and SHALL share the tip between staff by those normal values; THE system SHALL take the tip itself by a normal payment method, never from the membership or package (owner, 23 Nov 2026; Requirement 14).
+11. WHEN an appointment paid with a membership or package at reservation is checked out, THE system SHALL show the line under Paid at reservation as paid with that membership or package, and SHALL offer a tip on it as criterion 10 says (owner, 23 Nov 2026; Requirement 14, criterion 10).
+
+### Platform
+
+#### Requirement 20: Features per Business, Set by the Tenant
+
+**User Story**: As a tenant owner, I want to switch features on or off for each of my businesses, so that a small business gets a simple product without the parts it does not need, and I can price my businesses by the features they have.
+
+**Current state**: Confirmed in the code (15 Nov 2026):
+- Features (online booking, waitlist, memberships, packages, two-way SMS, community, advanced reporting, prospects, loyalty points, events) are switched on or off on the system's Configuration > Feature Flags page, for the whole platform.
+- The database already has a tenant level: a flag can be overridden for one tenant (`sys_feature_flag_overrides`, with an API route to set it), but no screen sets it, and there is no business level at all.
+- The sidebar and dashboard hide a module when its flag is off, but the flags are worked out for the tenant only, and most of the server does not check them (a switched-off feature is hidden, not refused).
+
+##### Acceptance Criteria
+
+1. THE system SHALL let a system administrator decide which features a tenant may use at all, and which are switched on by default for its businesses.
+2. THE system SHALL let a tenant owner switch each feature the tenant may use on or off for each of the tenant's businesses, and SHALL show, per business, which features are on.
+3. WHEN a feature is off for a business, THE system SHALL hide it from that business's screens, menus and dashboard, and SHALL refuse its use through the server (pages, links and API), with a clear message.
+4. WHEN a feature is switched off, THE system SHALL keep the business's data for it (for example memberships already sold, events already published) and SHALL say what stays in force; switching it back on SHALL restore it as it was.
+5. THE system SHALL record who switched a feature on or off for a business, and when.
+6. THE system SHALL make each business's features available to the tenant's own pricing and billing of its businesses (when that exists), and SHALL show the tenant a summary of features per business.
+7. THE system SHALL treat features that depend on each other together (for example, packages offered through online booking), and SHALL say what else is affected when a feature is switched off.
+
 ---
 
 ## Dependencies
@@ -331,12 +427,11 @@ The acceptance criteria below set the capability each gap must reach. They are r
 - Phase 15 (Check-in): the check-in records the virtual waiting room extends
 - Phase 14 (Events) and Phase 08 (Memberships): the building blocks for class depth
 - Phase 28 (Products and Services): products and variants for inventory
-- Phase 19 (Mobile App): the app foundation for the staff app
-- Phase 22 (Community): on-demand video and courses
 - Phase 12 (Staff Management): pay runs for payout (also tip payout)
 - Checkout and payments (orders, payment transactions, the ledger): where tips are added and recorded
 - Booking widget, customer portal routes, events and the cancellation settings: the customer self-service that already exists and gets joined up
-- Phase 21 (AI Features) and Phase 44 (Language Support): where those gaps are finished
+- Phase 44 (Language Support): where the multi-language gap was finished
+- Phase 52 (Post-MVP Features): where gaps 8, 9, 12 and 13 were moved (owner, 3 Dec 2026)
 
 ## Success Criteria
 
@@ -359,5 +454,5 @@ The acceptance criteria below set the capability each gap must reach. They are r
 ---
 
 **Status**: 🟡 In Progress
-**Dependencies**: Phase 47, Phase 21, Phase 44, Phase 15, Phase 28
-**Next Phase**: To be decided
+**Dependencies**: Phase 47, Phase 44, Phase 15, Phase 28
+**Next Phase**: Phase 52 (Post-MVP Features)

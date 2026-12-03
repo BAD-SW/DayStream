@@ -1,0 +1,54 @@
+.login-backdrop {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  z-index: var(--z-base);
+}
+
+.login-backdrop__word {
+  position: absolute;
+  font-family: 'Outfit', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translate(0, -50%) rotate(var(--login-word-rotate));
+  animation-name: login-word-drift;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+
+@keyframes login-word-drift {
+  from {
+    transform: translate(0, -50%) rotate(var(--login-word-rotate));
+  }
+  to {
+    transform: translate(var(--login-word-dx), calc(-50% + var(--login-word-dy))) rotate(var(--login-word-turn));
+  }
+}
+
+.login-backdrop__icon {
+  position: absolute;
+  top: 0;
+  left: 0;
+  line-height: 0;
+  will-change: transform;
+  /* The icon's square and wave are drawn in --color-primary (gold); here they take the text colour:
+     near black on light themes, light on dark ones where black would not show. The dot keeps its accent. */
+  --color-primary: var(--color-text);
+  /* Position, spin, depth (scale) and opacity are set each frame by LoginFloatingIcons' physics loop. */
+  transform-origin: 50% 50%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-backdrop__word {
+    animation: none;
+  }
+
+  .login-backdrop__icon {
+    display: none;
+  }
+}

@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import * as historyService from '../src/services/price-history.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -41,6 +42,8 @@ function request(method: string, path: string, body?: any, token?: string): Prom
     });
   });
 }
+
+afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
 
 describe('Price History', () => {
   beforeAll(async () => {

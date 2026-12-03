@@ -1,15 +1,20 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { askConfirm } from '../../design-system/components/feedback/dialogs';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../../i18n';
 import { Button } from '../../design-system/components/actions/Button';
 import { Modal } from '../../design-system/components/feedback/Modal';
 import { RichTextEditor, RichTextEditorHandle, sanitizeRichText } from '../../design-system/components/forms/RichTextEditor';
 import { BrandedDocumentView } from '../../components/BrandedDocumentView';
 import { DETAILS_TABLE_TOKEN } from '@daystream/shared';
 import { LanguageSelect } from '../../components/LanguageSelect';
+import { useBusinessLanguages } from '../../context/useBusinessLanguages';
 import { useContextManager } from '../../context/ContextManager';
 import { FormsTemplates } from './FormsTemplates';
 import { CheckInTextTemplates } from './CheckInTextTemplates';
 import { useClinicalAccess } from '../../utils/useClinicalAccess';
 import * as payApi from '../../api/payments';
+import * as systemApi from '../../api/systemTemplates';
 import type {
   DocumentArtifactType,
   DocumentPlaceholder,
@@ -134,23 +139,55 @@ function fillSamples(text: string, placeholders: DocumentPlaceholder[]): string 
   );
 }
 
-/** Sample rows so {{details_table}} shows a realistic table in the editor preview. */
-const SAMPLE_DETAILS_TABLE = {
+/** Sample rows so {{details_table}} shows a realistic table in the editor preview (the words come from the templates file). */
+const sampleDetailsTable = (t: (key: string) => string) => ({
   rows: [
-    { description: 'Infrared Sauna — 60 min', qty: 1, amountCents: 4500 },
-    { description: 'Cold Plunge', qty: 2, amountCents: 3000 },
+    { description: t('documents.sampleRow1'), qty: 1, amountCents: 4500 },
+    { description: t('documents.sampleRow2'), qty: 2, amountCents: 3000 },
   ],
   totalCents: 10500,
   currency: 'EUR',
-};
+});
 
 /**
  * Templates keep their own Save (David, 2026-11-02, decision 9). `onDirtyChange` tells the page
  * whether an open template has unsaved changes, so leaving can ask first.
  */
-export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void } = {}) {
+export function DocumentTemplatesSettings({ onDirtyChange, scope = 'business' }: {
+  onDirtyChange?: (dirty: boolean) => void;
+  /** 'system': the platform's templates, on System Configuration → Templates (spec 51, gap 17). */
+  scope?: 'business' | 'system';
+} = {}) {
+  const { t } = useTranslation('templates');
+  // The document types and their placeholders come from the shared English catalogue; the words shown are looked up by key with that English as the default.
+  const typeLabel = (c: DocumentArtifactType) => t(`types.${c.key}.label`, { defaultValue: c.label });
+  const typeDescription = (c: DocumentArtifactType) => t(`types.${c.key}.description`, { defaultValue: c.description });
+  const phText = (typeKey: string, p: DocumentPlaceholder, field: 'label' | 'description' | 'sample') =>
+    t([`types.${typeKey}.placeholders.${p.token}.${field}`, `placeholders.${p.token}.${field}`], { defaultValue: p[field] });
   const businessId = useContextManager().activeContext.businessId || '';
   const canUseCharts = useClinicalAccess();
+  const isSystem = scope === 'system';
+  const { languages: businessLanguages } = useBusinessLanguages();
+  const languages = isSystem ? undefined : businessLanguages;
+  // Where templates are read and saved: the business's own, or the platform's system templates.
+  const api = useMemo(() => (isSystem ? {
+    types: () => systemApi.getSystemArtifactTypes(),
+    list: (type: string) => systemApi.listSystemTemplates(type),
+    create: (type: string, input: DocumentBrandingInput) => systemApi.createSystemTemplate(type, input),
+    update: (id: string, input: DocumentBrandingInput) => systemApi.updateSystemTemplate(id, input),
+    remove: (id: string) => systemApi.deleteSystemTemplate(id),
+  } : {
+    types: () => payApi.getDocumentArtifactTypes(),
+    list: (type: string) => payApi.listDocumentTemplates(businessId, type),
+    create: (type: string, input: DocumentBrandingInput) => payApi.createDocumentTemplate(businessId, type, input),
+    update: (id: string, input: DocumentBrandingInput) => payApi.updateDocumentTemplate(businessId, id, input),
+    remove: (id: string) => payApi.deleteDocumentTemplate(businessId, id),
+  }), [isSystem, businessId]);
+  // A business also sees the platform's active system templates, read only (spec 51, gap 17).
+  const [systemTemplates, setSystemTemplates] = useState<DocumentBrandingTemplate[]>([]);
+  const [copying, setCopying] = useState<string | null>(null);
+  // What the Preview shows: the template being edited, or a system template (read only).
+  const [previewForm, setPreviewForm] = useState<EditForm | null>(null);
 
   const [catalog, setCatalog] = useState<DocumentArtifactType[]>([]);
   const [artifactType, setArtifactType] = useState<string>('');
@@ -183,21 +220,38 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
 
   // Load the artifact catalog once.
   useEffect(() => {
-    payApi.getDocumentArtifactTypes()
+    api.types()
       .then((cat) => {
         setCatalog(cat);
         if (cat.length > 0) setArtifactType(cat[0].key);
       })
-      .catch(() => setError('Failed to load document types.'))
+      .catch(() => setError(t('documents.loadTypesFailed')))
       .finally(() => setLoading(false));
-  }, []);
+  }, [api]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadTemplates = useCallback(() => {
-    if (!businessId || !artifactType || artifactType === FORMS_TYPE || artifactType === CHARTS_TYPE || artifactType === CHECKIN_TEXT_TYPE) return;
-    payApi.listDocumentTemplates(businessId, artifactType)
+    if ((!isSystem && !businessId) || !artifactType || artifactType === FORMS_TYPE || artifactType === CHARTS_TYPE || artifactType === CHECKIN_TEXT_TYPE) return;
+    api.list(artifactType)
       .then(setTemplates)
-      .catch(() => setError('Failed to load templates.'));
-  }, [businessId, artifactType]);
+      .catch(() => setError(t('documents.loadFailed')));
+    if (!isSystem) {
+      payApi.listSystemDocumentTemplates(businessId, artifactType)
+        .then(setSystemTemplates)
+        .catch(() => setSystemTemplates([]));
+    }
+  }, [api, isSystem, businessId, artifactType]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Duplicate a system template into the business and open the copy (not active yet).
+  const copyFromSystem = async (t: DocumentBrandingTemplate) => {
+    if (!(await keepOrDiscard())) return;
+    setCopying(t.id); setError(null);
+    try {
+      const created = await payApi.copySystemDocumentTemplate(businessId, t.id);
+      loadTemplates();
+      void openEdit(created);
+    } catch (e: unknown) { setError(saveErr(e)); }
+    finally { setCopying(null); }
+  };
 
   // Reload templates whenever the selected artifact type changes.
   useEffect(() => {
@@ -205,13 +259,18 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
     loadTemplates();
   }, [loadTemplates]);
 
-  const openNew = () => {
-    setForm({ ...EMPTY_FORM, name: 'New Template' });
-    setOpenedForm({ ...EMPTY_FORM, name: 'New Template' });
+  // With the editor beside the list, opening another row would drop unsaved changes; ask first.
+  const keepOrDiscard = async (): Promise<boolean> => !dirty || askConfirm({ message: t('documents.discardConfirm'), confirmLabel: t('common:action.discard'), destructive: true });
+
+  const openNew = async () => {
+    if (!(await keepOrDiscard())) return;
+    setForm({ ...EMPTY_FORM, name: t('documents.newTemplate') });
+    setOpenedForm({ ...EMPTY_FORM, name: t('documents.newTemplate') });
     setEditingId('new');
   };
 
-  const openEdit = (t: DocumentBrandingTemplate) => {
+  const openEdit = async (t: DocumentBrandingTemplate) => {
+    if (!(await keepOrDiscard())) return;
     setForm(toForm(t));
     setOpenedForm(toForm(t));
     setEditingId(t.id);
@@ -220,9 +279,10 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
   // Duplicate: open the editor pre-filled from an existing template as a NEW one
   // (name suffixed "(Copy)"), so a business can tweak seasonal details and save a
   // fresh variant without re-entering everything. Saving creates a new template.
-  const openDuplicate = (t: DocumentBrandingTemplate) => {
-    setForm({ ...toForm(t), name: `${t.name} (Copy)` });
-    setOpenedForm({ ...toForm(t), name: `${t.name} (Copy)` });
+  const openDuplicate = async (tpl: DocumentBrandingTemplate) => {
+    if (!(await keepOrDiscard())) return;
+    setForm({ ...toForm(tpl), name: t('documents.copyName', { name: tpl.name }) });
+    setOpenedForm({ ...toForm(tpl), name: t('documents.copyName', { name: tpl.name }) });
     setEditingId('new');
   };
 
@@ -233,13 +293,13 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
   };
 
   const handleSave = async () => {
-    if (!form.name.trim()) { setError('Template name is required.'); return; }
+    if (!form.name.trim()) { setError(t('documents.nameRequired')); return; }
     setSaving(true); setError(null);
     try {
       if (editingId === 'new') {
-        await payApi.createDocumentTemplate(businessId, artifactType, toInput(form));
+        await api.create(artifactType, toInput(form));
       } else if (editingId) {
-        await payApi.updateDocumentTemplate(businessId, editingId, toInput(form));
+        await api.update(editingId, toInput(form));
       }
       loadTemplates();
       closeEditor();
@@ -250,11 +310,11 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
     }
   };
 
-  const handleDelete = async (t: DocumentBrandingTemplate) => {
-    if (!confirm(`Delete template "${t.name}"? This cannot be undone.`)) return;
+  const handleDelete = async (tpl: DocumentBrandingTemplate) => {
+    if (!(await askConfirm({ message: t('documents.confirmDelete', { name: tpl.name }), confirmLabel: t('common:action.delete'), destructive: true }))) return;
     try {
-      await payApi.deleteDocumentTemplate(businessId, t.id);
-      if (editingId === t.id) closeEditor();
+      await api.remove(tpl.id);
+      if (editingId === tpl.id) closeEditor();
       loadTemplates();
     } catch (e: unknown) {
       setError(saveErr(e));
@@ -286,94 +346,141 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
     }
   };
 
-  if (loading) return <p style={s.muted}>Loading...</p>;
+  if (loading) return <p style={s.muted}>{t('common:loading')}</p>;
 
-  if (!businessId) {
-    return <p style={s.muted}>Select a business to manage document templates.</p>;
+  if (!isSystem && !businessId) {
+    return <p style={s.muted}>{t('documents.selectBusiness')}</p>;
   }
 
-  const primary = form.color_primary || DEFAULT_PRIMARY;
-  const secondary = form.color_secondary || DEFAULT_SECONDARY;
+  // Which template the business's emails of this type use now (criterion 4).
+  const ownActive = templates.find((t) => t.isActive);
+  const usedNote = isSystem ? null
+    : ownActive ? t('documents.usedOwn', { name: ownActive.name })
+    : systemTemplates[0] ? t('documents.usedSystem', { name: systemTemplates[0].name })
+    : t('documents.usedNone');
+
+
+  // Artifact type selector
+  const typePicker = (
+    <div style={s.field}>
+      <label style={s.label} htmlFor="artifact-type">{t('documents.documentType')}</label>
+      <select
+        id="artifact-type"
+        style={s.select}
+        value={artifactType}
+        onChange={(e) => setArtifactType(e.target.value)}
+      >
+        {catalog.map((c) => (
+          <option key={c.key} value={c.key}>{typeLabel(c)}</option>
+        ))}
+        {/* The same types on System Configuration as on a business (spec 51, gap 17, criterion 7) */}
+        <option value={FORMS_TYPE}>{t('documents.typeForms')}</option>
+        {(isSystem || canUseCharts) && <option value={CHARTS_TYPE}>{t('documents.typeCharts')}</option>}
+        <option value={CHECKIN_TEXT_TYPE}>{t('documents.typeCheckIn')}</option>
+      </select>
+      {selectedType && <span style={s.helper}>{typeDescription(selectedType)}</span>}
+    </div>
+  );
+  const splitLayout = artifactType !== CHECKIN_TEXT_TYPE && artifactType !== FORMS_TYPE && artifactType !== CHARTS_TYPE;
 
   return (
     <div style={s.section}>
-      <h2 style={s.title}>Document Templates</h2>
+      <h2 style={s.title}>{isSystem ? t('documents.titleSystem') : t('documents.titleBusiness')}</h2>
       <p style={s.description}>
-        Brand the documents your customers receive. Pick a document type, then create one or more
-        templates — for example a default and a seasonal variant, or per-language versions.
+        {t(isSystem ? 'documents.introSystem' : 'documents.introBusiness')}
       </p>
 
       {error && <p style={s.error} role="alert">{error}</p>}
 
-      {/* Artifact type selector */}
-      <div style={s.field}>
-        <label style={s.label} htmlFor="artifact-type">Document Type</label>
-        <select
-          id="artifact-type"
-          style={s.select}
-          value={artifactType}
-          onChange={(e) => setArtifactType(e.target.value)}
-        >
-          {catalog.map((c) => (
-            <option key={c.key} value={c.key}>{c.label}</option>
-          ))}
-          <option value={FORMS_TYPE}>Forms</option>
-          {canUseCharts && <option value={CHARTS_TYPE}>Charts</option>}
-          <option value={CHECKIN_TEXT_TYPE}>Check-In</option>
-        </select>
-        {selectedType && <span style={s.helper}>{selectedType.description}</span>}
-      </div>
+      {/* The document type picker: above Forms, Charts and Check-In; at the top of the left column for the other types */}
+      {!splitLayout && typePicker}
 
       {artifactType === CHECKIN_TEXT_TYPE ? (
-        <CheckInTextTemplates businessId={businessId} onDirtyChange={onDirtyChange} />
+        <CheckInTextTemplates businessId={businessId} onDirtyChange={onDirtyChange} scope={scope} />
       ) : artifactType === FORMS_TYPE || artifactType === CHARTS_TYPE ? (
-        <FormsTemplates key={artifactType} businessId={businessId} onDirtyChange={onDirtyChange}
-          kind={artifactType === CHARTS_TYPE ? 'chart' : 'form'} />
+        <FormsTemplates key={`${scope}-${artifactType}`} businessId={businessId} onDirtyChange={onDirtyChange}
+          kind={artifactType === CHARTS_TYPE ? 'chart' : 'form'} scope={scope} />
       ) : (<>
+      {/* The lists on the left at a set width, the open template on the right (owner, 24 Nov 2026) */}
+      <div style={s.split}>
+      <div style={s.splitList}>
+      {typePicker}
+      {/* The platform's system templates, read only: Preview and Duplicate (spec 51, gap 17) */}
+      {!isSystem && systemTemplates.length > 0 && (
+        <>
+          <div style={s.listHeader}>
+            <h3 style={s.subTitle}>{t('documents.systemTemplates')}</h3>
+          </div>
+          <div style={s.list}>
+            {systemTemplates.map((tpl) => (
+              <div key={tpl.id} style={s.listRow}>
+                <div style={s.listInfo}>
+                  <span style={s.listName}>{tpl.name}</span>
+                  <span style={s.langTag}>{t('documents.system')}</span>
+                  {tpl.language && <span style={s.langTag}>{tpl.language}</span>}
+                </div>
+                <div style={s.listActions}>
+                  <Button size="sm" variant="secondary" onClick={() => setPreviewForm(toForm(tpl))}>{t('documents.preview')}</Button>
+                  <Button size="sm" variant="ghost" loading={copying === tpl.id} onClick={() => copyFromSystem(tpl)}>{t('documents.duplicate')}</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       {/* Template list */}
       <div style={s.listHeader}>
-        <h3 style={s.subTitle}>Templates</h3>
-        <Button size="sm" onClick={openNew}>New Template</Button>
+        <h3 style={s.subTitle}>{t('documents.templates')}</h3>
+        <Button size="sm" onClick={openNew}>{t('documents.newTemplate')}</Button>
       </div>
 
+      {usedNote && <p style={s.helper} role="status">{usedNote}</p>}
+
       {templates.length === 0 ? (
-        <p style={s.muted}>No templates yet. Create one to brand this document.</p>
+        <p style={s.muted}>{t(isSystem ? 'documents.noSystemTemplate' : 'documents.noTemplates')}</p>
       ) : (
         <div style={s.list}>
-          {templates.map((t) => (
-            <div key={t.id} style={s.listRow}>
+          {templates.map((tpl) => (
+            <div key={tpl.id} style={{ ...s.listRow, ...(editingId === tpl.id ? s.listRowOpen : {}) }} aria-current={editingId === tpl.id ? 'true' : undefined}>
               <div style={s.listInfo}>
-                <span style={s.listName}>{t.name}</span>
-                {t.language && <span style={s.langTag}>{t.language}</span>}
-                <span style={{ ...s.statusTag, color: t.isActive ? 'var(--color-success)' : 'var(--color-text-muted)' }}>
-                  {t.isActive ? '● Active' : '○ Inactive'}
+                <span style={s.listName}>{tpl.name}</span>
+                {tpl.language && <span style={s.langTag}>{tpl.language}</span>}
+                <span style={{ ...s.statusTag, color: tpl.isActive ? 'var(--color-success)' : 'var(--color-text-muted)' }}>
+                  {tpl.isActive ? t('documents.active') : t('documents.inactive')}
                 </span>
               </div>
               <div style={s.listActions}>
-                <Button size="sm" variant="secondary" onClick={() => openEdit(t)}>Edit</Button>
-                <Button size="sm" variant="ghost" onClick={() => openDuplicate(t)}>Duplicate</Button>
-                <Button size="sm" variant="ghost" onClick={() => handleDelete(t)}>Delete</Button>
+                <Button size="sm" variant="secondary" onClick={() => openEdit(tpl)}>{t('common:edit')}</Button>
+                <Button size="sm" variant="ghost" onClick={() => openDuplicate(tpl)}>{t('documents.duplicate')}</Button>
+                <Button size="sm" variant="ghost" onClick={() => handleDelete(tpl)}>{t('common:delete')}</Button>
               </div>
             </div>
           ))}
         </div>
       )}
+      </div>
 
-      {/* Editor */}
+      {/* Editor, to the right of the lists; its Preview and Save at its top as well as its bottom */}
       {editingId && selectedType && (
-        <div style={s.editor}>
-          <h3 style={s.subTitle}>{editingId === 'new' ? 'New Template' : 'Edit Template'}</h3>
+        <div style={{ ...s.editor, ...s.splitEditor }}>
+          <div style={s.editorHead}>
+            <h3 style={s.subTitle}>{editingId === 'new' ? t('documents.newTemplate') : t('documents.editTemplate')}</h3>
+            <div style={s.listActions}>
+              <Button size="sm" variant="secondary" onClick={() => setPreviewOpen(true)} disabled={saving}>{t('documents.preview')}</Button>
+              <Button size="sm" onClick={handleSave} loading={saving}>{editingId === 'new' ? t('documents.createTemplate') : t('documents.saveChanges')}</Button>
+            </div>
+          </div>
 
           <div style={s.formGrid}>
             <div style={s.field}>
-              <label style={s.label} htmlFor="tmpl-name">Name<span style={s.req}>*</span></label>
+              <label style={s.label} htmlFor="tmpl-name">{t('documents.name')}<span style={s.req}>*</span></label>
               <input id="tmpl-name" style={s.input} value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })} />
             </div>
             <div style={s.field}>
-              <label style={s.label} htmlFor="tmpl-lang">Language</label>
-              <LanguageSelect id="tmpl-lang" style={s.input} value={form.language}
-                onChange={(v) => setForm({ ...form, language: v })} blankLabel="Default (no language)" />
+              <label style={s.label} htmlFor="tmpl-lang">{t('documents.language')}</label>
+              <LanguageSelect languages={languages} id="tmpl-lang" style={s.input} value={form.language}
+                onChange={(v) => setForm({ ...form, language: v })} blankLabel={t('documents.defaultNoLanguage')} />
             </div>
           </div>
 
@@ -381,33 +488,33 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
             <label style={s.checkLabel}>
               <input type="checkbox" checked={form.is_active}
                 onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />
-              <span>Active (inactive templates are drafts and are not used)</span>
+              <span>{t('documents.activeHint')}</span>
             </label>
           </div>
 
           <div style={s.field}>
-            <label style={s.label} htmlFor="tmpl-logo">Logo URL</label>
+            <label style={s.label} htmlFor="tmpl-logo">{t('documents.logoUrl')}</label>
             <input id="tmpl-logo" style={s.input} placeholder="https://..." value={form.logo_url}
               onChange={(e) => setForm({ ...form, logo_url: e.target.value })} />
           </div>
 
           <div style={s.formGrid}>
-            <ColorField label="Primary Color" value={form.color_primary}
-              helper="Header bar and headings."
+            <ColorField label={t('documents.primaryColor')} value={form.color_primary}
+              helper={t('documents.primaryColorHelper')}
               onChange={(v) => setForm({ ...form, color_primary: v })} />
-            <ColorField label="Secondary Color" value={form.color_secondary}
-              helper="Accents and the footer rule."
+            <ColorField label={t('documents.secondaryColor')} value={form.color_secondary}
+              helper={t('documents.secondaryColorHelper')}
               onChange={(v) => setForm({ ...form, color_secondary: v })} />
           </div>
 
           <div style={s.formGrid}>
             <div style={s.field}>
-              <label style={s.label} htmlFor="tmpl-sender">Sender Name</label>
+              <label style={s.label} htmlFor="tmpl-sender">{t('documents.senderName')}</label>
               <input id="tmpl-sender" style={s.input} value={form.sender_name}
                 onChange={(e) => setForm({ ...form, sender_name: e.target.value })} />
             </div>
             <div style={s.field}>
-              <label style={s.label} htmlFor="tmpl-reply">Reply-To Email</label>
+              <label style={s.label} htmlFor="tmpl-reply">{t('documents.replyTo')}</label>
               <input id="tmpl-reply" style={s.input} type="email" value={form.reply_to}
                 onChange={(e) => setForm({ ...form, reply_to: e.target.value })} />
             </div>
@@ -415,24 +522,23 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
 
           {/* Placeholder chips — click to insert into the last-focused field */}
           <div style={s.chipArea}>
-            <label style={s.label}>Insert Placeholder</label>
+            <label style={s.label}>{t('documents.insertPlaceholder')}</label>
             <p style={s.helper}>
-              Click into a field below, then click a placeholder to insert it. Placeholders are
-              replaced with real values when the document is sent.
+              {t('documents.insertHelper')}
             </p>
             <div style={s.chips}>
               {selectedType.placeholders.map((ph) => (
                 <button key={ph.token} type="button" style={s.chip}
-                  title={`${ph.description} (e.g. ${ph.sample})`}
+                  title={t('documents.chipTitle', { description: phText(selectedType.key, ph, 'description'), sample: phText(selectedType.key, ph, 'sample') })}
                   onClick={() => insertPlaceholder(ph)}>
-                  {ph.label}
+                  {phText(selectedType.key, ph, 'label')}
                 </button>
               ))}
             </div>
           </div>
 
           <div style={s.field}>
-            <label style={s.label} htmlFor="tmpl-subject">Subject</label>
+            <label style={s.label} htmlFor="tmpl-subject">{t('documents.subject')}</label>
             <input id="tmpl-subject" style={s.input} value={form.subject_template}
               ref={(el) => { plainRefs.current.subject_template = el; }}
               onFocus={() => { lastFocused.current = 'subject_template'; }}
@@ -440,10 +546,10 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
           </div>
 
           <div style={s.field}>
-            <label style={s.label}>Body</label>
+            <label style={s.label}>{t('documents.body')}</label>
             <RichTextEditor
               ref={bodyRef}
-              ariaLabel="Document body"
+              ariaLabel={t('documents.documentBody')}
               value={form.body_template}
               onFocus={() => { lastFocused.current = 'body'; }}
               onChange={(html) => setForm((f) => ({ ...f, body_template: html }))}
@@ -451,7 +557,7 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
           </div>
 
           <div style={s.field}>
-            <label style={s.label} htmlFor="tmpl-footer">Footer</label>
+            <label style={s.label} htmlFor="tmpl-footer">{t('documents.footer')}</label>
             <input id="tmpl-footer" style={s.input} value={form.footer_text}
               ref={(el) => { plainRefs.current.footer_text = el; }}
               onFocus={() => { lastFocused.current = 'footer_text'; }}
@@ -460,57 +566,70 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
 
           <div style={s.formGrid}>
             <div style={s.field}>
-              <label style={s.label} htmlFor="tmpl-footer-link-text">Footer Link Text</label>
-              <input id="tmpl-footer-link-text" style={s.input} placeholder="e.g. Visit our website"
+              <label style={s.label} htmlFor="tmpl-footer-link-text">{t('documents.footerLinkText')}</label>
+              <input id="tmpl-footer-link-text" style={s.input} placeholder={t('documents.footerLinkTextPlaceholder')}
                 value={form.footer_link_text}
                 ref={(el) => { plainRefs.current.footer_link_text = el; }}
                 onFocus={() => { lastFocused.current = 'footer_link_text'; }}
                 onChange={(e) => setForm({ ...form, footer_link_text: e.target.value })} />
-              <span style={s.helper}>The clickable text shown in the footer.</span>
+              <span style={s.helper}>{t('documents.footerLinkTextHelper')}</span>
             </div>
             <div style={s.field}>
-              <label style={s.label} htmlFor="tmpl-footer-link-url">Footer Link URL</label>
+              <label style={s.label} htmlFor="tmpl-footer-link-url">{t('documents.footerLinkUrl')}</label>
               <input id="tmpl-footer-link-url" style={s.input} placeholder="https://..."
                 value={form.footer_link_url}
                 ref={(el) => { plainRefs.current.footer_link_url = el; }}
                 onFocus={() => { lastFocused.current = 'footer_link_url'; }}
                 onChange={(e) => setForm({ ...form, footer_link_url: e.target.value })} />
-              <span style={s.helper}>Must start with http:// or https://</span>
+              <span style={s.helper}>{t('documents.footerLinkUrlHelper')}</span>
             </div>
           </div>
 
           <div style={s.actions}>
             <Button onClick={handleSave} loading={saving}>
-              {editingId === 'new' ? 'Create Template' : 'Save Changes'}
+              {editingId === 'new' ? t('documents.createTemplate') : t('documents.saveChanges')}
             </Button>
-            <Button variant="secondary" onClick={() => setPreviewOpen(true)} disabled={saving}>Preview</Button>
-            <Button variant="ghost" onClick={closeEditor} disabled={saving}>Cancel</Button>
+            <Button variant="secondary" onClick={() => setPreviewOpen(true)} disabled={saving}>{t('documents.preview')}</Button>
+            <Button variant="ghost" onClick={closeEditor} disabled={saving}>{t('common:cancel')}</Button>
           </div>
         </div>
       )}
+      </div>
 
       {/* Preview — renders the template with sample values + chosen branding. */}
-      {selectedType && (
-        <Modal open={previewOpen} onClose={() => setPreviewOpen(false)} title={`Preview — ${selectedType.label}`} size="lg">
+      {selectedType && (() => {
+        // The template being edited, or a system template opened with Preview (read only).
+        const shown = previewForm ?? form;
+        // The sample values in the language shown, for the filled-in preview.
+        const samplePlaceholders = selectedType.placeholders.map((p) => ({ ...p, sample: phText(selectedType.key, p, 'sample') }));
+        return (
+        <Modal open={previewOpen || !!previewForm} onClose={() => { setPreviewOpen(false); setPreviewForm(null); }}
+          title={t(previewForm ? 'documents.previewTitleSystem' : 'documents.previewTitle', { type: typeLabel(selectedType) })} size="lg">
           <div style={s.previewNote}>
-            Placeholders are shown filled with example values. Actual documents use real customer data.
+            {t(previewForm ? 'documents.previewNoteSystem' : 'documents.previewNote')}
           </div>
           <BrandedDocumentView fields={{
-            primaryColor: primary,
-            secondaryColor: secondary,
-            logoUrl: form.logo_url || null,
-            businessName: fillSamples('{{business_name}}', selectedType.placeholders),
-            subject: fillSamples(form.subject_template, selectedType.placeholders),
+            primaryColor: shown.color_primary || DEFAULT_PRIMARY,
+            secondaryColor: shown.color_secondary || DEFAULT_SECONDARY,
+            logoUrl: shown.logo_url || null,
+            businessName: fillSamples('{{business_name}}', samplePlaceholders),
+            subject: fillSamples(shown.subject_template, samplePlaceholders),
             // Keep the {{details_table}} marker literal in the body so the preview
             // can draw a sample table where the user placed it.
-            bodyHtml: form.body_template ? sanitizeRichText(fillSamples(form.body_template, selectedType.placeholders)) : '',
-            footerText: fillSamples(form.footer_text, selectedType.placeholders),
-            footerLinkText: fillSamples(form.footer_link_text, selectedType.placeholders),
-            footerLinkUrl: fillSamples(form.footer_link_url, selectedType.placeholders),
-            detailsTable: SAMPLE_DETAILS_TABLE,
+            bodyHtml: shown.body_template ? sanitizeRichText(fillSamples(shown.body_template, samplePlaceholders)) : '',
+            footerText: fillSamples(shown.footer_text, samplePlaceholders),
+            footerLinkText: fillSamples(shown.footer_link_text, samplePlaceholders),
+            footerLinkUrl: fillSamples(shown.footer_link_url, samplePlaceholders),
+            detailsTable: sampleDetailsTable(t),
           }} />
+          {previewForm && (
+            <div style={{ ...s.actions, marginTop: 'var(--space-md)' }}>
+              <p style={s.helper}>{t('documents.readOnly')}</p>
+            </div>
+          )}
         </Modal>
-      )}
+        );
+      })()}
       </>)}
     </div>
   );
@@ -520,19 +639,20 @@ export function DocumentTemplatesSettings({ onDirtyChange }: { onDirtyChange?: (
 function ColorField({ label, value, helper, onChange }: {
   label: string; value: string; helper?: string; onChange: (v: string) => void;
 }) {
+  const { t } = useTranslation('templates');
   const valid = /^#[0-9A-Fa-f]{6}$/.test(value);
   const id = `color-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
   return (
     <div style={s.field}>
       <label style={s.label} htmlFor={id}>{label}</label>
       <div style={s.colorInputRow}>
-        <input type="color" aria-label={`${label} picker`}
+        <input type="color" aria-label={t('documents.colorPicker', { label })}
           value={valid ? value : '#000000'}
           onChange={(e) => onChange(e.target.value)} style={s.colorSwatch} />
-        <input id={id} type="text" value={value} placeholder="#RRGGBB (blank = default)"
+        <input id={id} type="text" value={value} placeholder={t('documents.colorPlaceholder')}
           spellCheck={false} onChange={(e) => onChange(e.target.value)} style={s.colorHex} />
       </div>
-      <div style={s.presetRow} role="group" aria-label={`${label} presets`}>
+      <div style={s.presetRow} role="group" aria-label={t('documents.colorPresets', { label })}>
         {COLOR_PRESETS.map((c) => (
           <button key={c} type="button" title={c} aria-label={c}
             aria-pressed={value.toLowerCase() === c.toLowerCase()}
@@ -548,12 +668,12 @@ function ColorField({ label, value, helper, onChange }: {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function saveErr(e: unknown): string {
   const anyE = e as any;
-  return anyE?.response?.data?.message || anyE?.message || 'Something went wrong.';
+  return anyE?.response?.data?.message || anyE?.message || i18n.t('templates:documents.somethingWrong');
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 const s: Record<string, React.CSSProperties> = {
-  section: { maxWidth: '900px' },
+  section: {},
   title: { margin: '0 0 var(--space-sm) 0', fontSize: 'var(--font-size-h2, 1.5rem)', fontWeight: 600, color: 'var(--color-text)' },
   subTitle: { margin: 0, fontSize: 'var(--font-size-h4, 1.125rem)', fontWeight: 600, color: 'var(--color-text)' },
   description: { fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)', margin: '0 0 var(--space-lg) 0', lineHeight: 1.5, maxWidth: '640px' },
@@ -576,14 +696,20 @@ const s: Record<string, React.CSSProperties> = {
   // List
   listHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: 'var(--space-lg) 0 var(--space-sm) 0' },
   list: { display: 'flex', flexDirection: 'column' as const, gap: '8px', marginBottom: 'var(--space-lg)' },
-  listRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md, 8px)', background: 'var(--color-surface)' },
-  listInfo: { display: 'flex', alignItems: 'center', gap: '12px' },
+  listRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' as const, gap: '8px', padding: '12px 16px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md, 8px)', background: 'var(--color-surface)' },
+  listInfo: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' as const, minWidth: 0 },
   listName: { fontWeight: 600, color: 'var(--color-text)', fontSize: 'var(--font-size-base)' },
   langTag: { fontSize: 'var(--font-size-xs)', padding: '2px 8px', borderRadius: 'var(--radius-full, 9999px)', border: '1px solid var(--color-border)', color: 'var(--color-text-secondary)' },
   statusTag: { fontSize: 'var(--font-size-xs)' },
   listActions: { display: 'flex', gap: '8px' },
   // Editor
   editor: { border: '1px solid var(--color-border)', borderRadius: 'var(--radius-lg, 12px)', padding: 'var(--space-lg)', background: 'var(--color-surface)', marginTop: 'var(--space-md)' },
+  // Lists on the left at a set width, the open template on the right; side by side when there is room
+  split: { display: 'flex', alignItems: 'flex-start', gap: 'var(--space-lg)', flexWrap: 'wrap' as const },
+  splitList: { flex: '0 0 340px', minWidth: 0, maxWidth: '100%' },
+  splitEditor: { flex: '1 1 480px', minWidth: 0, marginTop: 0 },
+  editorHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-sm)', flexWrap: 'wrap' as const, marginBottom: 'var(--space-md)' },
+  listRowOpen: { borderColor: 'var(--color-primary)', boxShadow: 'inset 3px 0 0 var(--color-primary)' },
   chipArea: { margin: 'var(--space-md) 0', padding: 'var(--space-md)', border: '1px dashed var(--color-border)', borderRadius: 'var(--radius-md, 8px)' },
   chips: { display: 'flex', flexWrap: 'wrap' as const, gap: '6px', marginTop: '8px' },
   chip: { padding: '4px 10px', fontSize: 'var(--font-size-xs)', borderRadius: 'var(--radius-full, 9999px)', border: '1px solid var(--color-accent)', background: 'transparent', color: 'var(--color-accent)', cursor: 'pointer', fontFamily: 'var(--font-family)' },

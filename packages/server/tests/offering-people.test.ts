@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { adminPool } from '../src/db/pool';
 import * as packageService from '../src/services/package.service';
 import * as membershipService from '../src/services/membership.service';
+import { removeTestData } from './helpers/cleanup';
 
 /**
  * Who has an offering (THE-23 item 1): everyone who bought a package or was enrolled in a plan,
@@ -53,7 +54,10 @@ describe('Offering people (THE-23 item 1)', () => {
     );
   });
 
-  afterAll(cleanup);
+  afterAll(async () => {
+    await removeTestData({ businessIds: [BUSINESS_ID] });
+    await cleanup();
+  });
 
   async function cleanup() {
     await adminPool.query('DELETE FROM pkg_redemptions WHERE purchase_id IN (SELECT id FROM pkg_purchases WHERE business_id = $1)', [BUSINESS_ID]);

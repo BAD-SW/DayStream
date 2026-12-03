@@ -1,4 +1,6 @@
 import { CSSProperties, ReactNode, useEffect, useMemo, useRef, useState, Fragment } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import cssStyles from './Table.module.css';
 import {
   ColumnFilter, TableFilters, FilterOption, FilterColumnDef, applyTableFilters, optionsFrom, dayOf,
@@ -18,6 +20,11 @@ interface TableColumn<T> {
   align?: 'left' | 'right' | 'center';
   /** Optional extra style for this column's header cell (e.g. whiteSpace). */
   headerStyle?: CSSProperties;
+  /**
+   * Keep the sort and filter icons beside the label, the label wrapping onto a second line when
+   * the column is narrow, instead of the icons dropping under it (so a row of headers lines up).
+   */
+  headerIconsBeside?: boolean;
   /**
    * The column filter (filter icon beside the sort icon, David 2026-11-02): a list of the
    * column's values or, for dates, a calendar. Found by itself from the data when left out;
@@ -104,7 +111,7 @@ export function Table<T extends Record<string, any>>({
   columns,
   data,
   loading,
-  emptyMessage = 'No data found',
+  emptyMessage,
   onSort,
   clientSort,
   onRowClick,
@@ -134,6 +141,8 @@ export function Table<T extends Record<string, any>>({
   hasMore,
   loadingMore,
 }: TableProps<T>) {
+  const { t } = useTranslation('common');
+  const shownEmptyMessage = emptyMessage ?? t('table.noRows');
   // Sorts so far, newest first: the earlier ones break ties, so rows with the same value keep the
   // order they had (David, 2026-11-04: sorting a column whose rows are all equal reshuffled them).
   const [sorts, setSorts] = useState<{ key: string; order: 'asc' | 'desc' }[]>(initialSort ? [initialSort] : []);
@@ -282,7 +291,7 @@ export function Table<T extends Record<string, any>>({
   }
 
   if (data.length === 0 && !filterRow && !footerRows && !anyFilter) {
-    return <div style={styles.empty}>{emptyMessage}</div>;
+    return <div style={styles.empty}>{shownEmptyMessage}</div>;
   }
 
   // Mobile card mode
@@ -301,7 +310,7 @@ export function Table<T extends Record<string, any>>({
             ))}
           </div>
         ))}
-        {page && totalPages && onPageChange && renderPagination(page, totalPages, onPageChange)}
+        {page && totalPages && onPageChange && renderPagination(page, totalPages, onPageChange, t)}
       </div>
     );
   }
@@ -336,7 +345,7 @@ export function Table<T extends Record<string, any>>({
                     type="checkbox"
                     checked={selectedIds.length === visible.length && visible.length > 0}
                     onChange={toggleAll}
-                    aria-label="Select all rows"
+                    aria-label={t('table.selectAllRows')}
                   />
                 </th>
               )}
@@ -353,19 +362,19 @@ export function Table<T extends Record<string, any>>({
                     aria-sort={sorted ? (sortOrder === 'asc' ? 'ascending' : 'descending') : undefined}
                   >
                     {/* Label, then the sort icon, then the filter icon beside it (David, 2026-11-02). */}
-                    <span style={{ ...styles.headWrap, justifyContent: col.align === 'right' ? 'flex-end' : col.align === 'center' ? 'center' : 'flex-start' }}>
+                    <span style={{ ...styles.headWrap, ...(col.headerIconsBeside ? styles.headWrapBeside : {}), justifyContent: col.align === 'right' ? 'flex-end' : col.align === 'center' ? 'center' : 'flex-start' }}>
                       {col.sortable
-                        ? <button type="button" style={styles.headLabel} onClick={() => handleSort(col.key)}>{col.header}</button>
-                        : <span>{col.header}</span>}
+                        ? <button type="button" style={{ ...styles.headLabel, ...(col.headerIconsBeside ? styles.headLabelBeside : {}) }} onClick={() => handleSort(col.key)}>{col.header}</button>
+                        : <span style={col.headerIconsBeside ? styles.headLabelBeside : undefined}>{col.header}</span>}
                       {col.sortable && (
                         <button type="button" className={cssStyles.headIcon} data-on={sorted || undefined} onClick={() => handleSort(col.key)}
-                          aria-label={`Sort by ${col.header}`} title={`Sort by ${col.header}`}>
+                          aria-label={t('table.sortBy', { column: col.header })} title={t('table.sortBy', { column: col.header })}>
                           <SortIcon dir={sorted ? sortOrder : undefined} />
                         </button>
                       )}
                       {def && (
                         <button type="button" className={cssStyles.headIcon} data-on={on || undefined}
-                          aria-label={`Filter ${col.header}`} title={`Filter ${col.header}`} aria-haspopup="dialog"
+                          aria-label={t('table.filterColumn', { column: col.header })} title={t('table.filterColumn', { column: col.header })} aria-haspopup="dialog"
                           aria-expanded={openFilter?.key === col.key}
                           onClick={(e) => { const anchor = e.currentTarget.closest('th') as HTMLElement; setOpenFilter(openFilter?.key === col.key ? null : { key: col.key, anchor }); }}>
                           <FunnelIcon on={on} />
@@ -382,7 +391,7 @@ export function Table<T extends Record<string, any>>({
             {visible.length === 0 && (
               <tr>
                 <td style={styles.td} colSpan={columns.length + (selectable ? 1 : 0)}>
-                  <div style={styles.empty}>{anyFilter && data.length > 0 ? 'Nothing matches these filters.' : emptyMessage}</div>
+                  <div style={styles.empty}>{anyFilter && data.length > 0 ? t('table.noMatches') : shownEmptyMessage}</div>
                 </td>
               </tr>
             )}
@@ -403,7 +412,7 @@ export function Table<T extends Record<string, any>>({
                         checked={selectedIds.includes(id)}
                         onChange={() => toggleRow(id)}
                         onClick={(e) => e.stopPropagation()}
-                        aria-label={`Select row ${rowIndex + 1}`}
+                        aria-label={t('table.selectRow', { number: rowIndex + 1 })}
                       />
                     </td>
                   )}
@@ -411,7 +420,7 @@ export function Table<T extends Record<string, any>>({
                     <td key={col.key} style={styles.td}>
                       {col.render ? col.render(row[col.key], row) : row[col.key]}
                       {onRowClick && colIndex === columns.length - 1 && (
-                        <span className={cssStyles.rowEditAffordance}>{renderExpanded ? (open ? 'Hide' : 'Details ›') : <>Edit &rsaquo;</>}</span>
+                        <span className={cssStyles.rowEditAffordance}>{renderExpanded ? (open ? t('table.hide') : t('table.details')) : t('table.edit')}</span>
                       )}
                     </td>
                   ))}
@@ -427,7 +436,7 @@ export function Table<T extends Record<string, any>>({
             {onLoadMore && hasMore && (
               <tr ref={sentinel}>
                 <td style={{ ...styles.td, ...styles.more }} colSpan={columns.length + (selectable ? 1 : 0)}>
-                  {loadingMore ? 'Loading more…' : <button type="button" style={styles.moreBtn} onClick={onLoadMore}>Show more</button>}
+                  {loadingMore ? t('table.loadingMore') : <button type="button" style={styles.moreBtn} onClick={onLoadMore}>{t('table.showMore')}</button>}
                 </td>
               </tr>
             )}
@@ -448,12 +457,12 @@ export function Table<T extends Record<string, any>>({
           )}
         </table>
       </div>
-      {page && totalPages && onPageChange && renderPagination(page, totalPages, onPageChange)}
+      {page && totalPages && onPageChange && renderPagination(page, totalPages, onPageChange, t)}
     </div>
   );
 }
 
-function renderPagination(page: number, totalPages: number, onPageChange: (p: number) => void) {
+function renderPagination(page: number, totalPages: number, onPageChange: (p: number) => void, t: TFunction) {
   if (totalPages <= 1) return null;
   return (
     <div style={styles.pagination}>
@@ -462,15 +471,15 @@ function renderPagination(page: number, totalPages: number, onPageChange: (p: nu
         disabled={page <= 1}
         style={styles.pageBtn}
       >
-        ← Prev
+        {t('table.previous')}
       </button>
-      <span style={styles.pageInfo}>Page {page} of {totalPages}</span>
+      <span style={styles.pageInfo}>{t('table.pageOf', { page, total: totalPages })}</span>
       <button
         onClick={() => onPageChange(page + 1)}
         disabled={page >= totalPages}
         style={styles.pageBtn}
       >
-        Next →
+        {t('table.next')}
       </button>
     </div>
   );
@@ -507,6 +516,10 @@ const styles: Record<string, React.CSSProperties> = {
   footerCell: { padding: 'var(--space-sm) var(--space-md)', color: 'var(--color-text)', fontWeight: 'var(--font-weight-bold)' as any, fontSize: 'var(--font-size-sm)', whiteSpace: 'nowrap' },
   // In a narrow column the icons wrap under the label instead of being cut off.
   headWrap: { display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: '2px', width: '100%' },
+  headWrapBeside: { flexWrap: 'nowrap', alignItems: 'flex-start' },
+  // The label wraps between words but never narrower than its longest word, so it cannot slide
+  // under the icons beside it.
+  headLabelBeside: { minWidth: 'min-content', overflowWrap: 'normal', wordBreak: 'normal' },
   headLabel: { border: 0, background: 'none', padding: 0, font: 'inherit', color: 'inherit', textTransform: 'inherit', letterSpacing: 'inherit', cursor: 'pointer', textAlign: 'inherit', whiteSpace: 'inherit', overflowWrap: 'anywhere' },
   more: { textAlign: 'center', color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' },
   moreBtn: { border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text)', borderRadius: 999, padding: '6px 14px', fontFamily: 'var(--font-family)', fontSize: 'var(--font-size-xs)', fontWeight: 600, cursor: 'pointer' },

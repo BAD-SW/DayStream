@@ -1,12 +1,15 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as promotionsService from '../src/services/promotions.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
 let PROMO_ID: string;
 
 describe('Promotions', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
+
   beforeAll(async () => {
     const { rows: bizRows } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status)

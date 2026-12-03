@@ -160,7 +160,7 @@ BEGIN;
   output += buildInsert('svc_services', services, [
     'id', 'business_id', 'category_id', 'name', 'slug', 'description', 'short_description',
     'booking_type', 'status', 'default_duration', 'buffer_before', 'buffer_after',
-    'max_capacity', 'min_advance_booking_hours', 'max_advance_booking_days',
+    'max_capacity',
     'online_booking_enabled', 'requires_dedicated_staff', 'preparation_notes', 'display_order',
     'is_taxable', 'tax_category_id',
   ]);

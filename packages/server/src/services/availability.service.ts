@@ -11,13 +11,13 @@ interface AvailabilityQuery {
   staffId?: string;      // optional: pre-filter to specific staff
   locationId?: string;   // optional: pre-filter to specific location
   variantId?: string;    // optional: override duration from variant
-  /**
-   * Staff booking for a customer: the service's minimum notice does not apply (it is there to stop
-   * customers booking at the last minute). Opening hours, the service's own windows, staff hours,
-   * resources and clashes still apply, and a slot must still be in the future.
-   */
-  skipLeadTime?: boolean;
 }
+
+/**
+ * The most days worked out in one request. Not a booking limit (any future day can be booked):
+ * it keeps one request, for example from the public booking widget, from asking for years of times.
+ */
+const MAX_RANGE_DAYS = 92;
 
 export interface AvailableSlotCombo {
   start_time: string;    // ISO 8601 UTC
@@ -86,7 +86,11 @@ export async function getAvailableSlots(query: AvailabilityQuery): Promise<Avail
  * This is the rich endpoint used by the new multi-filter booking UI.
  */
 export async function getAvailabilityCombinations(query: AvailabilityQuery): Promise<AvailabilityResponse> {
-  const { serviceId, businessId, dateFrom, dateTo, staffId, locationId, variantId, skipLeadTime } = query;
+  const { serviceId, businessId, dateFrom, staffId, locationId, variantId } = query;
+  let dateTo = query.dateTo;
+  const lastDay = new Date(`${dateFrom}T12:00:00Z`);
+  lastDay.setUTCDate(lastDay.getUTCDate() + MAX_RANGE_DAYS - 1);
+  if (!Number.isNaN(lastDay.getTime()) && dateTo > lastDay.toISOString().slice(0, 10)) dateTo = lastDay.toISOString().slice(0, 10);
 
   // 1. Load service config and business timezone
   const { rows: svcRows } = await adminPool.query(
@@ -107,9 +111,6 @@ export async function getAvailabilityCombinations(query: AvailabilityQuery): Pro
   const bufferAfter = service.buffer_after || 0;
   const capacity = service.max_capacity || 1;
   const bookingType = service.booking_type;
-  // 0 means "no minimum notice"; only a missing value falls back to 2 hours.
-  const minAdvanceHours = service.min_advance_booking_hours ?? 2;
-  const maxAdvanceDays = service.max_advance_booking_days || 30;
 
   // 2. Load service availability rules (with scoping)
   const { rows: availRules } = await adminPool.query(
@@ -170,9 +171,8 @@ export async function getAvailabilityCombinations(query: AvailabilityQuery): Pro
   if (needsStaff && eligibleStaff.length === 0) return { timezone: businessTimezone, slots: [] };
 
   // 5. Calculate date boundaries
-  const now = new Date();
-  const earliestSlot = new Date(now.getTime() + (skipLeadTime ? 0 : minAdvanceHours) * 60 * 60 * 1000);
-  const latestDate = new Date(now.getTime() + maxAdvanceDays * 24 * 60 * 60 * 1000);
+  // No minimum notice and no limit on how far ahead (owner, 3 Dec 2026): any time from now on.
+  const earliestSlot = new Date();
 
   // 6. Load existing bookings
   const staffIds = eligibleStaff.map((s: any) => s.user_id);
@@ -330,9 +330,8 @@ export async function getAvailabilityCombinations(query: AvailabilityQuery): Pro
         const slotStart = createDateInBusinessTz(currentDateStr, slotHours, slotMins, businessTimezone);
         const slotEnd = new Date(slotStart.getTime() + duration * 60 * 1000);
 
-        // Enforce lead time and max advance
+        // Not in the past
         if (slotStart <= earliestSlot) continue;
-        if (slotStart > latestDate) continue;
 
         // Determine which staff are eligible for this window
         const windowEligibleStaff = window.staffIds

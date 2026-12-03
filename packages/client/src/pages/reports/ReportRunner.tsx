@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import type { ReportRunResult, ReportExportFormat, ReportColumn } from '@daystream/shared';
 import { Button } from '../../design-system/components/actions/Button';
 import { Table } from '../../design-system/components/data/Table';
@@ -9,6 +10,7 @@ import { useContextManager } from '../../context/ContextManager';
 import * as reportsApi from '../../api/reports';
 import { REPORT_CATALOG } from './reportCatalog';
 import { formatReportValue, columnAlign, isNumericType } from './reportFormat';
+import { formatDay, formatNumber } from '../../utils/format';
 
 function findCatalogEntry(reportId: string) {
   for (const category of REPORT_CATALOG) {
@@ -34,8 +36,11 @@ function buildTableColumns(cols: ReportColumn[], currency: string) {
     sortable: true,
     width: col.width || `${((weightFor(col) / totalWeight) * 100).toFixed(2)}%`,
     align: columnAlign(col),
-    // Headers may wrap: with the sort and filter icons a long header no longer fits one line.
-    headerStyle: { whiteSpace: 'normal' as const },
+    // Headers may wrap: with the sort and filter icons a long header no longer fits one line. The icons
+    // stay beside the label (the label wraps instead), so every header in the row lines up.
+    // Top-aligned (owner, 19 Nov 2026): one- and two-line headers line up along the top.
+    headerStyle: { whiteSpace: 'normal' as const, verticalAlign: 'top' as const },
+    headerIconsBeside: true,
     // Column filter beside the sort icon (David, 2026-11-02): dates get the calendar, the rest a value list.
     filter: (col.filterable === false ? false : col.type === 'date' ? 'date' : 'values') as 'date' | 'values' | false,
     filterLabel: (v: string) => (v === '' ? '' : String(formatReportValue(col.type === 'currency' || col.type === 'number' || col.type === 'percent' ? Number(v) : v, col.type, currency))),
@@ -65,12 +70,13 @@ function buildTableColumns(cols: ReportColumn[], currency: string) {
 
 /** Map a column link descriptor + row id to a detail-page href, or null when
  *  there's no id (so the cell renders as plain text rather than a dead link). */
-function linkHref(link: { to: 'customer' | 'order'; idKey: string }, id: unknown): string | null {
+function linkHref(link: { to: 'customer' | 'order' | 'product'; idKey: string }, id: unknown): string | null {
   if (id == null || id === '') return null;
   const encoded = encodeURIComponent(String(id));
   switch (link.to) {
     case 'customer': return `/customers/${encoded}`;
     case 'order': return `/receipt/${encoded}`;
+    case 'product': return `/offers/merchandise/${encoded}`;
     default: return null;
   }
 }
@@ -97,7 +103,14 @@ function isoToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/** Today in the browser's time zone (yyyy-mm-dd). */
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function ReportRunner() {
+  const { t } = useTranslation('reports');
   const { reportId = '' } = useParams();
   const navigate = useNavigate();
   const { activeContext } = useContextManager();
@@ -106,7 +119,10 @@ export function ReportRunner() {
   const entry = findCatalogEntry(reportId);
 
   const [fromDate, setFromDate] = useState<string>(isoFirstOfMonth());
-  const [toDate, setToDate] = useState<string>(isoToday());
+  // A report 'as of' one date (catalog asOf) shows one date, today by default (the local day), and
+  // runs with From = To = that date.
+  const asOf = !!entry?.asOf;
+  const [toDate, setToDate] = useState<string>(asOf ? localToday() : isoToday());
   const [result, setResult] = useState<ReportRunResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState<ReportExportFormat | null>(null);
@@ -114,30 +130,35 @@ export function ReportRunner() {
   const [filters, setFilters] = useState<TableFilters>({});
   const [groupBy, setGroupBy] = useState<string[]>([]);
 
-  const rangeInvalid = !fromDate || !toDate || fromDate > toDate;
+  const startDate = asOf ? toDate : fromDate;
+  const rangeInvalid = !startDate || !toDate || startDate > toDate;
 
-  const groupableColumns = result?.columns.filter((c) => c.groupable) ?? [];
+  // A report with a fixed grouping offers no Group by options; hidden columns are not shown.
+  const fixedGroupBy = result?.groupBy?.length ? result.groupBy : null;
+  const groupableColumns = fixedGroupBy ? [] : result?.columns.filter((c) => c.groupable && !c.hidden) ?? [];
+  const effectiveGroupBy = fixedGroupBy ?? groupBy;
+  const shownColumns = useMemo(() => result?.columns.filter((c) => !c.hidden) ?? [], [result]);
 
   function toggleGroupBy(key: string) {
     setGroupBy((g) => (g.includes(key) ? g.filter((k) => k !== key) : [...g, key]));
   }
 
   const handleRun = useCallback(async () => {
-    if (!businessId || !reportId || !fromDate || !toDate || fromDate > toDate) return;
+    if (!businessId || !reportId || !startDate || !toDate || startDate > toDate) return;
     setLoading(true);
     setErrorMsg(null);
     try {
-      const data = await reportsApi.runReport(reportId, { start_date: fromDate, end_date: toDate });
+      const data = await reportsApi.runReport(reportId, { start_date: startDate, end_date: toDate });
       setResult(data);
       setFilters({});
       setGroupBy([]);
     } catch {
-      setErrorMsg('Failed to run report. Check that a business is selected and try again.');
+      setErrorMsg(t('runner.runFailed'));
       setResult(null);
     } finally {
       setLoading(false);
     }
-  }, [businessId, reportId, fromDate, toDate]);
+  }, [businessId, reportId, startDate, toDate]);
 
   // Auto-run: generate the report on open and whenever the date range (or the
   // active business/report) changes. A short debounce coalesces the rapid
@@ -155,15 +176,15 @@ export function ReportRunner() {
     if (rangeInvalid) return;
     setExporting(format);
     try {
-      const blob = await reportsApi.exportRunReport(reportId, format, { start_date: fromDate, end_date: toDate });
+      const blob = await reportsApi.exportRunReport(reportId, format, { start_date: startDate, end_date: toDate });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = `${reportId}_${fromDate}_${toDate}.${format}`;
+      link.download = asOf ? `${reportId}_as-of_${toDate}.${format}` : `${reportId}_${fromDate}_${toDate}.${format}`;
       link.click();
       URL.revokeObjectURL(url);
     } catch {
-      setErrorMsg(`Failed to export ${format.toUpperCase()}.`);
+      setErrorMsg(t('runner.exportFailed', { format: format.toUpperCase() }));
     } finally {
       setExporting(null);
     }
@@ -192,11 +213,11 @@ export function ReportRunner() {
   // Grouped view: sections keyed by the selected group-by column values, each
   // with its own subtotals. Only active when at least one groupable column is selected.
   const groups = useMemo(() => {
-    if (!result || groupBy.length === 0) return null;
+    if (!result || effectiveGroupBy.length === 0) return null;
     const totalCols = result.columns.filter((c) => c.total && isNumericType(c.type));
     const map = new Map<string, { label: string; rows: Record<string, any>[]; subtotals: Record<string, number> }>();
     for (const row of filteredRows) {
-      const label = groupBy.map((k) => String(row[k] ?? '—')).join(' · ');
+      const label = effectiveGroupBy.map((k) => String(row[k] ?? '—')).join(' · ');
       let g = map.get(label);
       if (!g) {
         g = { label, rows: [], subtotals: {} };
@@ -207,22 +228,22 @@ export function ReportRunner() {
       for (const col of totalCols) g.subtotals[col.key] += Number(row[col.key]) || 0;
     }
     return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
-  }, [result, filteredRows, groupBy]);
+  }, [result, filteredRows, effectiveGroupBy]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const columns = useMemo(() => (result ? buildTableColumns(result.columns, result.meta.currency) : []), [result]);
+  const columns = useMemo(() => (result ? buildTableColumns(shownColumns, result.meta.currency) : []), [result, shownColumns]);
 
   // Build a footer-cells array (one per column, same order) for a totals row so
   // it renders inside the table and shares the exact column widths.
   function buildFooterCells(label: string, totals: Record<string, number>) {
     if (!result) return [];
-    return buildFooterCellsFor(result.columns, totals, result.meta.currency, label);
+    return buildFooterCellsFor(shownColumns, totals, result.meta.currency, label);
   }
 
   if (!entry) {
     return (
       <div style={styles.page}>
-        <Button variant="ghost" onClick={() => navigate('/reports')}>← Reports</Button>
-        <p style={styles.errorText}>Unknown report: {reportId}</p>
+        <Button variant="ghost" onClick={() => navigate('/reports')}>{t('runner.back')}</Button>
+        <p style={styles.errorText}>{t('runner.unknown', { id: reportId })}</p>
       </div>
     );
   }
@@ -234,39 +255,49 @@ export function ReportRunner() {
     <div style={styles.page}>
       <div style={styles.headerRow}>
         <div>
-          <Button variant="ghost" onClick={() => navigate('/reports')}>← Reports</Button>
-          <h1 style={styles.title}>{entry.title}</h1>
-          <p style={styles.description}>{entry.description}</p>
+          <Button variant="ghost" onClick={() => navigate('/reports')}>{t('runner.back')}</Button>
+          <h1 style={styles.title}>{t(`catalog.report.${entry.id}.title`)}</h1>
+          <p style={styles.description}>{t(`catalog.report.${entry.id}.description`)}</p>
         </div>
       </div>
 
       <div style={styles.controlBar}>
-        <div style={styles.dateField}>
-          <label htmlFor="report-from" style={styles.dateLabel}>From</label>
-          <input
-            id="report-from"
-            type="date"
-            value={fromDate}
-            max={toDate || undefined}
-            onChange={(e) => setFromDate(e.target.value)}
-            style={styles.dateInput}
-          />
-        </div>
-        <div style={styles.dateField}>
-          <label htmlFor="report-to" style={styles.dateLabel}>To</label>
-          <input
-            id="report-to"
-            type="date"
-            value={toDate}
-            min={fromDate || undefined}
-            onChange={(e) => setToDate(e.target.value)}
-            style={styles.dateInput}
-          />
-        </div>
-        {loading && <span style={styles.runningHint}>Running…</span>}
+        {asOf ? (
+          // Always today (owner, 19 Nov 2026): shown, not chosen.
+          <div style={styles.dateField}>
+            <span style={styles.dateLabel}>{t('runner.asOf')}</span>
+            <span style={styles.asOfValue}>{formatDay(toDate)}</span>
+          </div>
+        ) : (
+          <>
+            <div style={styles.dateField}>
+              <label htmlFor="report-from" style={styles.dateLabel}>{t('runner.from')}</label>
+              <input
+                id="report-from"
+                type="date"
+                value={fromDate}
+                max={toDate || undefined}
+                onChange={(e) => setFromDate(e.target.value)}
+                style={styles.dateInput}
+              />
+            </div>
+            <div style={styles.dateField}>
+              <label htmlFor="report-to" style={styles.dateLabel}>{t('runner.to')}</label>
+              <input
+                id="report-to"
+                type="date"
+                value={toDate}
+                min={fromDate || undefined}
+                onChange={(e) => setToDate(e.target.value)}
+                style={styles.dateInput}
+              />
+            </div>
+          </>
+        )}
+        {loading && <span style={styles.runningHint}>{t('runner.running')}</span>}
         {result && groupableColumns.length > 0 && (
           <div style={styles.groupInline}>
-            <span style={styles.groupBarLabel}>Group by</span>
+            <span style={styles.groupBarLabel}>{t('runner.groupBy')}</span>
             {groupableColumns.map((col) => (
               <label key={col.key} style={styles.groupCheck}>
                 <input
@@ -281,18 +312,18 @@ export function ReportRunner() {
         )}
         <div style={styles.spacer} />
         <Button variant="outline" onClick={() => handleExport('csv')} loading={exporting === 'csv'} disabled={!result}>
-          Save as CSV
+          {t('runner.saveCsv')}
         </Button>
         <Button variant="outline" onClick={() => handleExport('pdf')} loading={exporting === 'pdf'} disabled={!result}>
-          Save as PDF
+          {t('runner.savePdf')}
         </Button>
       </div>
 
       {!businessId && (
-        <p style={styles.hint}>Select a business to run this report.</p>
+        <p style={styles.hint}>{t('runner.selectBusiness')}</p>
       )}
       {businessId && rangeInvalid && (
-        <p style={styles.hint}>Choose a From date on or before the To date.</p>
+        <p style={styles.hint}>{t('runner.rangeInvalid')}</p>
       )}
       {errorMsg && <p style={styles.errorText}>{errorMsg}</p>}
 
@@ -302,8 +333,10 @@ export function ReportRunner() {
             <span>{result.meta.businessName}</span>
             <span>
               {result.sections
-                ? `${result.meta.dateRange.start} to ${result.meta.dateRange.end}`
-                : `${filteredRows.length} of ${result.rows.length} rows · ${result.meta.dateRange.start} to ${result.meta.dateRange.end}`}
+                ? t('runner.range', { start: formatDay(result.meta.dateRange.start), end: formatDay(result.meta.dateRange.end) })
+                : result.meta.asOf
+                  ? t('runner.rowsAsOf', { shown: formatNumber(filteredRows.length), count: result.rows.length, total: formatNumber(result.rows.length), date: formatDay(result.meta.dateRange.end) })
+                  : t('runner.rowsRange', { shown: formatNumber(filteredRows.length), count: result.rows.length, total: formatNumber(result.rows.length), start: formatDay(result.meta.dateRange.start), end: formatDay(result.meta.dateRange.end) })}
             </span>
           </div>
 
@@ -315,15 +348,15 @@ export function ReportRunner() {
                 const isLastSection = secIdx === result.sections!.length - 1;
                 return (
                   <div key={section.id} style={{ ...styles.groupSection, ...(isLastSection ? {} : styles.sectionGap) }}>
-                    <div style={styles.groupHeader}>{section.title} <span style={styles.groupCount}>({section.rows.length})</span></div>
+                    <div style={styles.groupHeader}>{section.title} <span style={styles.groupCount}>({formatNumber(section.rows.length)})</span></div>
                     <Table
                       columns={secCols}
                       data={section.rows}
                       clientSort
                       fixedLayout
-                      emptyMessage="No data for the selected range"
+                      emptyMessage={t('runner.noData')}
                       footerRows={hasSecTotals && section.rows.length > 0
-                        ? [{ cells: buildFooterCellsFor(section.columns, section.totals, result.meta.currency, 'Total'), strong: true }]
+                        ? [{ cells: buildFooterCellsFor(section.columns, section.totals, result.meta.currency, t('runner.total')), strong: true }]
                         : undefined}
                     />
                   </div>
@@ -336,22 +369,22 @@ export function ReportRunner() {
                 const isLast = groupIdx === groups.length - 1;
                 const footerRows = [];
                 if (hasTotals) {
-                  footerRows.push({ cells: buildFooterCells('Subtotal', g.subtotals) });
+                  footerRows.push({ cells: buildFooterCells(t('runner.subtotal'), g.subtotals) });
                   // The grand total rides on the last group's table so it shares
                   // that table's exact column widths and stays aligned.
                   if (isLast && filteredRows.length > 0) {
-                    footerRows.push({ cells: buildFooterCells('Grand Total', filteredTotals), strong: true });
+                    footerRows.push({ cells: buildFooterCells(t('runner.grandTotal'), filteredTotals), strong: true });
                   }
                 }
                 return (
                   <div key={g.label} style={styles.groupSection}>
-                    <div style={styles.groupHeader}>{g.label} <span style={styles.groupCount}>({g.rows.length})</span></div>
+                    <div style={styles.groupHeader}>{g.label} <span style={styles.groupCount}>({formatNumber(g.rows.length)})</span></div>
                     <Table
                       columns={columns}
                       data={g.rows}
                       clientSort
                       fixedLayout
-                      emptyMessage="No rows"
+                      emptyMessage={t('runner.noRows')}
                       footerRows={footerRows.length > 0 ? footerRows : undefined}
                     />
                   </div>
@@ -367,15 +400,15 @@ export function ReportRunner() {
               filters={filters}
               onFiltersChange={setFilters}
               filterSource={result.rows}
-              emptyMessage="No data for the selected range"
-              footerRows={hasTotals && filteredRows.length > 0 ? [{ cells: buildFooterCells('Grand Total', filteredTotals), strong: true }] : undefined}
+              emptyMessage={t('runner.noData')}
+              footerRows={hasTotals && filteredRows.length > 0 ? [{ cells: buildFooterCells(t('runner.grandTotal'), filteredTotals), strong: true }] : undefined}
             />
           )}
         </div>
       )}
 
       {!result && !loading && businessId && !rangeInvalid && (
-        <p style={styles.hint}>Generating report…</p>
+        <p style={styles.hint}>{t('runner.generating')}</p>
       )}
     </div>
   );
@@ -390,6 +423,8 @@ const styles: Record<string, React.CSSProperties> = {
   dateField: { display: 'flex', flexDirection: 'column', gap: '4px' },
   dateLabel: { fontSize: 'var(--font-size-xs)', color: 'var(--color-text-secondary)', fontWeight: 'var(--font-weight-medium)' as any },
   dateInput: { fontSize: 'var(--font-size-sm)', padding: '7px 9px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)', background: 'var(--color-surface)', color: 'var(--color-text)', fontFamily: 'var(--font-family)' },
+  // The As of date: plain text, the same height as a date field so the bar keeps its line.
+  asOfValue: { fontSize: 'var(--font-size-sm)', padding: '7px 0', color: 'var(--color-text)', fontFamily: 'var(--font-family)', fontWeight: 'var(--font-weight-medium)' as React.CSSProperties['fontWeight'] },
   spacer: { flex: 1 },
   hint: { color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' },
   runningHint: { color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)', paddingBottom: '9px' },

@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import * as imagesService from '../src/services/service-images.service';
 import { adminPool } from '../src/db/pool';
 import sharp from 'sharp';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -103,6 +104,8 @@ function uploadImage(path: string, imageBuffer: Buffer, token: string, altText?:
 }
 
 describe('Service Images API', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
+
   beforeAll(async () => {
     const { rows: bizRows } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status)

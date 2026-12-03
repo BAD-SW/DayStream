@@ -83,9 +83,9 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
   - [x] ✅ Words on the check-in screens (phone page, kiosk, forms list) held per language and editable per business under Templates > Check-In; the ready-for-you email uses the same wording (no separate template)
   - [x] ✅ Appointment Reminder template (own entry in the Document Type list, with a Time Until Appointment placeholder); plain reminder until the business writes one
   - [x] ✅ Any wording on the check-in screens and in the ready-for-you email can include the customer's first name, service, appointment time and business name (chips in the editor stay visible while scrolling); the entry screen of the kiosk takes the business name only
-  - [x] ✅ Moved to open items (section 18): a screen for the business to set its reminder times
+  - [x] ✅ Moved to open items (section 21): a screen for the business to set its reminder times
   - [x] ✅ Bookings opens on the calendar or the list with the Waiting list, chosen by the business (Settings > System) and, if they wish, by each staff member on their profile (migration 177)
-  - [ ] Verify live with the owner: business setting, staff profile choice, Calendar | List switch
+  - [x] ✅ Verify live with the owner: business setting, staff profile choice, Calendar | List switch (verified 3 Dec 2026, tested repeatedly by the owner)
   - [x] ✅ Manage link in the appointment emails: moved to gap 16 (it needs a customer self-service page first)
 - [x] ✅ Verify live and close with the owner
 
@@ -104,29 +104,107 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [ ] Build
 - [ ] Verify live and close with the owner
 
-## 6. Class scheduling depth (Requirement 6)
-- [ ] Confirm what classes already do (timetable, roster, waitlist promotion, late-cancel rules, pass credits)
-- [ ] Agree requirements and design
-- [ ] Build
-- [ ] Verify live and close with the owner
+## 6. Scheduled events: classes and events as one (Requirement 6)
+- [x] ✅ Confirm what events and classes already do (3 Dec 2026: business scope, calendar, recurrence, paying, running, staff screens, customers; recorded in Requirement 6's current state)
+- [x] ✅ Owner's direction (3 Dec 2026): classes and events are one feature; on the Bookings calendar with a New Event button, no staff Events page; each event set up on its own (staff, place or resource, capacity or none, free or paid); categories in place of types; the service Booking Type replaced; existing data is test data
+- [x] ✅ Agree requirements with the owner (3 Dec 2026: Requirement 6, 21 criteria; the owner may change direction as development goes on)
+- [x] ✅ Design (design.md section 6; reviewed by the owner, 3 Dec 2026)
+
+### 6.1 Stage 1: Foundation (criteria 3-9 and 11-17; design 6.2-6.6)
+- [x] ✅ Migration 203: evt_events business, category, place, capacity (no limit), registration, check-in, free, headcount; evt_categories; evt_event_staff; evt_event_resources; old columns and tables removed; test data cleared
+- [x] ✅ Server: every event route and query by business, under the Bookings permissions; categories in place of types; staff and resources on the event; headcount and people at the door; types, recurring templates, series, facilitators, the public calendar and the summary report removed; check-in by reference tied to its event, a transfer only to a customer of the business; tests/events-workshops, event-archive, event-change and customer-events rewritten (77 tests)
+- [ ] Server: busy times (appointments and events) used by availability, the booking checks and event saving; clash warnings
+- [ ] Server: the calendar returns events
+- [ ] Client: the calendar draws events (staff columns, Events column, strip for events without staff, Week and Month chips, filter pills, "+" offers New Event)
+- [ ] Client: New Event and the event window (details, who's coming, waiting list, messages, history, actions)
+- [ ] Client: event categories in Business Setup; the staff Events pages, route and menu entry removed
+- [ ] Tests: business scope, clash checks both ways, the calendar's events, registration and check-in settings
+- [ ] Verify stage 1 live with the owner
+
+### 6.2 Stage 2: Repeating (criterion 10; design 6.7)
+- [ ] Migration: evt_schedules (business, the event settings to copy, staff, resources and ticket prices, weekdays, every N weeks, start time, length, starts on, ends never / on a date / after N sessions, made until, status) with RLS; evt_events schedule_id, occurs_on and changed_from_schedule
+- [ ] Server: create, read, change and end a schedule (Bookings permissions, by business); its settings checked as an event's are
+- [ ] Server: make a schedule's sessions in the business's time zone, copying its settings, staff, resources and ticket prices; saving a schedule makes its first sessions at once
+- [ ] Server: a daily job (event_schedules) makes sessions up to 12 weeks ahead and moves made until forward
+- [ ] Server: change or cancel this session only (marked as changed from the schedule, so later schedule changes leave it)
+- [ ] Server: change this and later sessions (the schedule changes from that date, split in two when earlier sessions differ; later sessions without registrations are made again; sessions with registrations are changed in place and their people told)
+- [ ] Server: cancel a schedule from a date, cancelling its later sessions with the refunds of a cancelled event
+- [ ] Server: clash warnings for a schedule's sessions (staff and resources), listed before it is saved
+- [ ] Client: Repeat in the event window (weekdays, every N weeks, ends never / on / after), with the sessions it will make
+- [ ] Client: changing or cancelling a repeating session asks "this session" or "this and later sessions"
+- [ ] Client: repeating sessions marked on the calendar
+- [ ] Tests: weekdays and every N weeks, the three endings, the 12-week horizon and the job, time zone, this session, this and later (with and without registrations), cancelling from a date
+- [ ] Verify stage 2 live with the owner
+
+### 6.3 Stage 3: Services (criteria 1 and 2; design 6.8)
+- [ ] Migration: svc_services needs_staff (resource services set to no staff); max_capacity read as people at the same time; existing Group services removed (test data)
+- [ ] Server: availability and the booking checks use needs staff, the required resources and people at the same time; the Group sessions logic removed
+- [ ] Server: booking_type removed from the service API, the calendar, the booking widget, service templates, the catalogue, imports and export (71 uses)
+- [ ] Migration: booking_type dropped once nothing reads it
+- [ ] Client: Service Details shows Needs a staff member, Resources and People at the same time in place of the Booking Type; the Add service window the same
+- [ ] Client: New Appointment, the calendar, the booking widget and the package steps read the new settings (24 uses)
+- [ ] Tests: a service without staff booked on its resource; a service for several people at the same time; a service with staff and a resource; every existing booking test still passing
+- [ ] Verify stage 3 live with the owner
+
+### 6.4 Stage 4: Paying (criterion 9; design 6.9)
+- [ ] Migration: a package item and a membership plan item can name an event category; evt_registrations benefit_use_id
+- [ ] Server: a package or membership covers an event of its category: held when the customer registers, used when the event takes place or the place is paid, released by a cancellation within the rules
+- [ ] Server: an event's prices: ticket prices (as today), drop-in at the door, a class pass or package, membership credits; what a customer may use is shown with the event
+- [ ] Server: drop-in: checking in someone with nothing paid opens Checkout for the event line
+- [ ] Server: promo codes on an event line, as on any other line
+- [ ] Client: Package and membership plan items can choose an event category
+- [ ] Client: the event window's prices; registering a customer shows what they can pay with (ticket, pass, package, credits)
+- [ ] Client: Check in with nothing paid goes on to Checkout
+- [ ] Tests: a pass used and given back; membership credits within their allowance window; drop-in at check-in; a promo code on an event line; refunds of each
+- [ ] Verify stage 4 live with the owner
+
+### 6.5 Stage 5: Running (criteria 17-20; design 6.10)
+- [ ] Server: today's registrations of events with check-in in the check-in screens, the kiosk and the customer's phone check-in, beside their appointments
+- [ ] Server: waiting list: when a place opens, the next person is offered it by email and in-app and their place held (a business setting, 4 hours by default); a job passes an offer not taken to the next person; the group size kept on the waiting-list entry
+- [ ] Server: a staff cancellation refunds through the same path as a customer's
+- [ ] Server: late-cancel and no-show rules for events (a fee, or keeping the pass or credit) as business settings beside the appointment ones; a job marks no-shows after an event with check-in ends, never for an event without check-in
+- [ ] Server: messages: confirmation on registering, reminders at the business's Appointment reminders times, and the change and cancellation notices, through the email queue with event email templates; the unfinished messages in event-communications.service.ts replaced
+- [ ] Client: check-in screens and kiosk list event places
+- [ ] Client: the waiting list in the event window shows offers and when they run out
+- [ ] Client: Business Settings: the event waiting-list hold and the late-cancel and no-show rules for events
+- [ ] Client: Business Setup → Templates: the event email templates (confirmation, reminder, change, cancellation, waiting-list offer)
+- [ ] Tests: check-in from each screen; an offer sent, held, passed on and taken; a staff cancellation refunded; late-cancel and no-show rules with a fee and with a pass; each message queued once, and never for an event without registration
+- [ ] Verify stage 5 live with the owner
+
+### 6.6 Stage 6: Customers (criterion 21; design 6.11)
+- [ ] Client: the customer's event pages read events by business, with the new place, capacity, free or paid, and registration settings; an event without registration shows "just come"
+- [ ] Server and client: the booking widget gets an Events step: the business's upcoming events by category, registering and paying as on the customer's pages
+- [ ] Server and client: a website events block for the business's pages (CMS), listing upcoming events by category with a link to register
+- [ ] Tests: what a customer may see (their businesses only), registering a free and a paid event from the widget, the website block's events
+- [ ] Verify stage 6 live with the owner and close gap 6
 
 ## 7. Retail inventory (Requirement 7)
-- [ ] Confirm current state and agree requirements
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ✅ Confirm current state (products and flat variants with SKU and price only; no stock, cost, supplier, reorder level or location; sales and refunds change no stock; AP not linked to products; no stock reports; COGS account unused)
+- [x] ✅ Requirements agreed with the owner (15 Nov 2026): everything missing, plus quantity on hand while an order is put together; in-person sales only, no online orders or shipping
+- [x] ✅ Design written (design 7)
+- [x] ✅ Owner decided: never more than is on hand; a larger quantity is limited to what is on hand, the rest of the order is unaffected
+- Build (design 7.6)
+  - [x] ✅ Migration 180, stock service (movements, average cost), product fields and Stock tab, opening stock by count
+  - [x] ✅ Sale and refund movements; quantity on hand and warnings at Checkout; order location; stock checked before a walk-in card is charged
+  - [x] ✅ Adjust, count and transfer on the product's Stock card (migration 181 for transfers; owner, 18 Nov 2026: no separate Inventory page)
+  - [x] ✅ Purchase orders, receiving, vendor bills (migration 182, account 1300 Inventory; Accounting > Purchase Orders and the order page; email to vendor or mark as sent; receive in parts; bill what was received)
+    - [x] ✅ A purchase order line's quantity starts at the reorder quantity of the product (or variant) at the delivery location, else 1 (owner, 19 Nov 2026)
+    - [x] ✅ A purchase order's bill is approved when it is created, ready to pay (owner, 19 Nov 2026)
+    - [x] ✅ Purchase Order document type in Settings > Templates (owner, 18 Nov 2026); the vendor email uses it, with a built-in layout when there is no template; replies go to the business
+  - [x] ✅ Low-stock notification (owner, 19 Nov 2026: an automated process sends a low_stock notification; the list itself is a report, below); accounting postings (migration 183: 5100 Inventory Adjustments, 3900 Opening Balance Equity; cost of sales with the order journal, returns, counts, adjustments, opening stock)
+  - [x] ✅ Inventory reports (owner, 18 Nov 2026), a new Inventory category in Reports (owner, 19 Nov 2026) with the usual filters and export
+    - [x] ✅ Stock on Hand & Value: as of today; grouped by location; product, variant, on hand, reorder at, cost price, average cost, stock value, retail price, retail value, margin and margin % (owner, 19 Nov 2026: no SKU, barcode, supplier, status or category)
+    - [x] ✅ Low Stock: as of today; grouped by location; every item at or below its reorder level, with on hand, reorder level, reorder quantity, on order, cost price and reorder cost (owner, 19 Nov 2026)
+    - [x] ✅ Stock Movements: From and To; grouped by location; every stock change with date, movement, reason, change, unit cost, value, on hand after and who (owner, 19 Nov 2026)
+    - [x] ✅ Report screen: a report can be as of a date (shown, not chosen), always grouped (no Group by options), with hidden columns; headers top-aligned with their icons beside them; the column filter window is solid
+  - [x] ✅ Requirement 7 brought in line with what was built (criteria 5 to 10; owner, 19 Nov 2026)
+- [x] ✅ Verify live and close with the owner (Checkout stock limit, Stock card, purchase orders to bills, accounting entries, low stock and the inventory reports; closed 19 Nov 2026)
 
 ## 8. Staff mobile app (Requirement 8)
-- [ ] Confirm current state and agree requirements
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 1, with its tasks and notes (owner, 3 Dec 2026)
 
 ## 9. Video hosting and livestream (Requirement 9)
-- [ ] Confirm current state (course authoring, paid access) and choose a video provider
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 2, with its tasks and notes (owner, 3 Dec 2026)
 
 ## 10. Payroll payout (Requirement 10)
 - [ ] Confirm whether payout or filing exists, and choose build vs payroll provider
@@ -135,30 +213,63 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [ ] Verify live and close with the owner
 
 ## 11. Multi-language (Requirement 11)
-- [ ] Tracked: finished in Phase 44
+- [x] ✅ Confirm current state and agree the model with the owner (24 Nov 2026; recorded in Phase 44 requirements)
+- [x] ✅ Tracked: finished in Phase 44 (closed with the owner, 25 Nov 2026)
 
 ## 12. AI assistant and receptionist (Requirement 12)
-- [ ] Tracked: finished in Phase 21
+- [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 3, with its tasks and notes (owner, 3 Dec 2026)
 
 ## 13. Integrated phone (Requirement 13)
-- [ ] Choose a telephony provider and agree requirements
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 4, with its tasks and notes (owner, 3 Dec 2026)
 
 ## 14. Tips (Requirement 14)
 - [x] ✅ Confirm current state (no tip support; order total, charge, receipt, ledger, commission, payroll and refunds recorded in requirements.md)
-- [ ] Agree requirements with the owner (who gets the tip, when it is offered, cash tips, payout, refunds)
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ✅ Requirements agreed with the owner (19 Nov 2026): off by default; offered at Checkout; one payment; cash tips a setting; Tips Payable; split by service value or evenly, as the business chooses, changeable before payment; Tips report; card and other electronic tips included in the pay run of their period (owner, 19 Nov 2026), cash tips handed over at the time; refunds
+- [x] ✅ Design written (design 14)
+- Build (design 14.8)
+  - [x] ✅ Migration 185, settings, tips service, Checkout tip panel and payment, receipt
+  - [x] ✅ Journal, refunds, payroll, Tips report
+  - [x] ✅ Suggested tips before tax (default) or including tax, a setting (migration 186); receipt items before tax with Tax and Tip lines, matching Checkout (owner, 22 Nov 2026)
+  - [x] ✅ Tip pool for tips with no staff member on the order (migration 187): Accounting > Payroll > Tip Pool, shared by hand, by hours clocked in or evenly among staff clocked in; cash journal on sharing; Tip pool section in the Tips report (owner, 22 Nov 2026)
+  - [x] ✅ The tip follows the order before payment (migration 188): a percentage tip is worked out again when lines, promo or credits change; a typed tip is kept; no lines, no tip; a split by hand is dropped when the staff change (owner, 23 Nov 2026)
+  - [x] ✅ Tip slider at Checkout from no tip to the highest percentage, starting at the business's default; settings for the default and the highest (migration 189) (owner, 23 Nov 2026)
+  - [x] ✅ A service paid at reservation shown at the visit, read only: tipped on, shared with its staff, not charged or posted again, on the visit's receipt with the earlier payment taken off (owner, 23 Nov 2026)
+- [x] ✅ Verified and closed with the owner (23 Nov 2026)
 
-## 15. Service and product add-ons (Requirement 15)
+## 15. Service add-ons (Requirement 15)
 - [x] ✅ Confirm current state (no add-on support; extras are sold only as separate checkout lines)
-- [ ] Agree requirements with the owner (an add-on that uses a product depends on gap 7, inventory)
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ✅ Agree requirements with the owner (owner 23 Nov 2026: ad hoc and product add-ons, priced per service, no extra time, chosen by staff and online, charged on top of a membership or package unless the package includes them; changed 24 Nov 2026: added on the service like an option, a name, a description and a price, no product add-ons)
+- [x] ✅ Design (design.md section 15, agreed with the owner 23 Nov 2026)
+
+### 15.1 Add-ons and services
+- [x] ✅ Migration 196: svc_addons, svc_service_addons, apt_booking_addons, order line link and 'add_on' type, package item add-on
+- [x] ✅ Add-ons service and routes (list, create, edit, archive; what a service offers, with prices)
+- [x] ✅ Service Details → Add-ons: rows like the options, Add Add-on (name, description, price), edit and delete; saved with the page's Save changes (owner, 24 Nov 2026; replaces an Offerings → Add-ons tab with a shared list and product add-ons)
+- [x] ✅ Migration 197: each add-on on its service with its price; product columns and the per-service price table dropped
+
+### 15.2 Appointments
+- [x] ✅ Booking create and update with add-ons (checked against the service, name and price kept); history entries ("Add-ons: none → Hot stones")
+- [x] ✅ Appointment window: add-on chips under the option (price, paid); changing the service drops what it does not offer and says so
+- [x] ✅ Price quote and price summary lines
+
+### 15.3 Checkout
+- [x] ✅ Order lines for add-ons, taxed like the service, credited to the service's staff
+- [x] ✅ Open order follows add-on changes; an add-on line removed at Checkout is taken off the appointment; paid at reservation: new add-ons on the visit's order
+- [x] ✅ Journal and refunds for 'add_on' (Service Revenue); revenue, staff performance and commission count it with services; receipt
+
+### 15.4 Packages
+- [x] ✅ Package item can be an add-on (package screen, customer's Packages tab); benefit engine target 'add_on' (packages only, never a membership); an add-on line is paid from the appointment's package when it includes it, in the price shown while booking and at Checkout
+
+### 15.5 Showing them
+- [x] ✅ Calendar blocks and Bookings list ("Sport Massage +", the add-ons on hover; owner, 24 Nov 2026); appointment emails show the service with its add-ons (confirmation, reminder, change, cancellation)
+- [x] ✅ Booking widget: add-ons after the option; summary and simulated payment include them
+
+- [x] ✅ A paid add-on can be removed (owner, 24 Nov 2026): clicking it in the appointment window asks for the refund (to the payment, as account credit, or none with an alternative given) and a reason; refunded first, then taken off; recorded in the history (`PUT /v1/bookings/:id/addons/:bookingAddonId/remove`). The same from Checkout: a Remove button on each add-on line of "Paid at reservation" opens the refund choice; an order partly refunded still counts as paid (card, tip base, change rules, receipt)
+
+- [x] ✅ Calendar blocks show "Sport Massage +" like the appointment list (the add-ons on hover); Service Details → Variants to the style guide: "Add variant", edit and delete buttons 44 by 44 with spoken labels (owner, 24 Nov 2026)
+
+### 15.6 Close
+- [x] ✅ Verify live and close with the owner (24 Nov 2026)
 
 ## 16. Customer self-service (Requirement 16)
 - [x] ✅ Confirm current state (booking widget with simulated payment, My Bookings with cancel, events, personal links for forms and check-in; profile routes with no page; no account page, change password, reschedule, manage link, order or membership views)
@@ -169,30 +280,88 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 
 ## 17. Starter templates (Requirement 17)
 - [x] ✅ Confirm current state (no template is created for a new business; a missing template gives a bare email)
-- [ ] Agree requirements with the owner (which types, wording and languages, existing businesses, how a starter is marked)
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ✅ Agree requirements with the owner (24 Nov 2026: system templates in a Templates tab of System Configuration; businesses see them read only and duplicate to customise; used when a business has none of its own; the five plain-text customer emails get document types; other languages later)
+- [x] ✅ Design (design.md section 17, agreed with the owner 24 Nov 2026)
+
+### 17.1 System templates
+- [x] ✅ Migration 198: sys_document_templates, the copy link on business templates, starter wording for every type (not active; worded so an empty phone or address reads well)
+- [x] ✅ System template service and platform administrator routes; business routes to list the active system templates and duplicate one
+
+### 17.2 Sending
+- [x] ✅ selectTemplate falls back to the active system template when the business has none of its own; dates and times in emails now in the business's time zone (they were in the server's)
+- [x] ✅ Five new document types in the catalog and the sending path (rescheduled, three event emails, task reminder); the reschedule notification queued with the full appointment data
+
+### 17.3 Screens
+- [x] ✅ System Configuration → Templates tab (the Document Templates editor in system mode)
+- [x] ✅ Business Templates page: system templates read only (Preview, Duplicate into an inactive "Copy of …" opened in the editor); a note says which template the business's emails of the type use
+
+- [x] ✅ Preview and Save at the top of the template editor too (owner, 24 Nov 2026)
+- [x] ✅ System templates listed above the business's own
+- [x] ✅ Lists at a set width on the left, the open template or form on the right (stacked on a narrow screen); the open row highlighted; Preview and Save at the top of the editor, only New Template above the list; opening another row with unsaved changes asks first (owner, 24 Nov 2026)
+
+### 17.3a Forms, charts and check-in wording (owner, 24 Nov 2026: system templates are not limited to emails)
+- [x] ✅ Migration 199: sys_form_templates (forms and chart templates), the copy link on business forms, sys_check_in_texts; starters: health intake, consent and waiver, treatment note (not active)
+- [x] ✅ System Configuration → Templates offers the same 20 types as a business (Forms, Charts, Check-In added)
+- [x] ✅ System forms and charts built with the business's form builder (no services or renewal, those are each business's); a business sees the active ones read only, with Preview and Duplicate (an inactive copy applying to nothing, opened in the builder)
+- [x] ✅ Platform check-in wording: built-in, then the platform's, then the business's own; the business's screen shows the platform's wording as each piece's default
+
+### 17.4 Close
+- [x] ✅ Verify live and close with the owner (24 Nov 2026)
 
 ## 18. Appointment history (Requirement 18)
 - [x] ✅ Confirm current state (status history recorded in most places but not shown; other edits not recorded; no source of a change; the automatic no-show records no person)
-- [ ] Agree requirements with the owner (where the history is shown, who may see it, what customers see, older appointments)
+- [x] ✅ Requirements agreed with the owner (23 Nov 2026): a History section on the appointment, for staff who may see it, not for customers; older appointments show what was recorded
+- [x] ✅ Design written (design 18)
+- Build (design 18)
+  - [x] ✅ Migration 192 (history columns, entries that cannot be changed), history service with who and where per request and per job
+  - [x] ✅ Recorded: created, every status change, field changes before and after, payments; automatic no-shows with their rule
+  - [x] ✅ History endpoint and the appointment's History section; anonymising
+  - [x] ✅ Fixed with it: a payment no longer undoes a check-in (confirming applies only to a pending appointment)
+  - [x] ✅ History shown as a table, one line per entry (owner, 23 Nov 2026)
+  - [x] ✅ Long-term storage (migration 193): history of appointments past 12 months moved to file storage (S3), one file per appointment, read with the recent history (owner, 23 Nov 2026)
+  - [x] ✅ Per-tenant schedule (migration 194): the tenant sets the run time, time zone and months on its Processes page; every tenant starts with it on (owner, 23 Nov 2026)
+- [x] ✅ Verified and closed with the owner (23 Nov 2026)
+
+## 19. Paying with a membership or package (Requirement 19)
+- [x] ✅ Confirm current state (memberships read from the old mem_* tables, so not recognised; one package only, on the "Charged at reservation" step; nothing at Checkout; no usage counted; nothing given back on cancel)
+- [x] ✅ Requirements and design written from the owner's description (15 Nov 2026)
+- [x] ✅ Owner agreed the requirements and design, with tips on what a membership or package paid (criteria 10 and 11) (23 Nov 2026)
+- Build (design 19.7)
+  - [x] ✅ Migration 190 and benefits service (what covers; held, used, released), replacing the mem_* pricing reads
+  - [x] ✅ Benefits endpoint; booking create and update hold the chosen benefit; cancel releases it
+  - [x] ✅ New Appointment: Pay with membership or package, preselected; price box, payment step and quote follow it
+  - [x] ✅ Checkout: benefit per line, change, used on completion; refund releases; receipt; tips on the normal price; Paid at reservation shows what paid
+  - [x] ✅ Found in testing (23 Nov 2026): packages sold at Checkout given to the customer (migration 191); customer Packages tab; no payment step or card when a membership or package pays; default order (membership, then earliest-expiring package); only usable ones listed; allowances counted on the appointment's day; appointment's service line kept at Checkout and services addable
+- [x] ✅ Verified and closed with the owner, including tips on what a membership or package paid (23 Nov 2026)
+
+## 20. Features per business, set by the tenant (Requirement 20)
+- [x] ✅ Confirm current state (flags set for the whole platform on Configuration > Feature Flags; a tenant override table and API exist with no screen; no business level; most server routes do not check flags)
+- [ ] Agree requirements with the owner (which features, defaults, what happens to data when a feature is switched off, link to the tenant's pricing)
 - [ ] Design
 - [ ] Build
 - [ ] Verify live and close with the owner
 
-## 19. Open items raised along the way
-- [ ] Decide: add a minimum-notice field to the service edit screen (today it can only be set when the service is created)
-- [ ] Decide: should the chart feature be renamed for other industries (for example Service records or Job cards)?
-- [ ] Decide: should technicians see the Inbox?
-- [ ] Decide: add a screen for the business to set its reminder times (today the times come from the business, tenant or system setting, default 24 hours and 2 hours before)
+## 21. Open items raised along the way
+- [x] ✅ Decided (owner, 3 Dec 2026): no minimum notice or booking-ahead limit at all. A customer booking online can book any free time, like staff (walk-ins take the first free time; some businesses book repeat visits months ahead). The two service settings (2 hours, 30 days, never on a screen in use) removed with their checks (migration 202), and the unused /services/new page deleted
+- [x] ✅ Removed the minimum-notice and booking-ahead limits (availability, booking, booking rules, service API, seed and export, migration 202, tests) and the unused /services/new page; one request for booking times covers at most 92 days (a guard on the work, not a booking limit)
+- [x] ✅ Decided (owner, 3 Dec 2026): the chart feature is called "Service record" for every business (Spanish "Registro de servicio"); every label, message and role hint renamed in English and Spanish (the Spanish used to say "gráfico", a graph); Chart of Accounts in Accounting unchanged. Code names (charts tables, routes, permissions) unchanged
+- [x] ✅ Decided (owner, 3 Dec 2026): every staff role sees and uses the Inbox (role-based security to be designed later); technicians, therapists and trainers can be assigned and mentioned; the Inbox settings stay with owners and managers, and which roles are told about each event stays in Settings → Inbox
+- [x] ✅ Decided and built (owner, 3 Dec 2026): Settings → System → Reminders; Add reminder adds a row of so many hours or days before the appointment, any number of them, or none (no reminders); no limit on how many or how far ahead; until the business saves its own the tenant's or the standard 24 and 2 hours apply; saving redoes the queued reminders of upcoming appointments without repeating one already sent (GET/PUT /admin/businesses/:id/reminders; tests/reminder-times.test.ts)
 - [x] ✅ Removed the hidden 08:00-20:00 hours of a service without an availability rule; such a service now follows the location hours, staff availability and resources. Opening hours now also apply to services without staff (they were only checked with the staff)
 - [x] ✅ Availability checks aligned (14 Nov): when a time can be booked, location hours, the service's own availability rules, staff availability and resource schedules are all checked, both in the booking times offered and when a booking is saved; nothing set up for a location, staff member, resource or service means no limit; a resource marked Available 24/7 ignores its schedule (closures still apply); a closing time of 23:59 counts as the end of the day
 - [x] ✅ The server test of the automatic no-show was limited to its own business (it had marked bookings of the real business as No-Show; four were restored)
-- [ ] Fix: the server tests run against the development database and leave about 24 test businesses and their data behind; give the tests their own database, or have them clean up
-- [ ] Decide: should late appointments be marked No-Show automatically (a business setting, off by default)? Today nothing runs it; staff mark No-Show, helped by the red button after 15 minutes
+- [x] ✅ Fixed (owner, 3 Dec 2026: the tests clean up after themselves, no separate test database): tests/helpers/cleanup.ts removes a test's businesses, tenants, users and customers with everything that points at them (from the database's foreign keys; never the seed tenant, business or fixed-id users); 65 test files call it when they finish; tests that borrowed another file's customer or business use their own or the oldest one. A full run now leaves nothing behind. One-time clean-up after a backup (daystream_dev-2026-12-02T10-36-22.dump in the user's daystream-backups folder): the 74 old test businesses (removed by the tests' own clean-up on their first run) and 22 test tenants; kept: Spain DMA SRL, Sally's Locks, Transcend Health, DayStream and the US-* tenants. Left: 17 fixed-id test staff logins the tests create again on every run
+- [x] ✅ Decided (owner, 3 Dec 2026): late appointments stay manual (staff mark No-Show, helped by the red button after 15 minutes); nothing is marked automatically
+- [x] ✅ Appointments that were never finished stay in the staff Appointments pane of Bookings even when they are in the past, in the same list in date order (no separate group), so staff can see and clear them up: everything before the chosen days that is not completed, cancelled or a no-show (GET /bookings open_before, staff only)
+- [x] ✅ Verify live with the owner: Appointment reminders setting; earlier unfinished appointments in the Appointments pane (verified 3 Dec 2026; the owner cleared up the appointments that had dropped off the list)
+- [x] ✅ Two orders were created when Checkout opened (the page loaded twice in development, and two orders made at once got the same number): Checkout reuses an order being created, and the server numbers orders and opens a booking's checkout one at a time
+- [x] ✅ Reports page: each person puts the report categories in their own order by dragging a category by its handle (or with the keyboard), saved on their profile and used every time; Reset order goes back to the standard order (owner, 19 Nov 2026; migration 184, usr_preferences)
+- [x] ✅ Reports category order verified live with the owner (19 Nov 2026)
+- [x] ✅ Bills could not be paid: every bill starts as draft and payment needs it approved, but the Bills tab had no Approve. Bills now have Approve (draft, pending, or overdue and never approved), then Record Payment; an approved bill past its due date (overdue) can still be paid. A form's error on the Accounting page shows on its own line under its buttons
+- [x] ✅ Considered addressed by the owner (19 Nov 2026), no clean-up: the extra open Checkout orders left by the duplicate-order bug in the development data (176 orders across all dev businesses share an order number with another, back to ORD-2026-0004; 110 are open, many with a line on them)
+- [x] ✅ Duplicate purchase orders from the Save draft bug: PO-0003 to PO-0006 cancelled by the owner; PO-0001 (a copy of PO-0002) cancelled (owner, 19 Nov 2026)
 
-## 20. Clean-up of the booking workflow (after the New Appointment and calendar changes)
+## 22. Clean-up of the booking workflow (after the New Appointment and calendar changes)
 Not gap work: fixes found while testing the booking workflow (owner, 14 Nov 2026).
 - [x] ✅ Reservation Payment Rule on the service (Service Details: Not required / Taken but not charged / Charged at reservation; migration 178)
 - [x] ✅ No card required: New Appointment skips the payment step; the button reads Save reservation
@@ -200,8 +369,12 @@ Not gap work: fixes found while testing the booking workflow (owner, 14 Nov 2026
 - [x] ✅ Card required (option A, owner 14 Nov 2026): card step in New Appointment (saved cards or a new one, customer agreement, nothing charged); card stored on the booking (migration 179) and checked on the server; walk-ins need no card; Checkout offers the booking's card first; a no-show fee uses it first; the calendar's quick popup sends these services on to the full window
 - [x] ✅ Adding a card opens the card form at once (no Continue button), in New Appointment, Checkout and Take payment
 - [x] ✅ A stored Stripe customer that does not exist in the connected Stripe account is replaced when a card is added (it came with imported test data and stopped every new card for that customer)
-- [ ] Verify Reservation Payment Rule live with the owner (No card required, Card required)
-- [ ] Decide: remove the imported sample cards and Stripe customer ids of Transcend Health (13 cards, 7 customers), which do not exist in the connected Stripe account and cannot be charged
+- [x] ✅ Verify Reservation Payment Rule live with the owner (No card required, Card required): verified 26 Nov 2026, all three rules; when a card is required the payment step offers the card on file or a new card
+- [x] ✅ No-show fee at the owner's discretion (owner, 23 Nov 2026): the No-show dialog (Bookings list and appointment window) shows the fee and the card it would go to, or that there is no card on file, with Charge or No charge; after marking, staff are told what happened (charged to which card, not charged and why, waiting as an open order with Collect now); a waived fee is recorded in the history and on the no-show record (criteria 10 and 11). It used to say "charged to their card on file" when there was none and report nothing
+- [x] ✅ No No-show on a walk-in (owner, 23 Nov 2026): the button is not shown on the Bookings list or in the appointment window, the server refuses it, and both automatic no-show functions skip walk-ins (criterion 12)
+- [x] ✅ No-show on an appointment reserved with a membership or package (owner, 23 Nov 2026): charged to it, never to a card (the held allowance is used; a package use is noted "No-show"); No charge gives it back; the dialog names the membership or package (criterion 13)
+- [x] ✅ Verify the No-show dialog live with the owner (card on file, no card, No charge, package or membership, no button on a walk-in): verified 26 Nov 2026, along with the No-show button turning red once the appointment is overdue
+- [x] ✅ Removed the imported sample cards and Stripe customer ids of Transcend Health that do not exist in the connected Stripe account (owner, 26 Nov 2026): each checked against Stripe first; 4 still left (James Miller's Visa, Sofia Blanco's Mastercard, David Vance's ACH and George Kerr's SEPA account) marked removed, Sofia Blanco's Stripe customer id deleted; no booking held them; development data only, by a one-off script
 - [x] ✅ Paying or holding while booking is by card or bank account (SEPA / ACH direct debit) only: the payment step offers Card on file, New card and Bank account (saved, or added through the direct-debit form); Cash, Check, Gift card, Other and Pay later are only at Checkout (refused by the server too). The old "Bank transfer" tile was a free-text reference, not a direct debit, and is gone. Card required accepts a saved bank account as well as a card
 - [x] ✅ One step 4 for "Taken but not charged" and "Charged at reservation": what it costs on the left; on the right Card on file, New card and Bank account, a new card or bank account entered in place (a walk-in's new card still opens the card form after Confirm)
 - [x] ✅ New Appointment shows the price (lines, tax, total, and when it is paid) as soon as a service and option are chosen, for every Reservation Payment Rule; it follows the customer (member prices), option and number of people. Add-ons (gap 15) will add lines here
@@ -212,10 +385,13 @@ Not gap work: fixes found while testing the booking workflow (owner, 14 Nov 2026
 - [x] ✅ The calendar has New Sale and Orders again (page header, as on the list)
 - [x] ✅ One New / Edit Appointment screen, always the page (/bookings/new, /bookings/:id/edit): the calendar no longer opens it as a window; closing or saving goes back where it was opened from (the calendar on the same day, view and columns, or the list) with the saved message
 - [x] ✅ Calendar and New / Edit Appointment on the design system: font sizes, weights, spacing, corner rounding, shadows and buttons from the standard tokens (they were fixed pixel values copied from the design mock); no fixed colours left
-- [ ] Verify Charged at reservation and Taken but not charged live with the owner
-- [ ] Decide: show and change the held card on an existing appointment (the server accepts a change; no screen yet besides Checkout)
+- [x] ✅ Verify Charged at reservation and Taken but not charged live with the owner: verified 26 Nov 2026 with the Reservation Payment Rule check
+- [x] ✅ Decided (owner, 26 Nov 2026): an Update payment button at the bottom of a saved appointment changes how it will be paid: card on file, new card, bank account (SEPA / ACH) or a membership or package, in any direction; the membership or package choice moves out of Edit Appointment into Update payment (New Appointment keeps it); not offered once the appointment is paid (Charged at reservation: cancel, refund and book again), with Checkout open, after it ends, or for a walk-in
+- [x] ✅ Update payment: server (GET and PUT /bookings/:id/payment: what pays now and whether it can change; the change to a card, bank account, membership or package, the card let go or the held use given back; recorded in the appointment's history as Payment); tests/appointment-payment.test.ts
+- [x] ✅ Update payment: the button and panel in Edit Appointment (Card on file, New card, Bank account, Membership or package; the customer's agreement for a card or bank account; saved at once); the membership or package chooser taken out of Edit Appointment
+- [x] ✅ Verify Update payment live with the owner (card to card, card to membership or package, membership or package to card, bank account, not offered when paid): verified 2 Dec 2026; the appointment's actions (Update payment, Cancel appointment or Mark as no-show) moved into the bottom bar beside Cancel and Save changes
 
 ---
 
-**Status**: 🟡 In Progress — gaps 1, 2 and 3 complete; gap 4 (two-way SMS and WhatsApp) skipped for now (Inbox is David's area); gap 5 (book-and-pay links) is being agreed
+**Status**: 🟡 In Progress — gaps 1, 2, 3, 7, 11, 14, 15, 17, 18 and 19 complete, and the open items (21) and booking clean-up (22) closed; gaps 8, 9, 12 and 13 moved to Phase 52 (post-MVP; owner, 3 Dec 2026); gaps 4 (two-way SMS and WhatsApp) and 5 (book-and-pay links) wait for the owner's talk with David; gaps 6, 10, 16 and 20 open, 6 (class scheduling depth) next
 **Dependencies**: Phase 47, Phase 21, Phase 44, Phase 15, Phase 28

@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 /**
  * Membership engine — plans (mbr_plans) and enrollments (mbr_enrollments).
@@ -50,6 +51,8 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 const biz = () => `business_id=${BUSINESS_ID}`;
+
+afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
 
 describe('Membership Engine — Plans & Enrollments', () => {
   beforeAll(async () => {

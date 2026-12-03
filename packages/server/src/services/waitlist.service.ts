@@ -1,5 +1,6 @@
 import { adminPool } from '../db/pool';
 import { logger } from '../middleware/logger';
+import { msg } from '../i18n';
 
 const DEFAULT_MAX_WAITLIST = 5;
 const DEFAULT_CONFIRM_HOURS = 2;
@@ -21,7 +22,7 @@ export async function joinWaitlist(
     [serviceId, slotStartTime, customerId],
   );
   if (existing.length > 0) {
-    throw new Error('Already on the waitlist for this session');
+    throw new Error(msg('errors:waitlist.alreadyOnTheWaitlistForThis'));
   }
 
   // Check waitlist size
@@ -33,7 +34,7 @@ export async function joinWaitlist(
 
   const maxSize = DEFAULT_MAX_WAITLIST;
   if (countRows[0].count >= maxSize) {
-    throw new Error('Waitlist is full for this session');
+    throw new Error(msg('errors:waitlist.waitlistIsFullForThisSession'));
   }
 
   // Assign position
@@ -167,7 +168,7 @@ export async function confirmPromotion(
         businessId: entry.business_id, tenantId: ctx.tenantId, createdBy: ctx.userId,
         customerId: entry.customer_id, serviceId: entry.service_id, variantId,
         staffId: like[0]?.staff_id || undefined, startTime: new Date(entry.slot_start_time).toISOString(),
-        notes: 'From the waitlist', skipLeadTime: true,
+        notes: 'From the waitlist',
       });
     } catch (err: any) {
       if (err?.severity || /^(TypeError|ReferenceError|RangeError|SyntaxError)$/.test(err?.name || '')) throw err;

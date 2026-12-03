@@ -3,6 +3,7 @@ import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 // Deleting an event archives it and can be undone; an event with registrations or a waiting
 // list cannot be deleted until it is cancelled (David, 2026-10-28).
@@ -54,13 +55,18 @@ describe('Deleting and restoring an event', () => {
     // Its own event type, so other tests' clean-ups of their types never meet these events.
     const { rows: t } = await adminPool.query(`SELECT id FROM evt_types WHERE tenant_id = $1 AND name = 'Archive Test Type'`, [TENANT_ID]);
     typeId = t[0]?.id || (await adminPool.query(`INSERT INTO evt_types (tenant_id, name, slug) VALUES ($1, 'Archive Test Type', 'archive-test-type') RETURNING id`, [TENANT_ID])).rows[0].id;
-    const { rows: c } = await adminPool.query(`SELECT id FROM cus_customers WHERE tenant_id = $1 LIMIT 1`, [TENANT_ID]);
+    // Its own customer in the seed business (another test's customer could be removed while this runs).
+    const { rows: c } = await adminPool.query(
+      `INSERT INTO cus_customers (tenant_id, business_id, reference_number, email, first_name, last_name, created_by)
+       VALUES ($1, '00000000-0000-0000-0000-000000000002', 'CUST-EVARC', 'event-archive@example.com', 'Eve', 'Archive', '00000000-0000-0000-0000-000000000010')
+       ON CONFLICT (business_id, email) DO UPDATE SET first_name = EXCLUDED.first_name RETURNING id`, [TENANT_ID]);
     customerId = c[0].id;
     ownerToken = authService.generateAccessToken('00000000-0000-0000-0000-000000000021', TENANT_ID, 'business_owner', ['events:*']);
   });
   // Leave the shared demo organisation as it was: these events and their type go.
   afterAll(async () => {
     await cleanUp();
+    await removeTestData({ customerIds: [customerId] });
     await adminPool.query("DELETE FROM evt_types WHERE tenant_id = $1 AND name = 'Archive Test Type' AND id NOT IN (SELECT event_type_id FROM evt_events WHERE event_type_id IS NOT NULL)", [TENANT_ID]);
   });
 

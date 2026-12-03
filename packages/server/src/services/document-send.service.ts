@@ -4,6 +4,7 @@ import { queueNotification } from './booking-notifications.service';
 import { getInvoice } from './invoice.service';
 import { resolvePdfBranding, renderTemplateDocumentPdf } from './document-pdf';
 import { resolveDocumentFields, ResolvedDocumentFields } from './document-branding-resolver.service';
+import { msg } from '../i18n';
 
 /**
  * Manual (re)send of the customer-facing document that corresponds to a payment
@@ -70,9 +71,9 @@ export async function emailTransactionDocument(
     [transactionId, businessId],
   );
   const t = rows[0];
-  if (!t) throw new DocumentSendError('Transaction not found for this business', 'NOT_FOUND');
+  if (!t) throw new DocumentSendError(msg('errors:documentSend.transactionNotFoundForThisBusiness'), 'NOT_FOUND');
   if (!t.customer_email) {
-    throw new DocumentSendError('Customer has no email address on file', 'NO_RECIPIENT');
+    throw new DocumentSendError(msg('errors:documentSend.customerHasNoEmailAddressOn'), 'NO_RECIPIENT');
   }
 
   const document = documentForTransaction(t);
@@ -83,7 +84,7 @@ export async function emailTransactionDocument(
   if (t.credit_note_id) {
     const { getCreditNote } = await import('./credit-note.service');
     const cn = await getCreditNote(t.credit_note_id, businessId);
-    if (!cn) throw new DocumentSendError('Linked credit note not found', 'NOT_FOUND');
+    if (!cn) throw new DocumentSendError(msg('errors:documentSend.linkedCreditNoteNotFound'), 'NOT_FOUND');
     await queueNotification({
       businessId,
       type: 'invoice.issued',
@@ -107,7 +108,7 @@ export async function emailTransactionDocument(
   if (t.debit_note_id) {
     const { getDebitNote } = await import('./debit-note.service');
     const dn = await getDebitNote(t.debit_note_id, businessId);
-    if (!dn) throw new DocumentSendError('Linked debit note not found', 'NOT_FOUND');
+    if (!dn) throw new DocumentSendError(msg('errors:documentSend.linkedDebitNoteNotFound'), 'NOT_FOUND');
     await queueNotification({
       businessId,
       type: 'invoice.issued',
@@ -130,7 +131,7 @@ export async function emailTransactionDocument(
   // invoice's own queuer so the data bag matches the original issue path exactly.
   if (document === 'invoice.issued') {
     const invoice = await getInvoice(t.invoice_id, businessId);
-    if (!invoice) throw new DocumentSendError('Linked invoice not found', 'NOT_FOUND');
+    if (!invoice) throw new DocumentSendError(msg('errors:documentSend.linkedInvoiceNotFound'), 'NOT_FOUND');
     await queueNotification({
       businessId,
       type: 'invoice.issued',
@@ -224,7 +225,7 @@ export async function renderReceiptPdf(transactionId: string, businessId: string
   // business wants (amount, method, date, reference) comes from {{placeholders}}
   // in their template body — we feed them here. If the template includes the
   // {{details_table}} token, `detailsTable` is drawn where it sits.
-  const branding = await resolvePdfBranding(businessId, 'payment.receipt', {
+  const branding = await resolvePdfBranding(businessId, 'payment.receipt', { customer_id: t.customer_id ?? null,
     reference_number: t.reference_number,
     receipt_number: t.reference_number,
     amount_cents: t.amount,
@@ -239,6 +240,49 @@ export async function renderReceiptPdf(transactionId: string, businessId: string
 }
 
 /**
+ * An order's receipt lines: each item before tax, then Tax, then the Tip (owner, 22 Nov 2026).
+ * At the visit of an appointment paid at reservation, the service paid then is listed and taken
+ * off again as already paid, so the total is what was paid today (spec 51, gap 14; owner,
+ * 23 Nov 2026). Null when the order has nothing to list.
+ */
+async function orderReceiptRows(orderId: string, currency: string): Promise<DocumentDetailsTable | null> {
+  const { rows: o } = await adminPool.query('SELECT booking_id, tip_amount FROM fin_orders WHERE id = $1', [orderId]);
+  if (!o[0]) return null;
+  const { rows: items } = await adminPool.query(
+    'SELECT id, item_name, variant_name, quantity, total_price, tax_amount FROM fin_order_items WHERE order_id = $1 ORDER BY created_at', [orderId]);
+  const { getPrepaidOrder } = await import('./prepaid-order.service');
+  const prepaid = await getPrepaidOrder(orderId, o[0].booking_id);
+  // What is still paid of the reservation's lines: a line refunded since (an add-on removed after
+  // payment, spec 51 gap 15) is left out, a part refunded is taken off.
+  const paidBefore = (prepaid?.items || []).flatMap((it) => {
+    const left = Number(it.quantity) - Number(it.refunded_quantity || 0);
+    if (left <= 0) return [];
+    if (left === Number(it.quantity)) return [it];
+    const share = (n: number) => Math.round((n * left) / Number(it.quantity));
+    return [{ ...it, quantity: left, total_price: share(it.total_price), tax_amount: share(it.tax_amount || 0) }];
+  });
+  const tip = Number(o[0].tip_amount) || 0;
+  if (items.length === 0 && !(paidBefore.length > 0 && tip > 0)) return null;
+  type Line = { id: string; item_name: string; variant_name: string | null; quantity: number; total_price: number; tax_amount: number | null };
+  // Lines paid with a membership or package say which (spec 51, gap 19, criterion 8).
+  const { orderLineBenefits } = await import('./benefits.service');
+  const paidWith = await orderLineBenefits([...paidBefore, ...items].map((it: { id: string }) => it.id));
+  const line = (it: Line) => ({
+    description: `${it.variant_name ? `${it.item_name} — ${it.variant_name}` : it.item_name}${paidWith.get(it.id) ? ` (paid with ${paidWith.get(it.id)!.name})` : ''}`,
+    qty: Number(it.quantity),
+    amountCents: it.total_price - (it.tax_amount || 0),
+  });
+  const all: Line[] = [...paidBefore, ...items];
+  const rows: DocumentDetailsTable['rows'] = all.map(line);
+  const tax = all.reduce((n, it) => n + (Number(it.tax_amount) || 0), 0);
+  if (tax > 0) rows.push({ description: 'Tax', qty: null, amountCents: tax });
+  if (prepaid && paidBefore.length > 0) {
+    rows.push({ description: `Paid at reservation (${prepaid.order_number})`, qty: null, amountCents: -paidBefore.reduce((n, it) => n + it.total_price, 0) });
+  }
+  if (tip > 0) rows.push({ description: 'Tip', qty: null, amountCents: tip });
+  return { rows, totalCents: rows.reduce((n, r) => n + r.amountCents, 0), currency };
+}
+/**
  * Build the line-item details table for a transaction's receipt. If the payment
  * paid a checkout order, use that order's line items; otherwise fall back to a
  * single row (the transaction's description, or "Payment", at its amount).
@@ -247,27 +291,14 @@ async function buildTransactionDetailsTable(
   t: { id: string; amount: number; currency: string; description: string | null },
   businessId: string,
 ): Promise<DocumentDetailsTable> {
-  const { rows: items } = await adminPool.query(
-    `SELECT oi.item_name, oi.variant_name, oi.quantity, oi.total_price
-       FROM fin_order_items oi
-       JOIN pay_transactions t ON t.id = $1
-       JOIN fin_orders o
-         ON o.business_id = $2
-        AND (t.order_id = o.id OR (o.payment_reference IS NOT NULL AND o.payment_reference = t.reference_number))
-      WHERE oi.order_id = o.id
-      ORDER BY oi.created_at`,
-    [t.id, businessId],
-  );
-
-  if (items.length > 0) {
-    const rows = items.map((it: any) => ({
-      description: it.variant_name ? `${it.item_name} — ${it.variant_name}` : it.item_name,
-      qty: it.quantity,
-      amountCents: it.total_price,
-    }));
-    const totalCents = rows.reduce((n: number, r: { amountCents: number }) => n + r.amountCents, 0);
-    return { rows, totalCents, currency: t.currency };
-  }
+  // The order this payment paid.
+  const { rows: orderRows } = await adminPool.query(
+    `SELECT o.id FROM fin_orders o JOIN pay_transactions t ON t.id = $1
+      WHERE o.business_id = $2 AND (t.order_id = o.id OR (o.payment_reference IS NOT NULL AND o.payment_reference = t.reference_number))
+      ORDER BY o.created_at LIMIT 1`,
+    [t.id, businessId]);
+  const table = orderRows[0] ? await orderReceiptRows(orderRows[0].id, t.currency) : null;
+  if (table) return table;
 
   // No itemized order — a single row for the payment itself.
   return {
@@ -301,7 +332,7 @@ export async function transactionForOrder(orderId: string, businessId: string): 
 /** Email the branded receipt for an order's payment (checkout). */
 export async function emailOrderReceipt(orderId: string, businessId: string): Promise<EmailTransactionResult> {
   const txnId = await transactionForOrder(orderId, businessId);
-  if (!txnId) throw new DocumentSendError('No payment found for this order', 'NOT_FOUND');
+  if (!txnId) throw new DocumentSendError(msg('errors:documentSend.noPaymentFoundForThisOrder'), 'NOT_FOUND');
   return emailTransactionDocument(txnId, businessId);
 }
 
@@ -368,22 +399,10 @@ export async function buildDetailsTableForNotification(
   if (type === 'payment.receipt' || type === 'invoice.paid') {
     const reference = (data.reference_number ?? data.receipt_number) as string | undefined;
     if (reference) {
-      const { rows: items } = await adminPool.query(
-        `SELECT oi.item_name, oi.variant_name, oi.quantity, oi.total_price
-           FROM fin_order_items oi
-           JOIN fin_orders o ON o.id = oi.order_id
-          WHERE o.business_id = $1 AND o.payment_reference = $2
-          ORDER BY oi.created_at`,
-        [businessId, reference],
-      );
-      if (items.length > 0) {
-        const rows = items.map((it: any) => ({
-          description: it.variant_name ? `${it.item_name} — ${it.variant_name}` : it.item_name,
-          qty: Number(it.quantity),
-          amountCents: it.total_price,
-        }));
-        return { rows, totalCents: rows.reduce((n, r) => n + r.amountCents, 0), currency };
-      }
+      const { rows: o } = await adminPool.query(
+        'SELECT id FROM fin_orders WHERE business_id = $1 AND payment_reference = $2 ORDER BY created_at LIMIT 1', [businessId, reference]);
+      const table = o[0] ? await orderReceiptRows(o[0].id, currency) : null;
+      if (table) return table;
     }
     // Single-row fallback: the payment itself.
     const amount = typeof data.amount_cents === 'number' ? data.amount_cents : 0;

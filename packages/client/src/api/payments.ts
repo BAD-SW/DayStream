@@ -72,7 +72,7 @@ export type BankDebitSchemeId = 'sepa' | 'ach' | 'bacs';
 
 export async function beginCaptureSession(
   owner: MethodOwnerParams, methodType: MethodType,
-): Promise<{ provider: string; ownerLevel: OwnerLevel; sessionRef: string; clientSecret?: string; publishableKey?: string; debitScheme?: BankDebitSchemeId }> {
+): Promise<{ provider: string; ownerLevel: OwnerLevel; sessionRef: string; clientSecret?: string; publishableKey?: string; debitScheme?: BankDebitSchemeId; creditorName?: string | null }> {
   const res = await apiClient.post('/v1/pay/methods/capture-session', { ...owner, method_type: methodType });
   return res.data.data;
 }
@@ -1256,6 +1256,20 @@ export async function updateDocumentTemplate(
   const res = await apiClient.put(`/v1/pay/document-branding/${id}`, {
     business_id: businessId, ...input,
   });
+  return res.data.data;
+}
+
+/** The platform's active system templates, read only, for a business (spec 51, gap 17). */
+export async function listSystemDocumentTemplates(businessId: string, artifactType?: string): Promise<DocumentBrandingTemplate[]> {
+  const res = await apiClient.get('/v1/pay/document-branding/system', {
+    params: { business_id: businessId, ...(artifactType ? { artifact_type: artifactType } : {}) },
+  });
+  return res.data.data;
+}
+
+/** Duplicate a system template into the business: its own copy, not active yet. */
+export async function copySystemDocumentTemplate(businessId: string, systemTemplateId: string): Promise<DocumentBrandingTemplate> {
+  const res = await apiClient.post(`/v1/pay/document-branding/from-system/${systemTemplateId}`, { business_id: businessId });
   return res.data.data;
 }
 

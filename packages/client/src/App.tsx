@@ -39,7 +39,6 @@ import { Segments } from './pages/Segments';
 import { Services } from './pages/Services';
 import { ServiceDetail } from './pages/ServiceDetail';
 import { MerchandiseDetail } from './pages/MerchandiseDetail';
-import { ServiceCreate } from './pages/ServiceCreate';
 import { ServiceCategories } from './pages/ServiceCategories';
 import { Bookings } from './pages/Bookings';
 import { BookingCalendar } from './pages/BookingCalendar';
@@ -63,6 +62,7 @@ import { Payments } from './pages/Payments';
 import { GiftCards } from './pages/GiftCards';
 import { Payroll } from './pages/Payroll';
 import { AccountsPayable } from './pages/AccountsPayable';
+import { PurchaseOrderPage } from './pages/purchase-orders/PurchaseOrderPage';
 import { Staff } from './pages/Staff';
 import { Business } from './pages/Business';
 import { StaffCreate } from './pages/StaffCreate';
@@ -149,7 +149,6 @@ export function App() {
 
         {/* Legacy service routes (redirect-compatible) */}
         <Route path="/services" element={<ProtectedRoute><Services /></ProtectedRoute>} />
-        <Route path="/services/new" element={<ProtectedRoute><ServiceCreate /></ProtectedRoute>} />
         <Route path="/services/categories" element={<ProtectedRoute><ServiceCategories /></ProtectedRoute>} />
         <Route path="/services/:id" element={<ProtectedRoute><ServiceDetail /></ProtectedRoute>} />
 
@@ -191,6 +190,7 @@ export function App() {
         {/* Payroll & AP */}
         <Route path="/payroll" element={<ProtectedRoute><Payroll /></ProtectedRoute>} />
         <Route path="/accounting" element={<ProtectedRoute><AccountsPayable /></ProtectedRoute>} />
+        <Route path="/accounting/purchase-orders/:id" element={<ProtectedRoute><PurchaseOrderPage /></ProtectedRoute>} />
         <Route path="/ap" element={<ProtectedRoute><AccountsPayable /></ProtectedRoute>} />
 
         {/* Business (Staff, Resources, Locations) */}

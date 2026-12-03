@@ -1,9 +1,10 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import * as billsService from '../src/services/bills.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -32,6 +33,7 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 describe('Vendors, Bills & Expenses', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
   beforeAll(async () => {
     const { rows: bizRows } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status) VALUES ($1, 'AP Test Biz', 'ap-test-biz', 'active')

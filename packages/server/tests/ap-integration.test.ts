@@ -2,7 +2,7 @@
  * Integration tests for the Accounts Payable module (Phase 11).
  * Verifies cross-cutting flows: payroll end-to-end, bill lifecycle, expense→journal, tax docs.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as payrollService from '../src/services/payroll.service';
 import * as journalService from '../src/services/journal.service';
 import * as billsService from '../src/services/bills.service';
@@ -11,14 +11,17 @@ import * as taxDocsService from '../src/services/tax-documents.service';
 import * as coaService from '../src/services/chart-of-accounts.service';
 import * as reconService from '../src/services/bank-reconciliation.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 const USER_ID = '00000000-0000-0000-0000-000000000010';
 let BUSINESS_ID: string;
+let OTHER_BUSINESS_ID: string | undefined;
 let STAFF_ID: string;
 let VENDOR_ID: string;
 
 describe('Accounts Payable — Integration Tests', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID, OTHER_BUSINESS_ID] }));
   beforeAll(async () => {
     const { rows: bizRows } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status) VALUES ($1, 'AP Integration Biz', 'ap-integration-biz', 'active')
@@ -203,6 +206,7 @@ describe('Accounts Payable — Integration Tests', () => {
          ON CONFLICT (tenant_id, slug) DO UPDATE SET name = 'Other AP Biz' RETURNING id`, [TENANT_ID],
       );
 
+      OTHER_BUSINESS_ID = otherBiz[0].id;
       const vendors = await import('../src/services/vendors.service').then(m => m.getVendors(otherBiz[0].id));
       expect(vendors.some((v: any) => v.name === 'Supplies Inc')).toBe(false);
     });

@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
 let BUSINESS_ID: string;
@@ -46,6 +47,7 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 describe('Booking CRUD API', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
   beforeAll(async () => {
     const { rows: bizRows } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status)
@@ -67,8 +69,8 @@ describe('Booking CRUD API', () => {
       [BUSINESS_ID],
     );
     const { rows: svcRows } = await adminPool.query(
-      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, min_advance_booking_hours, booking_type, max_capacity, created_by)
-       VALUES ($1, $2, 'Booking Test Service', 'booking-test-service', 'active', 60, 15, 1, 'individual', 1, '00000000-0000-0000-0000-000000000010')
+      `INSERT INTO svc_services (business_id, category_id, name, slug, status, default_duration, buffer_after, booking_type, max_capacity, created_by)
+       VALUES ($1, $2, 'Booking Test Service', 'booking-test-service', 'active', 60, 15, 'individual', 1, '00000000-0000-0000-0000-000000000010')
        RETURNING id`,
       [BUSINESS_ID, catRows[0].id],
     );
@@ -206,18 +208,7 @@ describe('Booking CRUD API', () => {
       expect(body.error).toContain('Customer has a conflicting');
     });
 
-    it('keeps the minimum notice for a customer booking for themselves', async () => {
-      // The notice is there to stop customers booking at the last minute: without skipLeadTime
-      // (what the customer paths use) a booking 30 minutes away is still refused.
-      const bookingService = await import('../src/services/booking.service');
-      const tooSoon = new Date(Date.now() + 30 * 60 * 1000);
-      await expect(bookingService.createBooking({
-        businessId: BUSINESS_ID, customerId: CUSTOMER_ID, serviceId: SERVICE_ID, variantId: VARIANT_ID,
-        startTime: tooSoon.toISOString(), createdBy: '00000000-0000-0000-0000-000000000010', tenantId: TENANT_ID,
-      })).rejects.toThrow(/advance booking/);
-    });
-
-    it('does not hold staff to the minimum notice when they book for a customer', async () => {
+    it('has no minimum notice: a booking 30 minutes away is never refused for the notice', async () => {
       const { rows: cust3 } = await adminPool.query(
         `INSERT INTO cus_customers (tenant_id, business_id, reference_number, email, first_name, last_name, created_by)
          VALUES ($1, $2, 'CUST-BK03', 'booking-cust3@example.com', 'Third', 'Customer', '00000000-0000-0000-0000-000000000010')
@@ -314,6 +305,29 @@ describe('Booking CRUD API', () => {
 
       expect(statusCode).toBe(200);
       expect(body.data.every((b: any) => b.customer_id === CUSTOMER_ID)).toBe(true);
+    });
+
+    it('with open_before, also lists earlier appointments never finished (not completed, cancelled or no-show ones)', async () => {
+      const past = new Date(Date.now() - 3 * 86400000);
+      past.setUTCHours(10, 0, 0, 0);
+      const insert = async (status: string, ref: string) => (await adminPool.query(
+        `INSERT INTO apt_bookings (business_id, customer_id, service_id, variant_id, staff_id, start_time, end_time, status, booking_reference, booking_type, price)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'individual', 7500) RETURNING id`,
+        [BUSINESS_ID, CUSTOMER_ID, SERVICE_ID, VARIANT_ID, STAFF_ID, past, new Date(past.getTime() + 3600000), status, `${ref}-${Date.now().toString(36)}`])).rows[0].id as string;
+      const open = await insert('confirmed', 'OPEN');
+      const done = await insert('completed', 'DONE');
+      const today = new Date().toISOString().slice(0, 10);
+      const list = async (extra: string) => (await request(
+        'GET', `/api/v1/bookings?business_id=${BUSINESS_ID}&date_from=${today}&date_to=${today}&limit=100${extra}`, undefined, ownerToken,
+      )).body.data.map((b: any) => b.id);
+
+      const withOpen = await list('&open_before=true');
+      expect(withOpen).toContain(open);
+      expect(withOpen).not.toContain(done);
+      const plain = await list('');
+      expect(plain).not.toContain(open);
+      expect(plain).not.toContain(done);
+      await adminPool.query('DELETE FROM apt_bookings WHERE id = ANY($1::uuid[])', [[open, done]]);
     });
   });
 

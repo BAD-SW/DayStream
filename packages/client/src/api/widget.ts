@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { currentLanguage } from '../i18n';
 
 /**
  * Dedicated, isolated API client for the /booking-widget page — deliberately NOT the
@@ -31,10 +32,12 @@ export function clearWidgetToken(): void {
 
 widgetHttp.interceptors.request.use((config) => {
   const token = getWidgetToken();
+  config.headers = config.headers ?? {};
   if (token) {
-    config.headers = config.headers ?? {};
     config.headers.Authorization = `Bearer ${token}`;
   }
+  // The language being shown, so the server answers in it (Phase 44, design section 6.1).
+  config.headers['Accept-Language'] = currentLanguage();
   return config;
 });
 
@@ -84,6 +87,8 @@ export interface WidgetBusinessInfo {
   tenant_id: string;
   theme: ResolvedWidgetTheme;
   require_payment_before_confirmation: boolean;
+  /** The business's languages (Phase 44, requirement 8), its default first. */
+  languages?: string[];
 }
 
 export interface WidgetProductVariant {
@@ -113,7 +118,17 @@ export interface WidgetProductItem {
   service_name?: string | null;
 }
 
+/** An add-on a customer can choose with a service (spec 51, gap 15). */
+export interface WidgetAddon {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+}
+
 export interface WidgetProductDetail extends WidgetProduct {
+  /** service-only: the add-ons that can be chosen with it */
+  addons?: WidgetAddon[];
   description?: string | null;
   default_duration?: number;
   expiration_type?: string;
@@ -260,6 +275,8 @@ export interface CreateWidgetBookingDto {
   staffId?: string;
   notes?: string;
   holdId?: string;
+  /** The add-ons chosen (spec 51, gap 15). */
+  addonIds?: string[];
 }
 
 export function createBooking(dto: CreateWidgetBookingDto): Promise<WidgetBooking> {
@@ -272,6 +289,7 @@ export function createBooking(dto: CreateWidgetBookingDto): Promise<WidgetBookin
     staff_id: dto.staffId,
     notes: dto.notes,
     hold_id: dto.holdId,
+    addons: dto.addonIds || [],
   }));
 }
 

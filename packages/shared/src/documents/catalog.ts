@@ -39,7 +39,8 @@ export const DETAILS_TABLE_TOKEN = 'details_table';
 /** One row of a document's line-item (details) table. */
 export interface DocumentTableRow {
   description: string;
-  qty: number;
+  /** null: a line with no quantity, such as Tax or Tip (shown blank). */
+  qty: number | null;
   /** Amount in minor units (cents). */
   amountCents: number;
 }
@@ -176,6 +177,15 @@ const APPOINTMENT_PLACEHOLDERS: DocumentPlaceholder[] = [
     description: 'URL where the customer can view, reschedule, or cancel the appointment.',
     sample: 'https://pay.daystream.app/appointments/BK-7K4M9Q',
   },
+];
+
+/** Placeholders of the event registration emails (spec 51, gap 17). */
+const EVENT_PLACEHOLDERS: DocumentPlaceholder[] = [
+  { token: 'event_name', label: 'Event', description: 'The event the customer registered for.', sample: 'Breathwork Workshop' },
+  { token: 'event_when', label: 'Event Date and Time', description: 'When the event is, in the business\'s time zone.', sample: 'Thursday 12 March 2026, 18:00–20:00' },
+  { token: 'event_location', label: 'Event Location', description: 'Where the event is held.', sample: 'Studio 2' },
+  { token: 'event_ticket', label: 'Ticket', description: 'The ticket and how many people.', sample: 'Standard × 2' },
+  { token: 'booking_reference', label: 'Booking Reference', description: 'The registration reference.', sample: 'EVR-2026-0042' },
 ];
 
 /**
@@ -430,6 +440,76 @@ export const DOCUMENT_ARTIFACT_TYPES: DocumentArtifactType[] = [
       },
     ],
   },
+  {
+    // Spec 51, gap 7: emailed to the vendor from the purchase order page (Email to vendor).
+    // The recipient is the vendor, so the customer placeholders are left out.
+    key: 'purchase_order.sent',
+    label: 'Purchase Order',
+    description: 'Emailed to a vendor when a purchase order is sent from Accounting > Purchase Orders.',
+    placeholders: [
+      ...COMMON_PLACEHOLDERS.filter((p) => p.token.startsWith('business_')),
+      {
+        token: 'vendor_name',
+        label: 'Vendor Name',
+        description: 'The vendor the order is placed with.',
+        sample: 'Palma Plumbing',
+      },
+      {
+        token: 'vendor_contact_name',
+        label: 'Vendor Contact',
+        description: "The vendor's contact person (blank when none is set).",
+        sample: 'Pablo Pipefitter',
+      },
+      {
+        token: 'po_number',
+        label: 'PO Number',
+        description: 'The purchase order number.',
+        sample: 'PO-0007',
+      },
+      {
+        token: 'po_date',
+        label: 'Order Date',
+        description: 'The date the purchase order is sent.',
+        sample: '18 Nov 2026',
+      },
+      {
+        token: 'expected_date',
+        label: 'Expected Date',
+        description: 'When the delivery is expected (blank when not set).',
+        sample: '25 Nov 2026',
+      },
+      {
+        token: 'deliver_to',
+        label: 'Deliver To',
+        description: 'The location the order is delivered to.',
+        sample: 'Transcend Health',
+      },
+      {
+        token: 'deliver_to_address',
+        label: 'Delivery Address',
+        description: "The delivery location's address.",
+        sample: '12 Carrer Gran, Barcelona',
+      },
+      {
+        token: 'po_total',
+        label: 'Order Total',
+        description: 'The total of the order at the unit costs on it, formatted in the business currency.',
+        sample: '€149.50',
+      },
+      {
+        token: 'po_note',
+        label: 'Note for the Vendor',
+        description: 'The note written on the purchase order (blank when none).',
+        sample: 'Please deliver before noon.',
+      },
+      {
+        token: 'details_table',
+        label: 'Details Table',
+        description: 'A table of the products ordered (Description with unit cost, Qty, Amount) with a total. Expands where you place it.',
+        sample: '[line-item table]',
+      },
+    ],
+  },
   // ---- Planned document types (shown in the dropdown; "Coming Soon" in the label) ----
   {
     key: 'booking.cancellation',
@@ -451,6 +531,55 @@ export const DOCUMENT_ARTIFACT_TYPES: DocumentArtifactType[] = [
     label: 'New Customer',
     description: 'Sent to new customers that have an email address.',
     placeholders: [...COMMON_PLACEHOLDERS],
+  },
+  // ---- Emails that were sent as plain text only (spec 51, gap 17, criterion 5) ----
+  {
+    key: 'booking.reschedule',
+    label: 'Appointment Rescheduled',
+    description: 'Sent when an appointment is moved to another day or time.',
+    placeholders: [
+      ...COMMON_PLACEHOLDERS,
+      ...APPOINTMENT_PLACEHOLDERS,
+      { token: 'previous_date', label: 'Previous Date', description: 'The day the appointment was on before it moved.', sample: 'Mar 12, 2026' },
+      { token: 'previous_time', label: 'Previous Time', description: 'The time the appointment was at before it moved.', sample: '10:00 AM' },
+    ],
+  },
+  {
+    key: 'event.registration_confirmed',
+    label: 'Event Registration',
+    description: 'Sent when a customer is registered for an event (paid, or free).',
+    placeholders: [...COMMON_PLACEHOLDERS, ...EVENT_PLACEHOLDERS],
+  },
+  {
+    key: 'event.registration_reserved',
+    label: 'Event Place Reserved',
+    description: 'Sent when a place at an event is reserved, to be paid at reception.',
+    placeholders: [
+      ...COMMON_PLACEHOLDERS,
+      ...EVENT_PLACEHOLDERS,
+      { token: 'event_payment_note', label: 'Amount to Pay', description: 'What is left to pay at reception, as a sentence.', sample: 'To pay at reception: €30.00' },
+    ],
+  },
+  {
+    key: 'event.registration_cancelled',
+    label: 'Event Registration Cancelled',
+    description: 'Sent when an event registration is cancelled.',
+    placeholders: [
+      ...COMMON_PLACEHOLDERS,
+      ...EVENT_PLACEHOLDERS,
+      { token: 'event_refund_note', label: 'Refund', description: 'What is refunded and how, as a sentence (empty when nothing is refunded).', sample: '€30.00 will be refunded to your card' },
+    ],
+  },
+  {
+    key: 'customer.task_reminder',
+    label: 'Task Reminder',
+    description: 'Sent to a customer when staff set a task with a reminder for them.',
+    placeholders: [
+      ...COMMON_PLACEHOLDERS,
+      { token: 'task_title', label: 'Task', description: 'What the task is.', sample: 'Bring your blood test results' },
+      { token: 'task_details', label: 'Task Details', description: 'More about the task, when staff added any.', sample: 'Results from the last three months, please.' },
+      { token: 'task_due_date', label: 'Due Date', description: 'When the task is due.', sample: 'Mar 12, 2026, 10:00 AM' },
+    ],
   },
   {
     key: 'marketing.email',

@@ -6,6 +6,7 @@ import { getConfiguredAdapter } from './payments';
 import { generateReference } from './customer-payment.service';
 import { logAudit } from './audit.service';
 import * as journal from './journal.service';
+import { msg } from '../i18n';
 
 /**
  * Order refunds — partial / line-item returns against a completed order.
@@ -30,7 +31,7 @@ import * as journal from './journal.service';
  */
 
 const REVENUE_ACCOUNT_CODES: Record<string, string> = {
-  service: '4100', product: '4300', membership: '4200', package: '4500', no_show_fee: '4600', event: '4700',
+  service: '4100', add_on: '4100', product: '4300', membership: '4200', package: '4500', no_show_fee: '4600', event: '4700',
 };
 const DEFERRED_ITEM_TYPES = ['membership', 'package'];
 
@@ -51,6 +52,7 @@ const DEFERRED_REVENUE_CODE = '2400';
 const CASH_CODE = '1100';
 const CUSTOMER_DEPOSITS_CODE = '2500';
 const TAX_PAYABLE_CODE = '2300';
+const TIPS_PAYABLE_CODE = '2700'; // spec 51, gap 14
 
 export class OrderRefundError extends Error {
   constructor(message: string, public code: string) { super(message); }
@@ -59,6 +61,8 @@ export class OrderRefundError extends Error {
 export interface RefundLineRequest {
   orderItemId: string;
   quantity: number;        // how many units of this line to return (>=1)
+  /** A product that was taken from stock: back into stock (default) or written off (spec 51, gap 7). */
+  restock?: boolean;
 }
 
 export interface OrderRefundResult {
@@ -91,25 +95,29 @@ export async function refundOrderLines(args: {
   refundTo?: 'original' | 'account_credit';
   /** A paid appointment cancelled before the visit: its service line may be refunded. */
   allowServiceLines?: boolean;
+  /** Part or all of the order's tip, refunded as its own line (spec 51, gap 14). */
+  tipCents?: number;
 }): Promise<OrderRefundResult> {
   const { businessId, tenantId, orderId, lines, reason, processedBy } = args;
   const toCredit = args.refundTo === 'account_credit';
-  if (!reason || !reason.trim()) throw new OrderRefundError('A reason is required to refund', 'REASON_REQUIRED');
-  if (!lines || lines.length === 0) throw new OrderRefundError('Select at least one item to refund', 'NO_LINES');
+  if (!reason || !reason.trim()) throw new OrderRefundError(msg('errors:orderRefund.aReasonIsRequiredToRefund'), 'REASON_REQUIRED');
+  const tipCents = Number(args.tipCents) || 0;
+  if (!Number.isInteger(tipCents) || tipCents < 0) throw new OrderRefundError(msg('errors:orderRefund.enterATipRefundOf0'), 'INVALID_TIP');
+  if ((!lines || lines.length === 0) && tipCents === 0) throw new OrderRefundError(msg('errors:orderRefund.selectAtLeastOneItemTo'), 'NO_LINES');
 
   const client = await adminPool.connect();
   try {
     await client.query('BEGIN');
 
     const { rows: orderRows } = await client.query(
-      `SELECT id, status, customer_id, order_number, payment_method, total_amount
+      `SELECT id, status, customer_id, order_number, payment_method, total_amount, tip_amount, tip_refunded_cents, booking_id
        FROM fin_orders WHERE id = $1 AND business_id = $2 FOR UPDATE`,
       [orderId, businessId],
     );
     const order = orderRows[0];
-    if (!order) throw new OrderRefundError('Order not found for this business', 'ORDER_NOT_FOUND');
+    if (!order) throw new OrderRefundError(msg('errors:orderRefund.orderNotFoundForThisBusiness'), 'ORDER_NOT_FOUND');
     if (!['completed', 'partially_refunded'].includes(order.status)) {
-      throw new OrderRefundError('Only a completed order can be refunded', 'ORDER_NOT_REFUNDABLE');
+      throw new OrderRefundError(msg('errors:orderRefund.onlyACompletedOrderCanBe'), 'ORDER_NOT_REFUNDABLE');
     }
 
     // The original charge for this order (processed card/one-time, or recorded manual).
@@ -139,20 +147,20 @@ export async function refundOrderLines(args: {
 
     for (const req of lines) {
       const item = itemById.get(req.orderItemId);
-      if (!item) throw new OrderRefundError(`Line item ${req.orderItemId} not found on this order`, 'LINE_NOT_FOUND');
-      if (!REFUNDABLE_ITEM_TYPES.has(item.item_type) && !(args.allowServiceLines && item.item_type === 'service')) {
+      if (!item) throw new OrderRefundError(msg('errors:orderRefund.lineItemNotFoundOnThis', { orderItemId: req.orderItemId }), 'LINE_NOT_FOUND');
+      if (!REFUNDABLE_ITEM_TYPES.has(item.item_type) && !(args.allowServiceLines && (item.item_type === 'service' || item.item_type === 'add_on'))) {
         throw new OrderRefundError(
-          `${item.item_type === 'service' ? 'Services are not refundable (issue a discount instead)'
+          msg('errors:orderRefund.message', { value: item.item_type === 'service' ? 'Services are not refundable (issue a discount instead)'
             : item.item_type === 'membership' || item.item_type === 'package' ? `A ${item.item_type} cannot be refunded — cancel it instead`
             : item.item_type === 'gift_card' ? 'Gift cards are not refundable'
-            : `"${item.item_name}" is not refundable`}`,
+            : `"${item.item_name}" is not refundable` }),
           'ITEM_NOT_REFUNDABLE',
         );
       }
       const remainingQty = item.quantity - item.refunded_quantity;
       if (req.quantity < 1 || req.quantity > remainingQty) {
         throw new OrderRefundError(
-          `Cannot refund ${req.quantity} of "${item.item_name}" (${remainingQty} remaining)`,
+          msg('errors:orderRefund.cannotRefundOfRemaining', { quantity: req.quantity, item_name: item.item_name, remainingQty }),
           'INVALID_QUANTITY',
         );
       }
@@ -173,8 +181,43 @@ export async function refundOrderLines(args: {
       totalRefund += lineAmount;
     }
 
-    if (totalRefund <= 0) throw new OrderRefundError('Nothing to refund', 'NOTHING_TO_REFUND');
-    if (toCredit && !order.customer_id) throw new OrderRefundError('Account credit needs a customer on the order', 'CUSTOMER_REQUIRED');
+    // The tip, as its own line: at most what is left of it.
+    if (tipCents > 0) {
+      const tipLeft = (Number(order.tip_amount) || 0) - (Number(order.tip_refunded_cents) || 0);
+      if (tipCents > tipLeft) throw new OrderRefundError(msg('errors:orderRefund.onlyOfTheTipIsLeft', { value: (tipLeft / 100).toFixed(2) }), 'INVALID_TIP');
+      totalRefund += tipCents;
+    }
+    // Lines paid with a membership or package cost nothing, so refunding them moves no money:
+    // the item comes back and so does the allowance it used (spec 51, gap 19, criterion 7).
+    const { rows: benefitRows } = await client.query(
+      `SELECT DISTINCT order_item_id FROM pay_benefit_uses WHERE order_item_id = ANY($1::uuid[]) AND status = 'used'`, [itemIds]);
+    const benefitPaid = new Set(benefitRows.map((r: { order_item_id: string }) => r.order_item_id));
+    // Fully returned lines give back what they used, once the refund is saved.
+    const giveBack = computed.filter((c) => benefitPaid.has(c.item.id) && c.qty === c.item.quantity - c.item.refunded_quantity).map((c) => c.item.id as string);
+    if (totalRefund <= 0 && computed.length > 0 && computed.every((c) => benefitPaid.has(c.item.id))) {
+      for (const c of computed) {
+        await client.query('UPDATE fin_order_items SET refunded_quantity = refunded_quantity + $1 WHERE id = $2', [c.qty, c.item.id]);
+        if (c.item.item_type === 'product') {
+          const { returnFromRefund } = await import('./inventory.service');
+          const asked = lines.find((l) => l.orderItemId === c.item.id);
+          await returnFromRefund(client, { orderId, orderItemId: c.item.id, qty: c.qty, restock: asked?.restock !== false, userId: processedBy });
+        }
+      }
+      const { rows: left } = await client.query(
+        `SELECT COALESCE(SUM(quantity - refunded_quantity), 0)::int AS remaining_qty FROM fin_order_items WHERE order_id = $1`, [orderId]);
+      const benefitStatus = left[0].remaining_qty <= 0 ? 'refunded' : 'partially_refunded';
+      await client.query(`UPDATE fin_orders SET status = $1, updated_at = NOW() WHERE id = $2`, [benefitStatus, orderId]);
+      await client.query('COMMIT');
+      const { releaseUsedForOrderItem } = await import('./benefits.service');
+      for (const id of giveBack) await releaseUsedForOrderItem(id);
+      if (order.booking_id) {
+        const { recordPayment } = await import('./booking-history.service');
+        await recordPayment(order.booking_id, { kind: 'refunded', order_id: orderId, order_number: order.order_number, amount_cents: 0 }, { userId: processedBy || null, reason });
+      }
+      return { refundTransactionId: '', referenceNumber: '', status: 'completed', amountCents: 0, orderStatus: benefitStatus };
+    }
+    if (totalRefund <= 0) throw new OrderRefundError(msg('errors:orderRefund.nothingToRefund'), 'NOTHING_TO_REFUND');
+    if (toCredit && !order.customer_id) throw new OrderRefundError(msg('errors:orderRefund.accountCreditNeedsACustomerOn'), 'CUSTOMER_REQUIRED');
 
     // Reverse at the provider for a processed charge; manual charges are recorded only.
     let status: 'completed' | 'pending' | 'failed' = 'completed';
@@ -185,7 +228,7 @@ export async function refundOrderLines(args: {
 
     if (!toCredit && charge && charge.is_processed && charge.provider_reference) {
       const account = await resolveConnectedAccount({ ownerLevel: 'customer', businessId });
-      if (!account) throw new OrderRefundError('Business has no active payment processor connection', 'NO_CONNECTION');
+      if (!account) throw new OrderRefundError(msg('errors:orderRefund.businessHasNoActivePaymentProcessor'), 'NO_CONNECTION');
       const secrets = await getDecryptedSecrets({ ownerLevel: 'business', businessId });
       const adapter = getConfiguredAdapter(account.provider, secrets);
       try {
@@ -255,6 +298,19 @@ export async function refundOrderLines(args: {
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [businessId, orderId, c.item.id, refundTxnId, c.item.item_type, c.qty, c.revenueCents, c.taxCents, c.amountCents],
       );
+      // A product taken from stock comes back into it, or is recorded as written off.
+      if (c.item.item_type === 'product') {
+        const { returnFromRefund } = await import('./inventory.service');
+        const asked = lines.find((l) => l.orderItemId === c.item.id);
+        await returnFromRefund(client, { orderId, orderItemId: c.item.id, qty: c.qty, restock: asked?.restock !== false, userId: processedBy });
+      }
+    }
+
+    // The tip: taken off the order and off each staff member's share, in the same proportions.
+    if (tipCents > 0) {
+      await client.query('UPDATE fin_orders SET tip_refunded_cents = tip_refunded_cents + $2 WHERE id = $1', [orderId, tipCents]);
+      const { refundTipShares } = await import('./tips.service');
+      await refundTipShares(client, orderId, tipCents);
     }
 
     // Order status: fully returned => 'refunded', otherwise 'partially_refunded'.
@@ -268,8 +324,23 @@ export async function refundOrderLines(args: {
 
     await client.query('COMMIT');
 
+    // The refund in the appointment's history (spec 51, gap 18, criterion 5).
+    if (order.booking_id) {
+      const { recordPayment } = await import('./booking-history.service');
+      await recordPayment(order.booking_id, {
+        kind: 'refunded', order_id: orderId, order_number: order.order_number, amount_cents: totalRefund,
+        method: toCredit ? 'account_credit' : (order.payment_method || null),
+      }, { userId: processedBy || null, reason });
+    }
+
+    // What the returned lines used of a membership or package is given back (spec 51, gap 19).
+    if (giveBack.length > 0) {
+      const { releaseUsedForOrderItem } = await import('./benefits.service');
+      for (const id of giveBack) await releaseUsedForOrderItem(id).catch((e) => logger.warn(`Order refund ${reference}: allowance not given back: ${e?.message || e}`));
+    }
+
     // Post the per-line GL reversal after commit (non-blocking).
-    await postOrderRefundJournal(businessId, orderId, refundTxnId, computed, order.order_number, toCredit).catch((e) =>
+    await postOrderRefundJournal(businessId, orderId, refundTxnId, computed, order.order_number, toCredit, tipCents).catch((e) =>
       logger.warn(`Order refund ${reference}: GL reversal failed: ${e?.message || e}`),
     );
 
@@ -316,6 +387,7 @@ async function postOrderRefundJournal(
   computed: Array<{ item: any; qty: number; revenueCents: number; taxCents: number; amountCents: number }>,
   orderNumber: string,
   toCredit = false,
+  tipCents = 0,
 ): Promise<void> {
   const { rows: existing } = await adminPool.query(
     `SELECT 1 FROM fin_journal_entries WHERE reference_type = 'order_refund' AND reference_id = $1 AND is_void = false LIMIT 1`,
@@ -335,10 +407,11 @@ async function postOrderRefundJournal(
     totalTax += c.taxCents;
     totalCash += c.amountCents;
   }
+  totalCash += tipCents;
   if (totalCash <= 0) return;
 
   const payoutCode = toCredit ? CUSTOMER_DEPOSITS_CODE : CASH_CODE;
-  const codes = [payoutCode, TAX_PAYABLE_CODE, ...revenueByCode.keys()];
+  const codes = [payoutCode, TAX_PAYABLE_CODE, TIPS_PAYABLE_CODE, ...revenueByCode.keys()];
   const { rows: acctRows } = await adminPool.query(
     `SELECT id, code FROM fin_chart_of_accounts WHERE business_id = $1 AND code = ANY($2)`,
     [businessId, Array.from(new Set(codes))],
@@ -364,6 +437,9 @@ async function postOrderRefundJournal(
   if (totalTax > 0 && taxId) {
     linesOut.push({ account_id: taxId, debit: totalTax, credit: 0, description: 'Refund — reverse tax collected' });
   }
+  // A refunded tip is no longer owed to staff.
+  const tipsId = accounts.get(TIPS_PAYABLE_CODE);
+  if (tipCents > 0 && tipsId) linesOut.push({ account_id: tipsId, debit: tipCents, credit: 0, description: 'Refund — tip no longer owed to staff' });
   linesOut.push({ account_id: cashId, debit: 0, credit: totalCash, description: toCredit ? 'Customer credit granted (drawable)' : 'Refund paid' });
 
   await journal.createEntry({

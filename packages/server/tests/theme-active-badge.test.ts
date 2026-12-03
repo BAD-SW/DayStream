@@ -9,7 +9,7 @@ describe('theme gallery active badge', () => {
     const client = await adminPool.connect();
     try {
       await client.query('BEGIN');
-      const { rows: [biz] } = await client.query('SELECT id, tenant_id FROM sys_businesses LIMIT 1');
+      const { rows: [biz] } = await client.query('SELECT id, tenant_id FROM sys_businesses ORDER BY created_at LIMIT 1');
 
       const { rows: [sysTheme] } = await client.query(
         `INSERT INTO cfg_themes (tenant_id, name, base_theme, scope, is_active)

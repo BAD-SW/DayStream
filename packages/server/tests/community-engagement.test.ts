@@ -1,10 +1,12 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
+import { removeTestData } from './helpers/cleanup';
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
+let BUSINESS_ID: string;
 let POST_ID: string;
 let CHALLENGE_ID: string;
 let ownerToken: string;
@@ -22,6 +24,7 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 }
 
 describe('Community & Engagement', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID] }));
   beforeAll(async () => {
     ownerToken = authService.generateAccessToken('00000000-0000-0000-0000-000000000021', TENANT_ID, 'business_owner', ['community:*']);
 
@@ -29,6 +32,7 @@ describe('Community & Engagement', () => {
     const { rows: biz } = await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status) VALUES ($1, 'Community Test Biz', 'community-test-biz', 'active')
        ON CONFLICT (tenant_id, slug) DO UPDATE SET name = 'Community Test Biz' RETURNING id`, [TENANT_ID]);
+    BUSINESS_ID = biz[0].id;
     const { rows: login } = await adminPool.query('SELECT email FROM usr_users WHERE id = $1', ['00000000-0000-0000-0000-000000000021']);
     await adminPool.query(
       `INSERT INTO cus_customers (tenant_id, business_id, reference_number, email, first_name, last_name, created_by)

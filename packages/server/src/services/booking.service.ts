@@ -12,6 +12,7 @@ import { requiredResourceAlternatives, loadMaintenance, underMaintenance, loadRe
 import { getServiceHoursForDay } from './availability.service';
 import { touchActivity } from './person-identity.service';
 import { queueBookingConfirmation } from './booking-notifications.service';
+import { msg } from '../i18n';
 
 interface CreateBookingInput {
   businessId: string;
@@ -31,7 +32,6 @@ interface CreateBookingInput {
   /** The customer's saved card held for the reservation (checked by the caller), charged at Checkout. */
   heldCardId?: string | null;
   participantCount?: number; // headcount this booking occupies on its resource; default 1
-  skipLeadTime?: boolean;   // a walk-in, or moving an existing booking: minimum notice does not apply
   excludeBookingId?: string; // when re-checking an existing booking, it does not conflict with itself
   dryRun?: boolean;          // run every check and return what would be saved, without saving
   initialStatus?: 'pending' | 'confirmed'; // default 'confirmed' — widget bookings awaiting payment use 'pending'
@@ -42,12 +42,16 @@ interface CreateBookingInput {
   // its own email flow, so born-confirmed widget bookings also suppress here and
   // the widget queues once itself.
   suppressConfirmation?: boolean;
+  /** The add-ons chosen (svc_addons ids), checked against the service before (spec 51, gap 15). */
+  addonIds?: string[];
 }
 
 interface BookingFilters {
   businessId: string;
   dateFrom?: string;
   dateTo?: string;
+  /** Also every appointment before dateFrom that was never finished (the staff Appointments pane). */
+  openBefore?: boolean;
   status?: string;
   customerId?: string;
   customerSearch?: string;
@@ -115,7 +119,7 @@ export async function createBooking(input: CreateBookingInput) {
  * variant or headcount) and return what should be saved. Call it inside withBookingLock.
  */
 export async function planBookingChange(input: CreateBookingInput & { excludeBookingId: string }) {
-  return excludeStore.run(input.excludeBookingId, () => checkAndSaveBooking({ ...input, dryRun: true, skipLeadTime: true }));
+  return excludeStore.run(input.excludeBookingId, () => checkAndSaveBooking({ ...input, dryRun: true }));
 }
 
 async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
@@ -128,20 +132,20 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
     [input.serviceId, input.variantId, input.businessId],
   );
 
-  if (svcRows.length === 0) throw new Error('Service or variant not found');
+  if (svcRows.length === 0) throw new Error(msg('errors:booking.serviceOrVariantNotFound'));
 
   const service = svcRows[0];
   // A paused, archived or draft service is not for sale, whoever is booking.
   if (service.status !== 'active') {
-    throw new BookingRuleError(`This service is ${service.status} and cannot be booked`);
+    throw new BookingRuleError(msg('errors:booking.thisServiceIsAndCannotBe', { status: service.status }));
   }
   if (input.customerId) {
     const { rows: personRows } = await adminPool.query(
       'SELECT status FROM cus_customers WHERE id = $1 AND business_id = $2', [input.customerId, input.businessId],
     );
-    if (personRows.length === 0) throw new BookingRuleError('This person does not belong to this business');
+    if (personRows.length === 0) throw new BookingRuleError(msg('errors:booking.thisPersonDoesNotBelongTo'));
     if (personRows[0].status !== 'active') {
-      throw new BookingRuleError(`This person is ${personRows[0].status} and cannot be booked. Reactivate them first.`);
+      throw new BookingRuleError(msg('errors:booking.thisPersonIsAndCannotBe', { status: personRows[0].status }));
     }
   }
   const duration = service.duration;
@@ -154,7 +158,7 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
   const endTime = new Date(startTime.getTime() + duration * 60 * 1000);
   const participantCount = input.participantCount && input.participantCount >= 1 ? Math.floor(input.participantCount) : 1;
   if ((bookingType === 'shared' || bookingType === 'group') && participantCount > (service.max_capacity || 1)) {
-    throw new BookingRuleError(`This session takes at most ${service.max_capacity || 1} people`);
+    throw new BookingRuleError(msg('errors:booking.thisSessionTakesAtMostPeople', { value: service.max_capacity || 1 }));
   }
 
   // Calculate price with applicable rules
@@ -173,20 +177,7 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
     logger.warn('Pricing calculation failed, using base price', { error: err.message });
   }
 
-  // Enforce lead time (unless staff override)
-  if (!input.overrideRules && !input.skipLeadTime) {
-    const minAdvanceMs = (service.min_advance_booking_hours ?? 2) * 60 * 60 * 1000;
-    if (startTime.getTime() - Date.now() < minAdvanceMs) {
-      throw new Error('Booking is within the minimum advance booking window');
-    }
-  }
-
-  if (!input.overrideRules && !input.skipLeadTime) {
-    const maxAdvanceDays = service.max_advance_booking_days || 30;
-    if (startTime.getTime() - Date.now() > maxAdvanceDays * 24 * 60 * 60 * 1000) {
-      throw new Error(`Bookings can be made at most ${maxAdvanceDays} days ahead (maximum advance booking window)`);
-    }
-  }
+  // No minimum notice and no limit on how far ahead (owner, 3 Dec 2026).
 
   // Check business hours (location hours + holiday overrides)
   // The same location the slot calculation uses: one where the service is offered, the
@@ -209,7 +200,7 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
   // A walk-in is someone already at the business: booked for today only, never a future day.
   // Not an override-able rule (a later visit is booked for a customer).
   if (!input.customerId && slotLocal.date !== localParts(new Date(), tzRows[0]?.timezone || 'UTC').date) {
-    throw new Error('A walk-in can only be booked for today. For another day, choose or add the customer.');
+    throw new Error(msg('errors:booking.aWalkInCanOnlyBe'));
   }
   if (locationId) {
     const bookingDate = slotLocal.date;
@@ -225,12 +216,12 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
     if (overrides.length > 0) {
       const override = overrides[0];
       if (override.is_closed) {
-        throw new Error('Business is closed on this date (holiday)');
+        throw new Error(msg('errors:booking.businessIsClosedOnThisDate'));
       }
       if (override.open_time && override.close_time) {
         const [oh, om] = override.open_time.split(':').map(Number);
         if (slotMins < oh * 60 + om || endMins > endOfDayMinutes(override.close_time)) {
-          throw new Error('Appointment time is outside business hours for this date');
+          throw new Error(msg('errors:booking.appointmentTimeIsOutsideBusinessHours'));
         }
       }
     } else {
@@ -242,12 +233,12 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
       if (hours.length > 0) {
         const bh = hours[0];
         if (bh.is_closed) {
-          throw new Error('Business is closed on this day');
+          throw new Error(msg('errors:booking.businessIsClosedOnThisDay'));
         }
         if (bh.open_time && bh.close_time) {
           const [oh, om] = bh.open_time.split(':').map(Number);
           if (slotMins < oh * 60 + om || endMins > endOfDayMinutes(bh.close_time)) {
-            throw new Error('Appointment time is outside business hours');
+            throw new Error(msg('errors:booking.appointmentTimeIsOutsideBusinessHours2'));
           }
         }
       }
@@ -267,7 +258,7 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
     const fits = windows.some((w) => slotLocal.startMinutes >= w.start && slotLocal.endMinutes <= w.end
       && (!w.staffIds || !input.staffId || w.staffIds.includes(input.staffId))
       && (!w.locationIds || !locationId || w.locationIds.includes(locationId)));
-    if (!fits) throw new Error('The service is not offered at this time');
+    if (!fits) throw new Error(msg('errors:booking.theServiceIsNotOfferedAt'));
   }
   // The provider's daily booking limit (Business Setup → staff → capacity).
   if (input.staffId && !input.overrideRules) {
@@ -289,7 +280,7 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
         [input.staffId, slotLocal.date, tzRows[0]?.timezone || 'UTC', excludedId()],
       );
       if (dayCount[0].n >= maxPerDay) {
-        throw new Error(`Staff member has reached their limit of ${maxPerDay} bookings for this day`);
+        throw new Error(msg('errors:booking.staffMemberHasReachedTheirLimit', { maxPerDay }));
       }
     }
   }
@@ -298,13 +289,13 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
   let staffId = input.staffId || null;
   if (!staffId && bookingType === 'individual') {
     staffId = await autoAssignStaff(input.serviceId, input.businessId, startTime, endTime, bufferBefore, bufferAfter);
-    if (!staffId) throw new Error('No staff available for the selected time');
+    if (!staffId) throw new Error(msg('errors:booking.noStaffAvailableForTheSelected'));
   }
 
   // Conflict detection (skip staff conflict for shared/group and non-dedicated services)
   if (staffId && bookingType === 'individual' && service.requires_dedicated_staff !== false) {
     const staffConflict = await checkStaffConflict(staffId, startTime, endTime, bufferBefore, bufferAfter);
-    if (staffConflict) throw new Error('Staff member has a conflicting booking at this time');
+    if (staffConflict) throw new Error(msg('errors:booking.staffMemberHasAConflictingBooking'));
   }
 
   // Auto-assign resource if not provided but service availability rules require one
@@ -324,7 +315,7 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
           break;
         }
       }
-      if (!resourceId && !input.overrideRules) throw new Error('Resource has a conflicting booking at this time');
+      if (!resourceId && !input.overrideRules) throw new Error(msg('errors:booking.resourceHasAConflictingBookingAt'));
       if (!resourceId) resourceId = requiredResourceIds[0]; // override: still need *a* resource on the row
     }
   }
@@ -339,13 +330,13 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
         if (underMaintenance(maintenance, resId, startTime, endTime, businessTimeZone)) continue;
         if ((await getResourceRemainingCapacity(resId, startTime, endTime)) >= participantCount) { resourceId = resId; break; }
       }
-      if (!resourceId && !input.overrideRules) throw new Error('Resource has a conflicting booking at this time');
+      if (!resourceId && !input.overrideRules) throw new Error(msg('errors:booking.resourceHasAConflictingBookingAt'));
       if (!resourceId) resourceId = alternatives[0];
     }
   } else if (!input.overrideRules) {
     const maintenance = await loadMaintenance([resourceId]);
     if (underMaintenance(maintenance, resourceId, startTime, endTime, businessTimeZone)) {
-      throw new Error('Resource is under maintenance at this time');
+      throw new Error(msg('errors:booking.resourceIsUnderMaintenanceAtThis'));
     }
   }
 
@@ -354,7 +345,7 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
   if (resourceId && !input.overrideRules) {
     const resHours = await loadResourceHours([resourceId]);
     if (!resourceOpen(resHours, resourceId, startTime, endTime, businessTimeZone)) {
-      throw new Error('The resource is not available at this time (outside its schedule or closed)');
+      throw new Error(msg('errors:booking.theResourceIsNotAvailableAt'));
     }
   }
 
@@ -362,7 +353,7 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
     const remaining = await getResourceRemainingCapacity(resourceId, startTime, endTime);
     if (participantCount > remaining) {
       if (!input.overrideRules) {
-        throw new Error(`Only ${Math.max(remaining, 0)} spot(s) remaining — exceeds resource capacity for this slot`);
+        throw new Error(msg('errors:booking.onlySpotSRemainingExceedsResource', { Math: Math.max(remaining, 0) }));
       }
       // overrideRules: allow through. The booking is still inserted with its real
       // participant_count below, so this time window now correctly reads as over capacity
@@ -394,7 +385,7 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
   // Customer conflict check (skip for walk-ins)
   if (input.customerId) {
     const customerConflict = await checkCustomerConflict(input.customerId, startTime, endTime);
-    if (customerConflict) throw new Error('Customer has a conflicting booking at this time');
+    if (customerConflict) throw new Error(msg('errors:booking.customerHasAConflictingBookingAt'));
   }
 
   if (input.dryRun) {
@@ -442,11 +433,18 @@ async function checkAndSaveBooking(input: CreateBookingInput): Promise<any> {
   if (booking.customer_id) await touchActivity(booking.customer_id).catch(() => undefined);
 
   // Record status history
-  await adminPool.query(
-    `INSERT INTO apt_booking_status_history (booking_id, from_status, to_status, changed_by)
-     VALUES ($1, NULL, $2, $3)`,
-    [booking.id, status, input.createdBy],
-  );
+  // The appointment's history (spec 51, gap 18): created, by whom and from where.
+  const { recordStatus } = await import('./booking-history.service');
+  await recordStatus(booking.id, null, status, { userId: input.createdBy || null });
+
+  // Its add-ons, before the confirmation is queued so the email lists them (spec 51, gap 15).
+  if (input.addonIds && input.addonIds.length > 0) {
+    const { setBookingAddons } = await import('./addons.service');
+    const { snapshotBooking, recordChanges } = await import('./booking-history.service');
+    const before = await snapshotBooking(booking.id);
+    await setBookingAddons(booking.id, input.businessId, input.addonIds, input.createdBy || null);
+    await recordChanges(booking.id, before, { userId: input.createdBy || null });
+  }
 
   // Log in customer activity timeline (skip for walk-ins)
   if (input.customerId) {
@@ -558,7 +556,11 @@ export async function getBookings(filters: BookingFilters) {
   }
 
   if (filters.dateFrom) {
-    conditions.push(`(b.start_time AT TIME ZONE ${BOOKING_TZ})::date >= $${paramIndex}::date`);
+    // With openBefore, earlier appointments that were never finished are listed too, so staff can see
+    // them and clear them up (owner, 3 Dec 2026): anything not completed, cancelled or a no-show.
+    conditions.push(filters.openBefore
+      ? `((b.start_time AT TIME ZONE ${BOOKING_TZ})::date >= $${paramIndex}::date OR b.status NOT IN ('completed', 'cancelled', 'no_show'))`
+      : `(b.start_time AT TIME ZONE ${BOOKING_TZ})::date >= $${paramIndex}::date`);
     params.push(filters.dateFrom);
     paramIndex++;
   }
@@ -580,7 +582,10 @@ export async function getBookings(filters: BookingFilters) {
     adminPool.query(
       `SELECT b.*, s.name AS service_name, c.first_name AS customer_first_name, c.last_name AS customer_last_name,
               u.first_name AS staff_first_name, u.last_name AS staff_last_name,
-              sv.no_show_fee
+              sv.no_show_fee,
+              -- the add-ons, for '+ Hot stones' after the service (spec 51, gap 15)
+              (SELECT string_agg(ba.name, ', ' ORDER BY ba.created_at) FROM apt_booking_addons ba
+                WHERE ba.booking_id = b.id AND ba.status = 'active') AS addon_names
        FROM apt_bookings b
        JOIN svc_services s ON s.id = b.service_id
        LEFT JOIN svc_variants sv ON sv.id = b.variant_id
@@ -669,7 +674,9 @@ export async function getBookingById(id: string, businessId: string) {
       ORDER BY completed_at`,
     [id, businessId],
   );
-  return { ...rows[0], status_history: history, paid_orders: paidOrders };
+  // Its add-ons, with the price each had when chosen (spec 51, gap 15).
+  const { bookingAddons } = await import('./addons.service');
+  return { ...rows[0], status_history: history, paid_orders: paidOrders, addons: await bookingAddons(id) };
 }
 
 // --- Helpers ---

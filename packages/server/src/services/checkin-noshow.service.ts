@@ -1,6 +1,7 @@
 import { adminPool } from '../db/pool';
 import { logAudit } from './audit.service';
 import { getConfig } from './checkin-config.service';
+import { msg } from '../i18n';
 
 /**
  * Detect no-shows: finds overdue bookings past grace period, marks as no_show, creates no_show_records.
@@ -17,6 +18,7 @@ export async function detectNoShows(tenantId: string) {
      JOIN sys_businesses bus ON bus.id = b.business_id
      WHERE bus.tenant_id = $1
        AND b.status = 'confirmed'
+       AND b.customer_id IS NOT NULL -- a walk-in is never a no-show
        AND b.start_time < $2
        AND NOT EXISTS (
          SELECT 1 FROM apt_check_in_records cr
@@ -32,11 +34,16 @@ export async function detectNoShows(tenantId: string) {
   const records = [];
 
   for (const booking of overdueBookings) {
-    // Mark booking as no_show
+    // Mark booking as no_show, and say why in its history (spec 51, gap 18, criterion 4)
     await adminPool.query(
       `UPDATE apt_bookings SET status = 'no_show' WHERE id = $1`,
       [booking.id],
     );
+    const { recordStatus } = await import('./booking-history.service');
+    await recordStatus(booking.id, 'confirmed', 'no_show', {
+      actor: 'system', source: 'job', job: 'No-show detection', userId: null,
+      reason: `Marked No-Show automatically: not checked in ${config.grace_period_minutes} minutes after the start`,
+    });
 
     // Create no_show_record
     const { rows } = await adminPool.query(
@@ -113,7 +120,7 @@ export async function waiveNoShow(id: string, tenantId: string, waivedBy: string
     [waivedBy, reason, id, tenantId, businessId || null],
   );
 
-  if (rows.length === 0) throw new Error('No-show record not found');
+  if (rows.length === 0) throw new Error(msg('errors:checkinNoshow.noShowRecordNotFound'));
 
   await logAudit({
     tenantId,

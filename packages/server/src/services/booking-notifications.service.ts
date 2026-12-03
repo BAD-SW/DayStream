@@ -1,3 +1,5 @@
+import { languageLocale } from '@daystream/shared';
+import { msgIn } from '../i18n';
 import { canContact } from './contactability.service';
 import { adminPool } from '../db/pool';
 import { logger } from '../middleware/logger';
@@ -118,7 +120,7 @@ export async function queueBookingConfirmation(booking: any, customerEmail: stri
     recipientEmail: customerEmail,
     data: {
       booking_reference: booking.booking_reference,
-      service_name: booking.service_name || '',
+      service_name: serviceWithAddons(booking),
       variant_name: booking.variant_name || '',
       start_time: booking.start_time,
       end_time: booking.end_time,
@@ -148,6 +150,13 @@ export async function queueBookingCancellation(booking: any, customerEmail: stri
   });
 }
 
+/** The service as the emails show it: with its add-ons, e.g. 'Massage + Hot stones' (spec 51, gap 15). */
+function serviceWithAddons(booking: { service_name?: string | null; addons?: Array<{ name: string }> | null }): string {
+  const names = (booking.addons || []).map((a) => a.name).filter(Boolean);
+  const service = booking.service_name || '';
+  return names.length > 0 ? `${service} + ${names.join(', ')}` : service;
+}
+
 /**
  * Build the token data bag for an appointment notification (confirmation,
  * cancellation, reschedule). Populates the recipient, staff, service, and
@@ -173,7 +182,11 @@ function buildAppointmentData(
     .filter(Boolean).join(' ').trim();
   return {
     booking_reference: booking.booking_reference,
-    service_name: booking.service_name || '',
+    service_name: serviceWithAddons(booking),
+    // Ids beside the names, so the email can show them in the customer's language when it is sent (Phase 44, requirement 9.5).
+    service_id: booking.service_id ?? null,
+    service_base_name: booking.service_name ?? null,
+    addons: (booking.addons || []).map((a: { addon_id?: string; id?: string; name?: string }) => ({ id: a.addon_id ?? a.id ?? null, name: a.name ?? '' })),
     start_time: booking.start_time,
     // start_time also drives appointment_date / appointment_time in the resolver.
     staff_name: staffName || null,
@@ -196,12 +209,14 @@ export async function queueBookingReschedule(booking: any, customerEmail: string
     type: 'booking.reschedule',
     recipientId: booking.customer_id,
     recipientEmail: customerEmail,
-    data: {
-      booking_reference: booking.booking_reference,
-      service_name: booking.service_name || '',
+    // The full appointment (as the confirmation has it, add-ons in the service name) and where it
+    // was before, so the Appointment Rescheduled template has the customer, staff and links
+    // (spec 51, gap 17).
+    data: buildAppointmentData(booking, customerEmail, {
       old_start_time: oldStartTime,
       new_start_time: booking.start_time,
-    },
+      ...(await appointmentLinks(booking)),
+    }),
   });
 }
 
@@ -209,6 +224,7 @@ export async function queueBookingReschedule(booking: any, customerEmail: string
  * Queue booking reminder(s).
  */
 export async function queueBookingReminder(booking: any, customerEmail: string, hoursBeforeList: number[]): Promise<number> {
+  if (hoursBeforeList.length === 0) return 0; // the business sends no reminders
   const startTime = new Date(booking.start_time);
 
   // A reminder is not sent to someone who switched reminders off, has no usable email, or is
@@ -239,7 +255,7 @@ export async function queueBookingReminder(booking: any, customerEmail: string, 
       recipientEmail: customerEmail,
       data: {
         booking_reference: booking.booking_reference,
-        service_name: booking.service_name || '',
+        service_name: serviceWithAddons(booking),
         start_time: booking.start_time,
         staff_name: booking.staff_first_name ? `${booking.staff_first_name} ${booking.staff_last_name}` : null,
         hours_before: hoursBefore,
@@ -447,7 +463,11 @@ export async function processNotificationQueue(): Promise<{ sent: number; failed
  * deliberately does not start sending booking mail that wasn't sent before.
  */
 /** Types that have a template but fall back to the plain email while the business has none. */
-const TEMPLATE_OR_PLAIN: ReadonlySet<string> = new Set(['booking.reminder']);
+// (A business template, else the platform's system template, spec 51 gap 17; with neither, the plain email.)
+const TEMPLATE_OR_PLAIN: ReadonlySet<string> = new Set([
+  'booking.reminder', 'booking.reschedule', 'customer.task_reminder',
+  'event.registration_confirmed', 'event.registration_reserved', 'event.registration_cancelled',
+]);
 
 async function sendEmail(notification: any): Promise<void> {
   const type: string = notification.type;
@@ -465,16 +485,22 @@ async function sendEmail(notification: any): Promise<void> {
     data = typeof notification.data === 'string' ? JSON.parse(notification.data) : (notification.data ?? {});
   } catch { data = {}; }
 
+  // The recipient's language (Phase 44, requirement 5): the customer record's, or the staff member's account's.
+  const language: string | null = typeof data.language === 'string' ? data.language
+    : await (await import('./recipient-language.service')).recipientLanguage(notification.recipient_id).catch(() => null);
+
+  // Offering names in the recipient's language, where the business translated them (Phase 44, requirement 9.5).
+  if (language) data = await localizeEmailNames(data, language);
+
   // A reminder uses the business's Appointment Reminder template. A business that has not made one yet
   // still sends the plain reminder (with the check-in link) instead of an almost empty email.
   const templateIfAny = TEMPLATE_OR_PLAIN.has(type)
-    ? await selectTemplate(notification.business_id, type, typeof data.language === 'string' ? data.language : null)
+    ? await selectTemplate(notification.business_id, type, language)
     : true;
   if (isKnownArtifactType(artifactKey) && templateIfAny) {
     // Branded catalog document — resolve the business's template and render it.
     // Build the {{details_table}} line-item table from the queued data so the
     // email draws it where the marker sits (receipt/invoice/adjustment).
-    const language = typeof data.language === 'string' ? data.language : null;
     const { buildDetailsTableForNotification } = await import('./document-send.service');
     const detailsTable = await buildDetailsTableForNotification(notification.business_id, type, data).catch(() => null);
     const rendered = await resolveAndRender(notification.business_id, type, data, language, detailsTable);
@@ -510,7 +536,8 @@ async function sendEmail(notification: any): Promise<void> {
   // Non-catalog type (e.g. booking.reminder/.reschedule/.cancellation) — send a
   // clean default email so it is actually delivered rather than only logged.
   // (A branded template for these can be added to the catalog later.)
-  const rendered = renderDefaultEmail(type, data);
+  const { rows: biz } = await adminPool.query('SELECT timezone FROM sys_businesses WHERE id = $1', [notification.business_id]);
+  const rendered = renderDefaultEmail(type, data, language, biz[0]?.timezone || undefined);
   await sendEmailTransport({ to: recipient, subject: rendered.subject, html: rendered.html, text: rendered.text });
   logger.info('Default email sent', { type, recipient });
   await recordInThread(notification, rendered.subject, rendered.text);
@@ -530,43 +557,50 @@ async function recordInThread(notification: any, subject: string, text: string) 
  * branded catalog template. Produces a plain, readable message from the queued
  * data so transactional mail still goes out. HTML-escaped throughout.
  */
-function renderDefaultEmail(type: string, data: Record<string, unknown>): { subject: string; html: string; text: string } {
+function renderDefaultEmail(type: string, data: Record<string, unknown>, language: string | null, timeZone?: string): { subject: string; html: string; text: string } {
+  // Written in the recipient's language, dates in the business's time zone (Phase 44, requirement 5.4).
   const esc = (s: unknown): string => String(s ?? '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const titles: Record<string, string> = {
-    'booking.confirmation': 'Your appointment is confirmed',
-    'booking.reschedule': 'Your appointment has been rescheduled',
-    'booking.cancellation': 'Your appointment has been cancelled',
-    'booking.reminder': 'Appointment reminder',
-    'customer.task_reminder': 'A reminder from us',
-    'event.registration_confirmed': 'You are registered for the event',
-    'event.registration_reserved': 'Your place is reserved',
-    'event.registration_cancelled': 'Your event registration has been cancelled',
+  const t = (key: string, params?: Record<string, string>) => msgIn(language, `email:plain.${key}`, params);
+  const when = (value: unknown) => {
+    const d = new Date(String(value));
+    if (isNaN(d.getTime())) return '';
+    try { return new Intl.DateTimeFormat(languageLocale(language), { dateStyle: 'medium', timeStyle: 'short', ...(timeZone ? { timeZone } : {}) }).format(d); }
+    catch { return d.toISOString(); }
   };
-  const subject = titles[type] || 'Notification';
-  const name = esc((data.customer_name as string) || '').split(' ')[0] || 'there';
-  const service = esc(data.service_name);
-  const when = data.start_time ? new Date(String(data.start_time)).toLocaleString() : '';
-  const lines: string[] = [`<p>Hi ${name},</p>`, `<p>${esc(subject)}.</p>`];
-  if (service) lines.push(`<p>Service: ${service}</p>`);
-  if (when) lines.push(`<p>When: ${esc(when)}</p>`);
-  if (data.booking_reference) lines.push(`<p>Reference: ${esc(data.booking_reference)}</p>`);
+  const titleKey: Record<string, string> = {
+    'booking.confirmation': 'title.bookingConfirmation',
+    'booking.reschedule': 'title.bookingReschedule',
+    'booking.cancellation': 'title.bookingCancellation',
+    'booking.reminder': 'title.bookingReminder',
+    'customer.task_reminder': 'title.taskReminder',
+    'event.registration_confirmed': 'title.eventConfirmed',
+    'event.registration_reserved': 'title.eventReserved',
+    'event.registration_cancelled': 'title.eventCancelled',
+  };
+  const subject = t(titleKey[type] ?? 'title.notification');
+  const name = esc((data.customer_name as string) || '').split(' ')[0];
+  const lines: string[] = [`<p>${name ? esc(t('greeting', { name })) : esc(t('greetingNoName'))}</p>`, `<p>${esc(subject)}.</p>`];
+  const field = (label: string, value: string) => lines.push(`<p>${esc(t(label, { value }))}</p>`);
+  if (data.service_name) field('service', String(data.service_name));
+  if (data.start_time) { const w = when(data.start_time); if (w) field('when', w); }
+  if (data.booking_reference) field('reference', String(data.booking_reference));
   // Only a link the system made itself (https or http), shown as text and as a link.
   if (typeof data.check_in_link === 'string' && /^https?:\/\//.test(data.check_in_link)) {
-    lines.push(`<p>Check in from your phone when you arrive, and complete any forms: <a href="${esc(data.check_in_link)}">${esc(data.check_in_link)}</a></p>`);
+    lines.push(`<p>${esc(t('checkIn'))} <a href="${esc(data.check_in_link)}">${esc(data.check_in_link)}</a></p>`);
   }
   if (data.task_title) lines.push(`<p>${esc(data.task_title)}</p>`);
   if (data.task_description) lines.push(`<p>${esc(data.task_description)}</p>`);
-  if (data.due_at) lines.push(`<p>Date: ${esc(new Date(String(data.due_at)).toLocaleString())}</p>`);
+  if (data.due_at) { const w = when(data.due_at); if (w) field('date', w); }
   // Events (THE-20): already written in the hosting business's time zone.
-  if (data.event_title) lines.push(`<p>Event: ${esc(data.event_title)}</p>`);
-  if (data.when_text) lines.push(`<p>When: ${esc(data.when_text)}</p>`);
-  if (data.location) lines.push(`<p>Where: ${esc(data.location)}</p>`);
-  if (data.ticket_text) lines.push(`<p>Ticket: ${esc(data.ticket_text)}</p>`);
+  if (data.event_title) field('event', String(data.event_title));
+  if (data.when_text) field('when', String(data.when_text));
+  if (data.location) field('where', String(data.location));
+  if (data.ticket_text) field('ticket', String(data.ticket_text));
   if (data.amount_text) lines.push(`<p>${esc(data.amount_text)}</p>`);
   if (data.refund_text) lines.push(`<p>${esc(data.refund_text)}</p>`);
   const html = lines.join('\n');
-  const text = lines.map((l) => l.replace(/<[^>]+>/g, '')).join('\n');
+  const text = lines.map((l) => l.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')).join('\n');
   return { subject, html, text };
 }
 
@@ -609,34 +643,100 @@ export function generateICal(booking: {
 }
 
 const DEFAULT_REMINDER_HOURS = [24, 2];
+const REMINDER_HOURS_KEY = 'booking.reminder_hours';
 
 /**
- * When reminders go out before an appointment, in hours (longest first). The business's own setting
- * wins, then the tenant's, then the system default (24 and 2); a value that is not a short list of
- * sensible hours is ignored.
+ * A list of reminder times in whole hours before the appointment (longest first, no repeats), or null
+ * when the value is not one. An empty list is valid: no reminders. No limit on how many or how far
+ * ahead (owner, 3 Dec 2026).
  */
-export async function reminderHoursFor(businessId: string, tenantId: string): Promise<number[]> {
-  const valid = (v: unknown): number[] | null => {
-    if (!Array.isArray(v)) return null;
-    const hours = v.map(Number).filter((n) => Number.isFinite(n) && n > 0 && n <= 336);
-    return hours.length > 0 && hours.length <= 5 && hours.length === v.length
-      ? [...new Set(hours)].sort((x, y) => y - x) : null;
-  };
+export function reminderHoursOf(v: unknown): number[] | null {
+  if (!Array.isArray(v)) return null;
+  const hours = v.map(Number);
+  if (hours.some((n) => !Number.isInteger(n) || n <= 0)) return null;
+  return [...new Set(hours)].sort((x, y) => y - x);
+}
+
+/**
+ * When reminders go out before an appointment, in hours (longest first), and whether the business set
+ * them itself. The business's own setting (Settings → System → Reminders) wins, then the tenant's,
+ * then the system default (24 and 2).
+ */
+export async function reminderSetting(businessId: string, tenantId: string): Promise<{ hours: number[]; own: boolean }> {
   try {
     const { rows } = await adminPool.query(
-      `SELECT value FROM sys_business_configurations WHERE business_id = $1 AND key = 'booking.reminder_hours'`,
-      [businessId],
+      `SELECT value FROM sys_business_configurations WHERE business_id = $1 AND key = $2`,
+      [businessId, REMINDER_HOURS_KEY],
     );
     if (rows[0]) {
-      const own = valid(JSON.parse(rows[0].value));
-      if (own) return own;
+      const own = reminderHoursOf(JSON.parse(rows[0].value));
+      if (own) return { hours: own, own: true };
     }
   } catch { /* fall through to the tenant and system settings */ }
   try {
-    const inherited = valid(await getConfig(tenantId, 'booking.reminder_hours'));
-    if (inherited) return inherited;
+    const inherited = reminderHoursOf(await getConfig(tenantId, REMINDER_HOURS_KEY));
+    if (inherited) return { hours: inherited, own: false };
   } catch { /* use the default */ }
-  return DEFAULT_REMINDER_HOURS;
+  return { hours: DEFAULT_REMINDER_HOURS, own: false };
+}
+
+export async function reminderHoursFor(businessId: string, tenantId: string): Promise<number[]> {
+  return (await reminderSetting(businessId, tenantId)).hours;
+}
+
+/**
+ * The business's reminder times from now on (an empty list: none), then the reminders of its upcoming
+ * appointments redone with them. Returns null when the value is not a list of whole hours.
+ */
+export async function setBusinessReminderHours(businessId: string, tenantId: string, value: unknown, userId: string | null): Promise<{ hours: number[]; own: boolean } | null> {
+  const hours = reminderHoursOf(value);
+  if (!hours) return null;
+  await adminPool.query(
+    `INSERT INTO sys_business_configurations (business_id, key, value, updated_by, updated_at) VALUES ($1, $2, $3, $4, NOW())
+     ON CONFLICT (business_id, key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+    [businessId, REMINDER_HOURS_KEY, JSON.stringify(hours), userId],
+  );
+  await requeueBusinessReminders(businessId, hours);
+  return { hours, own: true };
+}
+
+/**
+ * Redo the reminders of a business's upcoming confirmed appointments with these times: the ones still
+ * waiting are cancelled, then each appointment gets a reminder for every time that is still to come and
+ * that it has not already been sent. Returns how many were queued.
+ */
+export async function requeueBusinessReminders(businessId: string, hours: number[]): Promise<number> {
+  await adminPool.query(
+    `UPDATE apt_notification_queue
+        SET status = 'cancelled', error = 'The reminder times changed', claimed_at = NULL, claimed_by = NULL
+      WHERE business_id = $1 AND type = 'booking.reminder' AND status = 'pending'`,
+    [businessId],
+  );
+  if (hours.length === 0) return 0;
+  const { rows: bookings } = await adminPool.query(
+    `SELECT b.id, b.business_id, b.customer_id, b.booking_reference, b.start_time, b.end_time,
+            s.name AS service_name, c.email AS customer_email,
+            c.first_name AS customer_first_name, c.last_name AS customer_last_name,
+            u.first_name AS staff_first_name, u.last_name AS staff_last_name,
+            COALESCE((SELECT array_agg(DISTINCT (nq.data->>'hours_before')::int) FROM apt_notification_queue nq
+                       WHERE nq.type = 'booking.reminder' AND nq.business_id = b.business_id
+                         AND nq.data->>'booking_reference' = b.booking_reference
+                         AND nq.status IN ('processing', 'sent')
+                         AND nq.data->>'hours_before' ~ '^[0-9]+$'), '{}') AS sent_hours
+       FROM apt_bookings b
+       JOIN svc_services s ON s.id = b.service_id
+       JOIN cus_customers c ON c.id = b.customer_id
+       LEFT JOIN usr_users u ON u.id = b.staff_id
+      WHERE b.business_id = $1 AND b.status = 'confirmed' AND b.start_time > NOW()
+        AND c.email IS NOT NULL AND c.email <> ''`,
+    [businessId],
+  );
+  let queued = 0;
+  for (const booking of bookings) {
+    const sent = new Set<number>((booking.sent_hours as number[]).map(Number));
+    queued += await queueBookingReminder(booking, booking.customer_email, hours.filter((h) => !sent.has(h)));
+  }
+  return queued;
 }
 
 /**
@@ -668,7 +768,15 @@ export async function scheduleUpcomingReminders(): Promise<number> {
                   OR ABS(EXTRACT(EPOCH FROM (b.start_time - (nq.data->>'start_time')::timestamptz))) > 1))`,
   );
 
-  const horizon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+  // Far enough ahead for the longest reminder any business has set (a business can set any time), and
+  // at least 14 days for the tenant and system settings.
+  const { rows: settings } = await adminPool.query(
+    `SELECT value FROM sys_business_configurations WHERE key = $1`, [REMINDER_HOURS_KEY]);
+  let longestHours = 14 * 24;
+  for (const s of settings) {
+    try { longestHours = Math.max(longestHours, ...(reminderHoursOf(JSON.parse(s.value)) ?? [])); } catch { /* not a list */ }
+  }
+  const horizon = new Date(Date.now() + (longestHours + 24) * 60 * 60 * 1000);
   const { rows: bookings } = await adminPool.query(
     `SELECT b.id, b.business_id, b.customer_id, b.booking_reference, b.start_time, b.end_time,
             s.name AS service_name, c.email AS customer_email, bus.tenant_id,
@@ -698,6 +806,7 @@ export async function scheduleUpcomingReminders(): Promise<number> {
   for (const booking of bookings) {
     let hours = hoursByBusiness.get(booking.business_id);
     if (!hours) { hours = await reminderHoursFor(booking.business_id, booking.tenant_id); hoursByBusiness.set(booking.business_id, hours); }
+    if (hours.length === 0) continue; // the business sends no reminders
     // Only appointments that are inside the longest lead time can have their first reminder due.
     if (new Date(booking.start_time).getTime() - Date.now() > (Math.max(...hours) + 24) * 3600 * 1000) continue;
     queued += await queueBookingReminder(booking, booking.customer_email, hours);
@@ -708,4 +817,21 @@ export async function scheduleUpcomingReminders(): Promise<number> {
   }
 
   return queued;
+}
+
+/** The service (with its add-ons) and membership names of an email's data, in a language where translated. */
+async function localizeEmailNames(data: Record<string, unknown>, language: string): Promise<Record<string, unknown>> {
+  const { translatedName } = await import('./offering-translations.service');
+  let out = data;
+  if (typeof data.service_id === 'string') {
+    const service = (await translatedName('service', data.service_id, language)) ?? (typeof data.service_base_name === 'string' ? data.service_base_name : null);
+    const addons = Array.isArray(data.addons) ? (data.addons as Array<{ id?: string | null; name?: string }>) : [];
+    const addonNames = (await Promise.all(addons.map(async (a) => (await translatedName('addon', a.id ?? null, language)) ?? a.name ?? ''))).filter(Boolean);
+    if (service) out = { ...out, service_name: addonNames.length > 0 ? `${service} + ${addonNames.join(', ')}` : service };
+  }
+  if (typeof data.membership_plan_id === 'string') {
+    const name = await translatedName('membership', data.membership_plan_id, language);
+    if (name) out = { ...out, membership_name: name };
+  }
+  return out;
 }

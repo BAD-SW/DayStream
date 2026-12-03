@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { adminPool } from '../src/db/pool';
 import * as inbox from '../src/services/inbox.service';
+import { removeTestData } from './helpers/cleanup';
 
 /**
  * Inbox (THE-18): one conversation per person, staff notified by role, internal notes and
@@ -44,11 +45,14 @@ describe('Inbox (THE-18)', () => {
       [TENANT_ID, BIZ],
     )).rows[0].id;
   });
-  afterAll(cleanup);
+  afterAll(async () => {
+    await removeTestData({ businessIds: [BIZ] });
+    await cleanup();
+  });
 
   const notes = async (userId: string) => (await adminPool.query('SELECT type, title FROM usr_notifications WHERE user_id = $1 ORDER BY created_at', [userId])).rows;
 
-  it('gives roles their Inbox role; therapists have none', () => {
+  it('gives roles their Inbox role (every role uses the Inbox; other roles are "staff")', () => {
     expect(inbox.roleOf('business_owner')).toBe('owner');
     expect(inbox.roleOf('manager')).toBe('manager');
     expect(inbox.roleOf('reception')).toBe('front_desk');
@@ -74,9 +78,12 @@ describe('Inbox (THE-18)', () => {
     expect((await inbox.listConversations(BIZ, { view: 'open', search: 'nothing like this', userId: OWNER })).conversations).toHaveLength(0);
   });
 
-  it('assigns to front desk (who is told) and refuses a therapist', async () => {
+  it('assigns to a therapist and to front desk (each is told); every role uses the Inbox', async () => {
     const conv = (await inbox.listConversations(BIZ, { userId: OWNER })).conversations[0];
-    await expect(inbox.assign(conv.id, BIZ, THERAPIST, OWNER)).rejects.toThrow('Inbox');
+    const toTherapist = await inbox.assign(conv.id, BIZ, THERAPIST, OWNER);
+    expect(toTherapist!.assignee_user_id).toBe(THERAPIST);
+    expect((await notes(THERAPIST)).map((n) => n.type)).toContain('inbox.assigned_to_me');
+    expect((await inbox.inboxUsers(BIZ)).some((u) => u.id === THERAPIST)).toBe(true);
     const after = await inbox.assign(conv.id, BIZ, FRONT, OWNER);
     expect(after!.assignee_user_id).toBe(FRONT);
     expect((await notes(FRONT)).map((n) => n.type)).toContain('inbox.assigned_to_me');

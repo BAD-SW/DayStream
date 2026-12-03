@@ -7,6 +7,7 @@ import {
   billTenantForCycle,
   type BillingCycle,
 } from '../src/services/platform-billing.service';
+import { removeTestData } from './helpers/cleanup';
 
 /**
  * Phase 7.4 — unit/integration coverage for the platform billing engine
@@ -28,8 +29,8 @@ async function seedNetCollections(cents: number) {
   // A single business row feeding the tenant's net-collections for the cycle.
   const { rows: biz } = await adminPool.query(
     `INSERT INTO sys_businesses (tenant_id, name, slug, status)
-     VALUES ($1, 'Billing Test Biz', 'billing-test-biz', 'active')
-     ON CONFLICT (tenant_id, slug) DO UPDATE SET name = 'Billing Test Biz' RETURNING id`,
+     VALUES ($1, 'Platform Billing Test Biz', 'platform-billing-test-biz', 'active')
+     ON CONFLICT (tenant_id, slug) DO UPDATE SET name = 'Platform Billing Test Biz' RETURNING id`,
     [TENANT_ID],
   );
   await adminPool.query(
@@ -68,6 +69,7 @@ describe('Platform billing engine (Section A)', () => {
   });
 
   afterAll(async () => {
+    await removeTestData({ tenantIds: [TENANT_ID] });
     // Clean up everything we created (charges/credits/net-collections cascade off tenant,
     // but delete explicitly so a re-run against a persistent DB starts clean).
     await clearCharges();

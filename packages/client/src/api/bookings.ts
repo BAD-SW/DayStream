@@ -7,6 +7,8 @@ export interface Booking {
   booking_reference: string;
   service_id: string;
   service_name: string;
+  /** The add-ons, comma-separated (spec 51, gap 15). */
+  addon_names?: string | null;
   variant_id: string;
   variant_name?: string;
   customer_id: string | null;
@@ -126,6 +128,8 @@ export async function createBooking(data: {
   staff_id?: string; start_time: string; notes?: string; override_rules?: boolean; participant_count?: number; location_id?: string;
   /** The customer's saved card held for the reservation (Reservation Payment Rule "Card required"). */
   payment_method_id?: string | null;
+  /** The membership or package that pays (spec 51, gap 19). */
+  benefit?: BenefitRef | null;
 }) {
   const res = await apiClient.post('/v1/bookings', data);
   return res.data.data;
@@ -145,7 +149,9 @@ export async function getBookingFilters(businessId: string): Promise<BookingFilt
   return res.data.data;
 }
 
-export async function getBookings(businessId: string, filters?: { status?: string; customer_id?: string; customer_search?: string; staff_id?: string; service_id?: string; date_from?: string; date_to?: string; page?: number; limit?: number; order?: 'asc' | 'desc'; columns?: Record<string, { values?: string[]; contains?: string; from?: string; to?: string }> }) {
+export async function getBookings(businessId: string, filters?: { status?: string; customer_id?: string; customer_search?: string; staff_id?: string; service_id?: string; date_from?: string; date_to?: string;
+  /** Also earlier appointments that were never finished (staff only; spec 51, gap 21). */
+  open_before?: boolean; page?: number; limit?: number; order?: 'asc' | 'desc'; columns?: Record<string, { values?: string[]; contains?: string; from?: string; to?: string }> }) {
   const params = new URLSearchParams({ business_id: businessId });
   if (filters?.status) params.set('status', filters.status);
   if (filters?.customer_id) params.set('customer_id', filters.customer_id);
@@ -154,6 +160,7 @@ export async function getBookings(businessId: string, filters?: { status?: strin
   if (filters?.service_id) params.set('service_id', filters.service_id);
   if (filters?.date_from) params.set('date_from', filters.date_from);
   if (filters?.date_to) params.set('date_to', filters.date_to);
+  if (filters?.open_before) params.set('open_before', 'true');
   if (filters?.page) params.set('page', String(filters.page));
   if (filters?.limit) params.set('limit', String(filters.limit));
   if (filters?.order) params.set('order', filters.order);
@@ -237,8 +244,41 @@ export async function completeBooking(id: string, businessId: string) {
   return res.data.data;
 }
 
-export async function noShowBooking(id: string, businessId: string) {
-  const res = await apiClient.put(`/v1/bookings/${id}/no-show?business_id=${businessId}`);
+export interface NoShowBenefit { kind: 'membership' | 'package'; name: string }
+export interface NoShowPreview {
+  fee: number;
+  has_customer: boolean;
+  card: { id: string; label: string } | null;
+  /** Reserved with a membership or package: the no-show is charged to it, not to a card. */
+  benefit: NoShowBenefit | null;
+}
+export interface NoShowFeeOutcome {
+  status: 'none' | 'waived' | 'charged' | 'unpaid' | 'benefit';
+  amount: number;
+  reason?: 'no_customer' | 'no_card' | 'declined';
+  card_label?: string;
+  order_id?: string;
+  order_number?: string;
+  benefit?: NoShowBenefit;
+}
+
+/** Take off an add-on already paid (spec 51, gap 15), refunded to the payment, as account credit, or not. */
+export async function removePaidAddon(bookingId: string, businessId: string, bookingAddonId: string, refundTo: 'none' | 'original' | 'account_credit', reason?: string): Promise<{
+  addons: Array<{ id: string; addon_id: string; name: string; price: number; paid: boolean }>;
+  refund: { amount: number; to: string; status: string; reference: string } | null;
+}> {
+  const res = await apiClient.put(`/v1/bookings/${bookingId}/addons/${bookingAddonId}/remove?business_id=${businessId}`, { refund_to: refundTo, reason: reason || null });
+  return res.data.data;
+}
+
+export async function getNoShowPreview(id: string, businessId: string): Promise<NoShowPreview> {
+  const res = await apiClient.get(`/v1/bookings/${id}/no-show-preview?business_id=${businessId}`);
+  return res.data.data;
+}
+
+/** Mark a no-show. charge = false waives the option's no-show fee. */
+export async function noShowBooking(id: string, businessId: string, charge = true): Promise<Booking & { no_show_fee: number; fee?: NoShowFeeOutcome }> {
+  const res = await apiClient.put(`/v1/bookings/${id}/no-show?business_id=${businessId}`, { charge });
   return res.data.data;
 }
 
@@ -257,6 +297,8 @@ export async function updateBooking(id: string, businessId: string, data: {
   start_time?: string; notes?: string | null; customer_id?: string | null;
   walk_in_name?: string | null; participant_count?: number; location_id?: string;
   payment_method_id?: string | null;
+  /** Pay with another membership or package, or normally (null) (spec 51, gap 19). */
+  benefit?: BenefitRef | null;
 }) {
   const res = await apiClient.put(`/v1/bookings/${id}?business_id=${businessId}`, data);
   return res.data.data;
@@ -335,4 +377,113 @@ export async function saveCancellationSettings(businessId: string, kind: 'events
 export async function customerCancelBooking(id: string, businessId: string) {
   const res = await apiClient.put(`/v1/bookings/${id}/customer-cancel?business_id=${businessId}`);
   return res.data.data as Booking & { refund: { amount: number; to: 'card' | 'credit'; status: string } | null };
+}
+
+// --- Paying with a membership or package (spec 51, gap 19) ---
+
+/** A membership or package chosen to pay: the enrollment or purchase, and its item. */
+export interface BenefitRef { kind: 'membership' | 'package'; source_id: string; item_id: string }
+
+export interface BenefitOption extends BenefitRef {
+  name: string;
+  unit: 'uses' | 'sessions' | 'minutes' | 'items';
+  /** In the window (membership) or in total (package); null: without limit. */
+  allowance: number | null;
+  used: number; held: number; left: number | null; needed: number;
+  frequency: string | null; window_start: string | null; window_end: string | null;
+  expires_at: string | null;
+  covers: boolean; reason: string | null;
+}
+
+/** A use of an allowance (held for a booking or line, used when paid). */
+export interface BenefitUse {
+  id: string; kind: 'membership' | 'package'; status: 'held' | 'used' | 'released'; name: string;
+  enrollment_id: string | null; plan_item_id: string | null; purchase_id: string | null; package_item_id: string | null;
+  booking_id: string | null; order_item_id: string | null;
+}
+
+export const refOf = (u: BenefitUse): BenefitRef => (u.kind === 'membership'
+  ? { kind: 'membership', source_id: u.enrollment_id || '', item_id: u.plan_item_id || '' }
+  : { kind: 'package', source_id: u.purchase_id || '', item_id: u.package_item_id || '' });
+export const sameRef = (a: BenefitRef | null | undefined, b: BenefitRef | null | undefined) =>
+  !!a && !!b && a.kind === b.kind && a.source_id === b.source_id && a.item_id === b.item_id;
+
+/** The customer's memberships and packages for a service and option; for a booking, what it is held against. */
+export async function getBookingBenefits(businessId: string, args: {
+  customerId: string; serviceId: string; variantId?: string | null; startTime?: string | null; participants?: number; bookingId?: string | null;
+  /** The day chosen (YYYY-MM-DD) before its time: allowances are counted for that day. */
+  date?: string | null;
+}): Promise<{ options: BenefitOption[]; held: BenefitUse | null }> {
+  const res = await apiClient.get('/v1/bookings/benefits', {
+    params: {
+      business_id: businessId, customer_id: args.customerId, service_id: args.serviceId, variant_id: args.variantId || undefined,
+      start_time: args.startTime || undefined, date: args.date || undefined, participants: args.participants || 1, booking_id: args.bookingId || undefined,
+    },
+  });
+  return res.data.data;
+}
+
+// --- Appointment reminders (spec 51, gap 21): when they go out, set by the business ---
+
+/** The reminder times in whole hours before the appointment (longest first), and whether the business set them. */
+export interface ReminderSetting { hours: number[]; own: boolean }
+
+export async function getReminderSetting(businessId: string): Promise<ReminderSetting> {
+  const res = await apiClient.get(`/v1/admin/businesses/${businessId}/reminders`);
+  return res.data.data;
+}
+
+/** The business's reminder times from now on (an empty list: no reminders). */
+export async function saveReminderHours(businessId: string, hours: number[]): Promise<ReminderSetting> {
+  const res = await apiClient.put(`/v1/admin/businesses/${businessId}/reminders`, { hours });
+  return res.data.data;
+}
+
+// --- Update payment on a saved appointment (spec 51, gap 22) ---
+
+/** How a saved appointment will be paid, and whether that can change (with why not). */
+export interface AppointmentPayment {
+  kind: 'card' | 'bank' | 'membership' | 'package' | 'none';
+  payment_method_id: string | null;
+  brand: string | null;
+  last4: string | null;
+  benefit: BenefitRef | null;
+  benefit_name: string | null;
+  rule: 'no_card' | 'card_required' | 'charge_at_booking';
+  can_change: boolean;
+  reason: string | null;
+}
+
+export async function getAppointmentPayment(id: string, businessId: string): Promise<AppointmentPayment> {
+  const res = await apiClient.get(`/v1/bookings/${id}/payment`, { params: { business_id: businessId } });
+  return res.data.data;
+}
+
+/** Pay with this card or bank account, or with this membership or package, from now on. */
+export async function changeAppointmentPayment(id: string, businessId: string,
+  choice: { payment_method_id: string } | { benefit: BenefitRef }): Promise<AppointmentPayment> {
+  const res = await apiClient.put(`/v1/bookings/${id}/payment`, choice, { params: { business_id: businessId } });
+  return res.data.data;
+}
+
+// --- Appointment history storage (spec 51, gap 18): the tenant's schedule ---
+
+export interface HistoryStorageSchedule {
+  enabled: boolean; scheduleTime: string; scheduleTimezone: string; months: number;
+  lastRunAt: string | null; lastRunStatus: string | null; lastError: string | null; nextRunAt: string | null;
+  /** Appointments whose history is in the database, and in files. */
+  inTable: number; archived: number;
+}
+
+export async function getHistoryStorage(): Promise<HistoryStorageSchedule> {
+  const res = await apiClient.get('/v1/bookings/history-storage');
+  return res.data.data;
+}
+export async function saveHistoryStorage(s: { scheduleTime: string; scheduleTimezone: string; enabled: boolean; months: number }): Promise<HistoryStorageSchedule> {
+  const res = await apiClient.put('/v1/bookings/history-storage', s);
+  return res.data.data;
+}
+export async function runHistoryStorageNow(): Promise<{ archived: number; entries: number; failed: number }> {
+  const res = await apiClient.post('/v1/bookings/history-storage/run-now');
+  return res.data.data;
 }

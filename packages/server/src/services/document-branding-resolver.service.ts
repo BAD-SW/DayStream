@@ -1,6 +1,7 @@
 import { adminPool } from '../db/pool';
 import { formatCurrency, DETAILS_TABLE_TOKEN } from '@daystream/shared';
-import { getArtifactType, isKnownArtifactType } from '@daystream/shared';
+import { getArtifactType, isKnownArtifactType, DEFAULT_LANGUAGE, languageLocale } from '@daystream/shared';
+import { msgIn, hasMessage } from '../i18n';
 import type { DocumentDetailsTable } from '@daystream/shared';
 import { listTemplates, DocumentBrandingTemplate } from './document-branding.service';
 
@@ -39,12 +40,26 @@ export function resolveArtifactKey(notificationType: string): string {
 }
 
 /**
- * Pick the applicable template for a business + artifact type. Selection order:
- *   1. active template whose language matches the requested language exactly
- *   2. active template with no language set (language-agnostic / default)
- *   3. any active template (first by name)
- * Returns null when the business has no active template for the type — callers
- * then fall back to a platform-default render.
+ * From a list of active templates, the one for a recipient's language (Phase 44, requirement 5): the
+ * template in that language, else the English one, else one with no language set; null when none of
+ * them fits (a template in another language is never sent).
+ */
+export function pickTemplateForLanguage<T extends { language?: string | null }>(templates: T[], language?: string | null): T | null {
+  const lang = (language || DEFAULT_LANGUAGE).toLowerCase();
+  const of = (t: T) => (t.language ?? '').toLowerCase();
+  return templates.find((t) => of(t) === lang)
+    ?? templates.find((t) => of(t) === DEFAULT_LANGUAGE)
+    ?? templates.find((t) => !t.language)
+    ?? null;
+}
+
+/**
+ * Pick the applicable template for a business + artifact type and the recipient's language:
+ *   1. the business's active template in that language
+ *   2. the business's active English template, or one with no language set
+ *   3. the platform's active system template in that language (spec 51, gap 17)
+ *   4. the platform's active English system template, or one with no language set
+ * Returns null when none fits — callers then send the built-in email in the recipient's language.
  */
 export async function selectTemplate(
   businessId: string,
@@ -54,17 +69,10 @@ export async function selectTemplate(
   const artifactKey = resolveArtifactKey(notificationType);
   if (!isKnownArtifactType(artifactKey)) return null;
 
-  const candidates = (await listTemplates(businessId, artifactKey)).filter((t) => t.isActive);
-  if (candidates.length === 0) return null;
-
-  if (language) {
-    const exact = candidates.find((t) => (t.language ?? '').toLowerCase() === language.toLowerCase());
-    if (exact) return exact;
-  }
-  const agnostic = candidates.find((t) => !t.language);
-  if (agnostic) return agnostic;
-
-  return candidates[0];
+  const own = pickTemplateForLanguage((await listTemplates(businessId, artifactKey)).filter((t) => t.isActive), language);
+  if (own) return own;
+  const { activeSystemTemplate } = await import('./system-document-templates.service');
+  return activeSystemTemplate(artifactKey, language);
 }
 
 /** Business identity + locale, used as placeholder fallbacks and for formatting. */
@@ -75,11 +83,15 @@ interface BusinessIdentity {
   phone: string | null;
   currency: string;
   locale: string;
+  /** The business's time zone (IANA), for dates and times. */
+  timeZone?: string;
+  /** The recipient's language, for built-in words (Phase 44). */
+  language?: string | null;
 }
 
 async function getBusinessIdentity(businessId: string): Promise<BusinessIdentity> {
   const { rows } = await adminPool.query(
-    `SELECT name, address, email, phone, currency, default_language
+    `SELECT name, address, email, phone, currency, default_language, timezone
        FROM sys_businesses WHERE id = $1`,
     [businessId],
   );
@@ -91,7 +103,13 @@ async function getBusinessIdentity(businessId: string): Promise<BusinessIdentity
     phone: r.phone ?? null,
     currency: r.currency ?? process.env.PLATFORM_CURRENCY ?? 'EUR',
     locale: localeFor(r.default_language),
+    timeZone: r.timezone || undefined,
   };
+}
+
+/** The identity with the recipient's language's format (Phase 44): dates and amounts as the reader writes them. */
+function forLanguage(identity: BusinessIdentity, language?: string | null): BusinessIdentity {
+  return language ? { ...identity, locale: languageLocale(language), language } : identity;
 }
 
 /** Map a stored language tag to an Intl locale, defaulting sensibly. */
@@ -108,7 +126,7 @@ function localeFor(language?: string | null): string {
  * is interpreted as UTC midnight, which in any timezone behind UTC renders as the
  * previous day — so we construct the date from its parts to keep it stable.
  */
-function fmtDate(value: unknown, locale: string): string {
+function fmtDate(value: unknown, locale: string, timeZone?: string): string {
   if (value == null || value === '') return '';
   const raw = String(value);
   const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
@@ -116,15 +134,17 @@ function fmtDate(value: unknown, locale: string): string {
     ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
     : new Date(raw);
   if (Number.isNaN(d.getTime())) return raw;
-  return d.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' });
+  // A date-only value is that day already; a moment is shown on the business's day (its time zone).
+  return d.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric', ...(dateOnly || !timeZone ? {} : { timeZone }) });
 }
 
 /** Format the time-of-day from an ISO timestamp (for appointment_time). */
-function fmtTime(value: unknown, locale: string): string {
+function fmtTime(value: unknown, locale: string, timeZone?: string): string {
   if (value == null || value === '') return '';
   const d = new Date(String(value));
   if (Number.isNaN(d.getTime())) return String(value);
-  return d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+  // In the business's time zone (it used to be the server's; found with spec 51 gap 17).
+  return d.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit', ...(timeZone ? { timeZone } : {}) });
 }
 
 /**
@@ -139,6 +159,7 @@ export function buildTokenMap(
 ): Record<string, string> {
   const currency = typeof data.currency === 'string' ? data.currency : identity.currency;
   const locale = identity.locale;
+  const timeZone = identity.timeZone;
 
   const money = (cents: unknown): string =>
     typeof cents === 'number' ? formatCurrency(cents, currency, locale) : '';
@@ -172,20 +193,20 @@ export function buildTokenMap(
     // (they'd otherwise render blank). Both read the same data-bag keys.
     adjustment_number: str(data.adjustment_number ?? data.invoice_number),
     invoice_number: str(data.adjustment_number ?? data.invoice_number),
-    adjustment_date: fmtDate(data.adjustment_date ?? data.invoice_date ?? data.issue_date, locale),
-    invoice_date: fmtDate(data.adjustment_date ?? data.invoice_date ?? data.issue_date, locale),
+    adjustment_date: fmtDate(data.adjustment_date ?? data.invoice_date ?? data.issue_date, locale, timeZone),
+    invoice_date: fmtDate(data.adjustment_date ?? data.invoice_date ?? data.issue_date, locale, timeZone),
     receipt_number: str(data.receipt_number ?? data.reference_number),
     credit_note_number: str(data.credit_note_number),
     reference_number: str(data.reference_number),
     original_invoice_number: str(data.original_invoice_number),
-    credit_note_date: fmtDate(data.credit_note_date, locale),
-    due_date: fmtDate(data.due_date, locale),
-    payment_date: fmtDate(data.payment_date, locale),
-    refund_date: fmtDate(data.refund_date, locale),
-    original_payment_date: fmtDate(data.original_payment_date, locale),
-    retry_date: fmtDate(data.retry_date, locale),
-    renewal_date: fmtDate(data.renewal_date, locale),
-    expiry_date: fmtDate(data.expiry_date, locale),
+    credit_note_date: fmtDate(data.credit_note_date, locale, timeZone),
+    due_date: fmtDate(data.due_date, locale, timeZone),
+    payment_date: fmtDate(data.payment_date, locale, timeZone),
+    refund_date: fmtDate(data.refund_date, locale, timeZone),
+    original_payment_date: fmtDate(data.original_payment_date, locale, timeZone),
+    retry_date: fmtDate(data.retry_date, locale, timeZone),
+    renewal_date: fmtDate(data.renewal_date, locale, timeZone),
+    expiry_date: fmtDate(data.expiry_date, locale, timeZone),
     payment_method: str(data.payment_method ?? data.method),
     failure_reason: str(data.failure_reason),
     reason: str(data.reason),
@@ -198,8 +219,8 @@ export function buildTokenMap(
     service_name: str(data.service_name),
     staff_name: str(data.staff_name),
     booking_reference: str(data.booking_reference),
-    appointment_date: fmtDate(data.appointment_date ?? data.start_time, locale),
-    appointment_time: fmtTime(data.appointment_time ?? data.start_time, locale),
+    appointment_date: fmtDate(data.appointment_date ?? data.start_time, locale, timeZone),
+    appointment_time: fmtTime(data.appointment_time ?? data.start_time, locale, timeZone),
     // Links (pass through; validated at save time).
     payment_link: str(data.payment_link),
     update_payment_link: str(data.update_payment_link),
@@ -208,11 +229,35 @@ export function buildTokenMap(
     check_in_link: str(data.check_in_link),
     // Reminders: how long until the appointment (the reminder's lead time, in hours).
     reminder_lead: typeof data.hours_before === 'number' && data.hours_before > 0
-      ? `${data.hours_before} hour${data.hours_before === 1 ? '' : 's'}` : '',
+      ? msgIn(identity.language, 'email:hours', { count: data.hours_before }) : '',
     redeem_link: str(data.redeem_link),
+    // Purchase order (purchase_order.sent, spec 51 gap 7): the recipient is the vendor.
+    vendor_name: str(data.vendor_name),
+    vendor_contact_name: str(data.vendor_contact_name),
+    po_number: str(data.po_number),
+    po_date: fmtDate(data.po_date, locale, timeZone),
+    expected_date: fmtDate(data.expected_date, locale, timeZone),
+    deliver_to: str(data.deliver_to),
+    deliver_to_address: str(data.deliver_to_address),
+    po_total: money(data.po_total_cents),
+    po_note: str(data.po_note),
     // Add-to-calendar block (links + .ics attachment) — not generated yet;
     // resolves empty until the calendar/portal work lands.
     calendar_links: str(data.calendar_links),
+    // Appointment rescheduled (spec 51, gap 17): where it was before.
+    previous_date: fmtDate(data.old_start_time, locale, timeZone),
+    previous_time: fmtTime(data.old_start_time, locale, timeZone),
+    // Event registration emails: already written in the hosting business's time zone.
+    event_name: str(data.event_title),
+    event_when: str(data.when_text),
+    event_location: str(data.location),
+    event_ticket: str(data.ticket_text),
+    event_payment_note: str(data.amount_text),
+    event_refund_note: str(data.refund_text),
+    // Task reminder.
+    task_title: str(data.task_title),
+    task_details: str(data.task_description),
+    task_due_date: data.due_at ? `${fmtDate(data.due_at, locale, timeZone)}, ${fmtTime(data.due_at, locale, timeZone)}` : '',
   };
   return map;
 }
@@ -225,8 +270,9 @@ export function buildTokenMap(
 export async function buildTokensForBusiness(
   businessId: string,
   data: Record<string, unknown>,
+  language?: string | null,
 ): Promise<Record<string, string>> {
-  const identity = await getBusinessIdentity(businessId);
+  const identity = forLanguage(await getBusinessIdentity(businessId), language);
   return buildTokenMap(data, identity);
 }
 
@@ -328,7 +374,7 @@ export async function resolveDocumentFields(
   language?: string | null,
   detailsTable: DocumentDetailsTable | null = null,
 ): Promise<ResolvedDocumentFields> {
-  const identity = await getBusinessIdentity(businessId);
+  const identity = forLanguage(await getBusinessIdentity(businessId), language);
   const tokens = buildTokenMap(data, identity);
   const template = await selectTemplate(businessId, notificationType, language);
   return {
@@ -357,7 +403,7 @@ export async function renderDocument(
   language?: string | null,
   detailsTable: DocumentDetailsTable | null = null,
 ): Promise<RenderedDocument> {
-  const identity = await getBusinessIdentity(businessId);
+  const identity = forLanguage(await getBusinessIdentity(businessId), language);
   const tokens = buildTokenMap(data, identity);
 
   const primary = template?.colorPrimary || '#1A1A1A';
@@ -366,7 +412,10 @@ export async function renderDocument(
 
   // Subject: branded template if present, else a sensible default per artifact.
   const artifact = getArtifactType(resolveArtifactKey(notificationType));
-  const defaultSubject = artifact ? `${identity.name} — ${artifact.label}` : identity.name;
+  const typeKey = resolveArtifactKey(notificationType);
+  // The document type's name in the recipient's language (the shared English name when it has none).
+  const typeName = artifact && hasMessage(`email:types.${typeKey}`) ? msgIn(language, `email:types.${typeKey}`) : artifact?.label;
+  const defaultSubject = typeName ? `${identity.name} — ${typeName}` : identity.name;
   const subject = template?.subjectTemplate
     ? substitute(template.subjectTemplate, tokens)
     : defaultSubject;
@@ -374,13 +423,13 @@ export async function renderDocument(
   // Body: branded HTML (already a sanitized subset), else a minimal default.
   const bodyWithMarker = template?.bodyTemplate
     ? substituteBodyHtml(template.bodyTemplate, tokens)
-    : `<p>Hi ${escapeHtml(tokens.customer_first_name || 'there')},</p>`;
+    : `<p>${escapeHtml(tokens.customer_first_name ? msgIn(language, 'email:greeting', { name: tokens.customer_first_name }) : msgIn(language, 'email:greetingNoName'))}</p>`;
 
   // The {{details_table}} token is a placement MARKER left literal by substitute.
   // Draw the native line-item table where it sits (or remove the marker cleanly
   // when there's no table), matching the on-screen/PDF renderers.
   const detailsMarker = `{{${DETAILS_TABLE_TOKEN}}}`;
-  const tableHtml = detailsTable ? renderDetailsTableHtml(detailsTable, secondary, identity) : '';
+  const tableHtml = detailsTable ? renderDetailsTableHtml(detailsTable, secondary, identity, language) : '';
   const bodyHtml = bodyWithMarker.split(detailsMarker).join(tableHtml);
 
   // Footer text + optional safe clickable link.
@@ -420,7 +469,7 @@ export async function renderDocument(
   // Plain-text fallback: strip tags from the body, keep footer text + link URL.
   // Plain-text body: strip tags from the marker-preserving body, then swap the
   // marker for a text rendering of the table (so the table survives stripTags).
-  const tableText = detailsTable ? renderDetailsTableText(detailsTable, identity.locale) : '';
+  const tableText = detailsTable ? renderDetailsTableText(detailsTable, identity.locale, language) : '';
   const bodyText = stripTags(bodyWithMarker).split(detailsMarker).join(tableText);
   const text = [
     bodyText,
@@ -457,35 +506,35 @@ function stripTags(html: string): string {
  * The table's own currency wins; locale comes from the business identity.
  */
 function renderDetailsTableHtml(
-  table: DocumentDetailsTable, accent: string, identity: BusinessIdentity,
+  table: DocumentDetailsTable, accent: string, identity: BusinessIdentity, language?: string | null,
 ): string {
   const money = (cents: number) => formatCurrency(cents, table.currency || identity.currency, identity.locale);
   const header = `
     <tr>
-      <th align="left" style="padding:6px 8px;border-bottom:2px solid ${escapeHtml(accent)};font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#666;">Description</th>
-      <th align="right" style="padding:6px 8px;border-bottom:2px solid ${escapeHtml(accent)};font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#666;">Qty</th>
-      <th align="right" style="padding:6px 8px;border-bottom:2px solid ${escapeHtml(accent)};font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#666;">Amount</th>
+      <th align="left" style="padding:6px 8px;border-bottom:2px solid ${escapeHtml(accent)};font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#666;">${escapeHtml(msgIn(language, 'email:table.description'))}</th>
+      <th align="right" style="padding:6px 8px;border-bottom:2px solid ${escapeHtml(accent)};font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#666;">${escapeHtml(msgIn(language, 'email:table.qty'))}</th>
+      <th align="right" style="padding:6px 8px;border-bottom:2px solid ${escapeHtml(accent)};font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#666;">${escapeHtml(msgIn(language, 'email:table.amount'))}</th>
     </tr>`;
   const body = (table.rows || []).map((r) => `
     <tr>
       <td style="padding:6px 8px;border-bottom:1px solid #eee;">${escapeHtml(r.description)}</td>
-      <td align="right" style="padding:6px 8px;border-bottom:1px solid #eee;">${escapeHtml(String(r.qty))}</td>
+      <td align="right" style="padding:6px 8px;border-bottom:1px solid #eee;">${r.qty == null ? '' : escapeHtml(String(r.qty))}</td>
       <td align="right" style="padding:6px 8px;border-bottom:1px solid #eee;">${escapeHtml(money(r.amountCents))}</td>
     </tr>`).join('');
   const total = `
     <tr>
       <td></td>
-      <td align="right" style="padding:8px;font-weight:700;">Total</td>
+      <td align="right" style="padding:8px;font-weight:700;">${escapeHtml(msgIn(language, 'email:table.total'))}</td>
       <td align="right" style="padding:8px;font-weight:700;">${escapeHtml(money(table.totalCents))}</td>
     </tr>`;
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:16px 0;font-size:14px;color:#1a1a1a;">${header}${body}${total}</table>`;
 }
 
 /** Plain-text rendering of the details table for the text/plain fallback. */
-function renderDetailsTableText(table: DocumentDetailsTable, currencyLocale = 'en-US'): string {
+function renderDetailsTableText(table: DocumentDetailsTable, currencyLocale = 'en-US', language?: string | null): string {
   const money = (cents: number) => formatCurrency(cents, table.currency || 'EUR', currencyLocale);
-  const lines = (table.rows || []).map((r) => `  ${r.description}  x${r.qty}  ${money(r.amountCents)}`);
-  lines.push(`  Total: ${money(table.totalCents)}`);
+  const lines = (table.rows || []).map((r) => `  ${r.description}${r.qty == null ? '' : `  x${r.qty}`}  ${money(r.amountCents)}`);
+  lines.push(`  ${msgIn(language, 'email:table.total')}: ${money(table.totalCents)}`);
   return lines.join('\n');
 }
 

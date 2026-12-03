@@ -142,7 +142,7 @@ export function validateFormDefinition(input: unknown, kind: 'form' | 'chart' = 
   }
 
   if (kind === 'chart' && (agree > 0 || signature > 0)) {
-    issues.push({ itemId: null, message: 'A chart is signed off by the practitioner, so it cannot have an "I agree" box or a signature line.' });
+    issues.push({ itemId: null, message: 'A service record is signed off by the practitioner, so it cannot have an "I agree" box or a signature line.' });
     return issues;
   }
   if (agree > 1) issues.push({ itemId: null, message: 'A form can have only one "I agree" box.' });

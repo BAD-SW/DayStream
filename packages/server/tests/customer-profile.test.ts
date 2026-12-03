@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { app } from '../src/app';
 import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
 import { canContact } from '../src/services/contactability.service';
 import { resetBusinessData } from './helpers/test-business';
+import { removeTestData } from './helpers/cleanup';
 
 // Customer profile (Linear THE-16): address and home location, Timeline filters, tasks,
 // documents scoping and the "transactional emails" switch.
@@ -54,6 +55,7 @@ function request(method: string, path: string, body?: any, token?: string): Prom
 const url = (path: string) => `/api/v1/customers/${CUSTOMER_ID}${path}?business_id=${BUSINESS_ID}`;
 
 describe('Customer profile (THE-16)', () => {
+  afterAll(() => removeTestData({ businessIds: [BUSINESS_ID, OTHER_BUSINESS_ID] }));
   beforeAll(async () => {
     const biz = async (name: string, slug: string) => (await adminPool.query(
       `INSERT INTO sys_businesses (tenant_id, name, slug, status) VALUES ($1, $2, $3, 'active')
