@@ -160,18 +160,37 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Tests: who can register (members, first-time, staff registering anyway); a fee for one and for a group; a member alone and in a group; paying at the door; a promo code on the event line; refunds; a repeating event's fee; publishing without a fee refused
 - [x] ✅ Verify stage 4 live with the owner
 ### 6.5 Stage 5: Running (criteria 17-20; design 6.10)
+
+#### 6.5.1 Part 5a: Check-in and staff cancellations
 - [ ] Server: today's registrations of events with check-in in the check-in screens, the kiosk and the customer's phone check-in, beside their appointments
-- [ ] Server: waiting list: when a place opens, the next person is offered it by email and in-app and their place held (a business setting, 4 hours by default); a job passes an offer not taken to the next person; the group size kept on the waiting-list entry
 - [ ] Server: a staff cancellation refunds through the same path as a customer's
-- [ ] Server: late-cancel and no-show rules for events (a fee, or keeping the pass or credit) as business settings beside the appointment ones; a job marks no-shows after an event with check-in ends, never for an event without check-in
-- [ ] Server: messages: confirmation on registering, reminders at the business's Appointment reminders times, and the change and cancellation notices, through the email queue with event email templates; the unfinished messages in event-communications.service.ts replaced
-- [ ] Server: the job that makes repeating events' sessions runs at each business's local night (its time zone), not once at 02:00 UTC; the event jobs of this stage follow the same timing
 - [ ] Client: check-in screens and kiosk list event places
-- [ ] Client: the waiting list in the event window shows offers and when they run out
-- [ ] Client: Business Settings: the event waiting-list hold and the late-cancel and no-show rules for events
+- [ ] Tests: check-in from each screen; a staff cancellation refunded
+- [ ] Verify part 5a live with the owner
+
+#### 6.5.2 Part 5b: Waiting list
+- [ ] Server: on a paid event, when a place opens the next person is offered it by email and in-app and their place held for the event's offer hold (default 4 hours, never past the start); a job passes an offer not taken to the next person; the group size kept on the waiting-list entry
+- [ ] Server: on a free event, the next person is given the place at once and told
+- [ ] Client: the event window's offer hold field; the waiting list shows offers and when they run out
+- [ ] Tests: an offer sent, held, passed on and taken; a free event's place given at once; a hold never past the start
+- [ ] Verify part 5b live with the owner
+
+#### 6.5.3 Part 5c: Late-cancel and no-show fees
+- [ ] Migration: evt_events late_cancel_fee_cents, late_cancel_hours and no_show_fee_cents (optional); evt_events offer_hold_hours if not added in 5b
+- [ ] Server: a late cancellation refunds the registration fee less the late-cancel fee, or charges it when nothing was paid (saved card, else an open order); members admitted by their membership never charged
+- [ ] Server: a job marks no-shows after an event with check-in ends, never for an event without check-in; a person who paid up front is only marked (no charge, no refund); for a person who paid nothing up front, staff charge or waive the no-show fee, as with an appointment's No-show
+- [ ] Server: staff cancelling decide whether the late-cancel fee applies (apply it, or waive it for a full refund), as with appointments
+- [ ] Client: the event window's late-cancel fee (with its hours) and no-show fee; repeating sessions copy them and "this and later" changes them
+- [ ] Client: who's coming: charge or waive a no-show fee; the staff cancel choice
+- [ ] Tests: a late cancellation paid ($50 fee, $20 late-cancel fee: $30 refunded) and unpaid; a member never charged; no-shows marked only with check-in; a paid no-show not charged again; a no-show fee charged and waived for an unpaid person; staff applying and waiving the late-cancel fee
+- [ ] Verify part 5c live with the owner
+
+#### 6.5.4 Part 5d: Messages and job timing
+- [ ] Server: messages: confirmation on registering, reminders at the business's Appointment reminders times, and the change and cancellation notices, through the email queue with event email templates; the unfinished messages in event-communications.service.ts replaced; nothing sent for an event without registration
+- [ ] Server: the job that makes repeating events' sessions runs at each business's local night (its time zone), not once at 02:00 UTC; the event jobs of this stage follow the same timing
 - [ ] Client: Business Setup → Templates: the event email templates (confirmation, reminder, change, cancellation, waiting-list offer)
-- [ ] Tests: check-in from each screen; an offer sent, held, passed on and taken; a staff cancellation refunded; late-cancel and no-show rules with a fee and with a pass; each message queued once, and never for an event without registration; the sessions job runs once per business at its local night, across time zones
-- [ ] Verify stage 5 live with the owner
+- [ ] Tests: each message queued once, and never for an event without registration; the sessions job runs once per business at its local night, across time zones
+- [ ] Verify part 5d live with the owner and close stage 5
 
 ### 6.6 Stage 6: Customers (criterion 21; design 6.11)
 - [ ] Client: the customer's event pages read events by business, with the new place, capacity, free or paid, and registration settings; an event without registration shows "just come"

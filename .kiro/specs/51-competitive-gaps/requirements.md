@@ -181,8 +181,8 @@ One calendar
 Running an event
 
 17. THE system SHALL let staff register a customer, check people in from the event's list of who is coming and from the business's check-in screens, and take payment at the door.
-18. THE system SHALL offer a place that opens to the next person on the waiting list automatically, tell them, hold the place for a time, and offer it to the next person if they do not take it.
-19. THE system SHALL apply the business's cancellation, late-cancel and no-show rules to an event's places, including refunds of the registration fee, whether the customer or staff cancel.
+18. THE system SHALL offer a place that opens on a paid event to the next person on the waiting list automatically, tell them, hold the place for the time the event sets, and offer it to the next person if they do not take it; on a free event THE system SHALL give the place to the next person at once and tell them.
+19. THE system SHALL let each event set its own late-cancel fee (with the hours before the start from which it applies) and no-show fee, both optional, and apply them to the event's places, including refunds of the registration fee less a late-cancel fee, whether the customer or staff cancel (staff decide whether the late-cancel fee applies); THE system SHALL charge a no-show fee only to a person who paid nothing up front; a member admitted by their membership SHALL never be charged these fees.
 20. THE system SHALL send the people registered a confirmation, reminders at the business's reminder times, and a notice when the event changes or is cancelled.
 
 Customers
