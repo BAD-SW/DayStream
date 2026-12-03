@@ -518,7 +518,7 @@ Each stage is usable on its own and is verified with the owner before the next.
 | 1. Foundation | Events belong to a business; categories; per-event settings (staff, place and resources, capacity, registration, check-in, free or ticket price); events on the Bookings calendar; staff and resource time taken, with clash checks; New Event and the event window; the staff Events pages removed | 3-9, 11-17 (ticket price only) |
 | 2. Repeating | Schedules with several weekdays, sessions made ahead automatically, change or cancel one or later sessions | 10 |
 | 3. Services | Booking Types kept, each with a short definition; staff needed only when Requires Dedicated Staff is ticked; Max Capacity and the resource's capacity both limit the people booked; open appointments get the room their service uses | 1, 2 |
-| 4. Paying | Class passes and packages, membership credits, drop-in at check-in, promo codes | 9 (all ways) |
+| 4. Paying | One registration fee per person in place of ticket tiers; membership plans that include event admission; paying at the door through Checkout; promo codes; no word "ticket" | 9 |
 | 5. Running | Event places in the check-in screens and kiosk; waiting-list offers sent, held and passed on; staff cancellations refunded; late-cancel and no-show rules; confirmations, reminders and change notices | 18-20 |
 | 6. Customers | Events in the booking widget and on the business's website | 21 |
 
@@ -537,7 +537,7 @@ evt_events                       one session: a single event, or one date of a s
     capacity         INTEGER NULL = no limit             (criterion 6; today NOT NULL)
   + registration_required BOOLEAN NOT NULL DEFAULT true  (criterion 7)
   + check_in_required     BOOLEAN NOT NULL DEFAULT true  (criterion 8)
-  + is_free          BOOLEAN NOT NULL DEFAULT true       (criterion 9; false: priced through tiers, and in stage 4 passes and credits)
+  + is_free          BOOLEAN NOT NULL DEFAULT true       (criterion 9; false: a registration fee per person, `fee_cents`, stage 4)
   + headcount        INTEGER NULL                         people counted at an event without registration
   + schedule_id      UUID → evt_schedules                 (stage 2; replaces recurrence_id)
   + occurs_on        DATE                                 the schedule's date this session is for (stage 2)
@@ -554,9 +554,9 @@ evt_event_resources  event_id, resource_id → res_resources      (criterion 5: 
 
 evt_registrations  as today (status, group_size, checked_in_at, order_id, pay_at, hold_expires_at)
   + source           'registered' | 'door'      a person recorded at the door of an event without registration (criterion 7)
-  + benefit_use_id   → pay_benefit_uses          the pass or credit that paid for it (stage 4)
+  + member_enrollment_id → mbr_enrollments      the membership that admitted the member (stage 4)
 
-evt_ticket_tiers   as today; a free event has none
+evt_ticket_tiers   removed in stage 4: one registration fee per person on the event (`fee_cents`)
 
 evt_schedules      (stage 2; replaces evt_recurring_templates)
                    business_id, the event settings to copy (title, category, place, capacity, registration,
@@ -633,16 +633,22 @@ Owner's direction (Dec 2026, stage 3): the four Booking Types stay, Group includ
 
 ### 6.9 Paying (stage 4)
 
-- **Class passes and packages**: a package item can name an event category (`pkg_package_items.item_type = 'event'`, `category_id`), so "10 yoga classes" pays for any event in the Yoga category. A membership plan item can do the same (`mbr_plan_items`).
-- `benefits.service.ts` accepts an event registration as a target (`BenefitTarget.itemType = 'event'`), holding a use when the customer registers, using it when the event takes place or the place is paid, and releasing it on a cancellation within the rules (criterion 19).
-- **Drop-in**: checking in someone with nothing paid opens Checkout for the event line, as Take payment does today.
-- **Promo codes** apply to an event line like any other order line.
+Owner's direction (Dec 2026, stage 4): a simple price, one registration fee per person per event; no ticket tiers, no pricing rules, no packages for events, and no word "ticket" anywhere. A paid event is paid with the business's payment methods, or is free for a member whose plan includes event admission. This replaces the class passes, packages and membership credits first planned here.
+
+- **The fee**: `evt_events.fee_cents INTEGER` (cents, per person), required above 0 for a paid event (`is_free = false`) and null for a free one; publishing a paid event needs it. A repeating event's sessions copy it (`evt_schedules.settings`), and "this and later" can change it. The event window's Ticket prices list becomes one **Registration fee** field (the design system's `CurrencyInput`).
+- **Ticket tiers removed**: `evt_ticket_tiers`, `evt_registrations.ticket_tier_id`, the waiting list's tier, `evt_schedules.tiers`, the tier routes (`/:id/tickets`) and `event-tickets.service.ts`, and per-tier quantities; the event's capacity is the only limit. Who may register moves from the tiers to the event (below). Existing tier data is test data: migration 206 sets each paid event's fee from its lowest tier price, then drops the tiers.
+- **Membership admission**: `mbr_plans.includes_event_admission BOOLEAN NOT NULL DEFAULT false`, a checkbox on the membership plan ("Includes event admission"). A customer with an active enrollment in such a plan at the event's business registers for any of its paid events without paying for themselves; there is no limit and no per-event opt-out (owner). The enrollment is kept on the registration (`evt_registrations.member_enrollment_id`) for the history and reports.
+- **What a registration costs**: the fee × its people, less one fee when the member is admitted by their membership (a group of 3 with a member pays 2 fees). One order line (`item_type = 'event'`, unit price the fee, quantity the people charged), paid online when registering, at reception or at Checkout as today; refunds work on that line as they do now. A member registering alone has nothing to pay and is confirmed at once.
+- **At the door**: checking in a registration with its fee unpaid opens Checkout for its event line, as Take payment does today; a member admitted by their membership is just checked in. A person added at the door of a paid event without registration is a registration with its fee to pay.
+- **Promo codes** apply to the event line like any other order line.
+- **Who can register** (owner, Dec 2026): a setting of the event, not of its price: `evt_events.who_can_register` = `everyone` (default), `members` (an active membership at the business, any plan) or `first_time` (no earlier visit or purchase there). It applies to free and paid events alike. In the event window it is the first field of section 3, renamed **Who, when and where**. A customer who may not register is told why and cannot register themselves; staff can still register them. Migration 206 sets it from each event's tiers (`members` or `first_time` when all its tiers had that rule, else `everyone`).
+- **Wording**: "registration fee" in every staff and customer screen, message and email; the event email templates' `ticket` placeholder becomes `fee` (the system templates and their translations).
 
 ### 6.10 Running (stage 5)
 
 - **Check-in**: today's registrations of events with check-in appear in the check-in screens, the kiosk and the customer's phone check-in beside their appointments (criterion 17).
 - **Waiting list**: when a place opens, the next person gets an email and in-app offer and their place is held (a registration `pending` with `hold_expires_at`, the hold length a business setting, default 4 hours). A job passes an offer not taken to the next person. The group size is kept on the waiting-list entry (criterion 18).
-- **Cancellation**: a staff cancellation refunds through the same path as a customer's (`cancelOwnRegistration`, generalised); late-cancel and no-show rules for events (a fee, or keeping the pass or credit) are business settings beside the appointment ones; no-shows are marked by a job after an event with check-in ends, never for events without check-in (criterion 19).
+- **Cancellation**: a staff cancellation refunds through the same path as a customer's (`cancelOwnRegistration`, generalised); late-cancel and no-show rules for events (a fee) are business settings beside the appointment ones; no-shows are marked by a job after an event with check-in ends, never for events without check-in (criterion 19).
 - **Messages**: confirmation on registering, reminders at the business's Appointment reminders times (Settings → System), and the change and cancellation notices, through the email queue with the event email templates (criterion 20). The `TODO`s in `event-communications.service.ts` are replaced by these.
 
 ### 6.11 Customers (stage 6)
@@ -945,8 +951,8 @@ Added to the shared catalog with their placeholders and samples, and to the send
 | Key | Label | Placeholders (besides business and customer) |
 |-----|-------|------|
 | `booking.reschedule` | Appointment Rescheduled | service, previous date and time, new date and time, staff, booking reference, add to calendar, check-in link |
-| `event.registration_confirmed` | Event Registration | event, when, location, ticket, booking reference |
-| `event.registration_reserved` | Event Place Reserved | event, when, location, ticket, booking reference, amount to pay |
+| `event.registration_confirmed` | Event Registration | event, when, location, fee (was ticket; spec 51 gap 6 stage 4), booking reference |
+| `event.registration_reserved` | Event Place Reserved | event, when, location, fee (was ticket; spec 51 gap 6 stage 4), booking reference, amount to pay |
 | `event.registration_cancelled` | Event Registration Cancelled | event, when, booking reference, refund |
 | `customer.task_reminder` | Task Reminder | task, task details, due date |
 

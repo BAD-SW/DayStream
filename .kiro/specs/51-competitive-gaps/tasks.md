@@ -147,17 +147,18 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Tests: the Gym example (the Gym holds 10 across Personal Training and Private Gym Access; a trainer takes up to 3 at the same time; one Private Gym Access booking at a time); a service of each type without staff; every existing booking test still passing
 - [x] ✅ Verify stage 3 live with the owner (Dec 2026: the four Booking Types, the Gym example, events in a resource, the Month view)
 ### 6.4 Stage 4: Paying (criterion 9; design 6.9)
-- [ ] Migration: a package item and a membership plan item can name an event category; evt_registrations benefit_use_id
-- [ ] Server: a package or membership covers an event of its category: held when the customer registers, used when the event takes place or the place is paid, released by a cancellation within the rules
-- [ ] Server: an event's prices: ticket prices (as today), drop-in at the door, a class pass or package, membership credits; what a customer may use is shown with the event
-- [ ] Server: drop-in: checking in someone with nothing paid opens Checkout for the event line
-- [ ] Server: promo codes on an event line, as on any other line
-- [ ] Client: Package and membership plan items can choose an event category
-- [ ] Client: the event window's prices; registering a customer shows what they can pay with (ticket, pass, package, credits)
-- [ ] Client: Check in with nothing paid goes on to Checkout
-- [ ] Tests: a pass used and given back; membership credits within their allowance window; drop-in at check-in; a promo code on an event line; refunds of each
+- [ ] Migration 206: evt_events fee_cents (each paid event's fee from its lowest tier price, test data) and who_can_register (from its tiers' rule); mbr_plans includes_event_admission; evt_registrations member_enrollment_id; evt_ticket_tiers, the registrations' and waiting list's tier and evt_schedules tiers removed
+- [ ] Server: the registration fee on an event (create, change, publish needs a fee above 0, repeating sessions copy it, "this and later" changes it); the tier routes and service removed
+- [ ] Server: who can register (everyone, members, first-time) on the event: a customer who may not is told why; staff can still register them
+- [ ] Server: registering costs the fee × the people, less the member's own fee when their plan includes event admission; one order line; paid online, at reception or at Checkout; refunds as today
+- [ ] Server: checking in a registration with its fee unpaid opens Checkout; a member admitted by their membership is just checked in; promo codes on the event line
+- [ ] Server: the word "ticket" removed from messages and emails; the event email templates' placeholder becomes fee
+- [ ] Client: the event window's Registration fee field in place of ticket prices; who's coming shows paid, to pay or member
+- [ ] Client: Who can register as the first field of section 3, renamed Who, when and where
+- [ ] Client: the membership plan's "Includes event admission" checkbox
+- [ ] Client: the customer's event pages show the fee per person; no ticket choice
+- [ ] Tests: who can register (members, first-time, staff registering anyway); a fee for one and for a group; a member alone and in a group; paying at the door; a promo code on the event line; refunds; a repeating event's fee; publishing without a fee refused
 - [ ] Verify stage 4 live with the owner
-
 ### 6.5 Stage 5: Running (criteria 17-20; design 6.10)
 - [ ] Server: today's registrations of events with check-in in the check-in screens, the kiosk and the customer's phone check-in, beside their appointments
 - [ ] Server: waiting list: when a place opens, the next person is offered it by email and in-app and their place held (a business setting, 4 hours by default); a job passes an offer not taken to the next person; the group size kept on the waiting-list entry
