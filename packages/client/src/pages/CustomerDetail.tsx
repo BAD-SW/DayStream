@@ -1,3 +1,4 @@
+import { todayIn } from '../utils/zonedTime';
 import { askConfirm, showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation, Trans } from 'react-i18next';
@@ -1167,7 +1168,7 @@ function IssueInvoiceModal({ businessId, customerId, onClose, onIssued }: {
 
   const total = lines.reduce((n, l) => n + Math.round(l.unitPriceCents * (l.quantity || 1)) + (l.taxCents || 0), 0);
   // A credit note applies immediately — its date is today, shown read-only.
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = todayIn();
 
   const updateLine = (i: number, patch: Partial<InvoiceLineRow>) =>
     setLines(lines.map((l, idx) => idx === i ? { ...l, ...patch } : l));

@@ -9,12 +9,16 @@ import { CurrencyInput } from '../components/CurrencyInput';
 import { LeaveGuard, confirmLeave } from '../components/unsaved/LeaveGuard';
 import { EventPeople } from '../components/events/EventPeople';
 import { EventFigures, ChangeNotice, EventMessages, EventHistory, useClashText } from '../components/events/EventExtras';
+import { RepeatFields, RepeatPreview, useRepeatSummary } from '../components/events/EventRepeat';
+import { ScopeDialog, SessionsNotice } from '../components/events/EventScope';
+import { blankRepeat, repeatChanged, repeatFromSchedule, repeatProblem, toRepeatInput, toScheduleTiers, weekdayOf } from '../components/events/repeatHelpers';
+import type { RepeatForm } from '../components/events/repeatHelpers';
 import {
   checkInState, diffInput, errorText, fromWallMinutes, shiftEnd, tierQuantity, wallMinutes,
 } from '../components/events/eventHelpers';
 import type { TierRow } from '../components/events/eventHelpers';
 import * as eventsApi from '../api/events';
-import type { Clash, Event as EventRecord, EventCategory, EventInput, MaterialChange, PlaceKind, TicketTier, TierEligibility } from '../api/events';
+import type { Clash, Event as EventRecord, EventCategory, EventInput, MaterialChange, PlaceKind, RepeatInput, Schedule, ScheduleTier, Scope, SessionMaterialChange, TicketTier, TierEligibility } from '../api/events';
 import { getBookingFilters } from '../api/bookings';
 import { getLocations } from '../api/locations';
 import type { Location } from '../api/locations';
@@ -25,7 +29,7 @@ import { getTaxCategories } from '../api/services';
 import type { TaxCategory } from '../api/services';
 import { useContextManager } from '../context/ContextManager';
 import { formatCurrency } from '../utils/currency';
-import { formatNumber, formatClock } from '../utils/format';
+import { formatNumber, formatClock, formatDay } from '../utils/format';
 import { addDays, dayLabel, hhmm, zonedParts, zonedToIso } from '../utils/zonedTime';
 import '../components/booking/AppointmentWindow.css';
 import './EventPage.css';
@@ -67,6 +71,7 @@ interface EventForm {
   capacity: string; noLimit: boolean;
   registrationRequired: boolean; checkInChoice: boolean | null;
   isFree: boolean; taxCategoryId: string; tiers: TierRow[];
+  repeat: RepeatForm;
 }
 interface Prefill { date?: string; time?: string; staffId?: string; locationId?: string }
 
@@ -86,11 +91,11 @@ function blankForm(timezone: string, p?: Prefill): EventForm {
     title: '', categoryId: '', description: '', date, startTime, multiDay: endDate !== date, endDate, endTime,
     placeKind: 'location', locationId: p?.locationId || '', resourceIds: [], placeName: '', placeAddress: '',
     staff: [], capacity: '', noLimit: true, registrationRequired: true, checkInChoice: null,
-    isFree: true, taxCategoryId: '', tiers: [],
+    isFree: true, taxCategoryId: '', tiers: [], repeat: blankRepeat(date),
   };
 }
 
-function formFromEvent(e: EventRecord, tiers: TicketTier[], timezone: string): EventForm {
+function formFromEvent(e: EventRecord, tiers: TicketTier[], timezone: string, schedule: Schedule | null): EventForm {
   const s = zonedParts(new Date(e.start_time), timezone);
   const en = zonedParts(new Date(e.end_time), timezone);
   return {
@@ -102,6 +107,7 @@ function formFromEvent(e: EventRecord, tiers: TicketTier[], timezone: string): E
     capacity: e.capacity === null ? '' : String(e.capacity), noLimit: e.capacity === null,
     registrationRequired: e.registration_required, checkInChoice: e.check_in_required,
     isFree: e.is_free, taxCategoryId: e.tax_category_id || '', tiers: tiers.map(rowFromTier),
+    repeat: schedule ? repeatFromSchedule(schedule) : blankRepeat(s.date),
   };
 }
 
@@ -139,6 +145,8 @@ function problemWith(f: EventForm): string | null {
   if (f.placeKind === 'outside' && !f.placeName.trim()) return 'form.errPlaceName';
   if (!f.noLimit && !(Math.floor(Number(f.capacity)) >= 1)) return 'form.errCapacity';
   if (!f.isFree && f.tiers.some((x) => !x.name.trim())) return 'form.errTierName';
+  const repeat = repeatProblem(f.repeat, f.date);
+  if (repeat) return repeat;
   return null;
 }
 
@@ -150,10 +158,16 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   const { t } = useTranslation('events');
   const navigate = useNavigate();
   const location = useLocation();
-  const fromState = (location.state as { message?: string } | null)?.message || '';
+  const navState = location.state as { message?: string; notices?: SessionMaterialChange[] } | null;
+  const fromState = navState?.message || '';
 
   const [event, setEvent] = useState<EventRecord | null>(null);
   const [tiers, setTiers] = useState<TicketTier[]>([]);
+  const [schedule, setSchedule] = useState<Schedule | null>(null);
+  const [scopeAsk, setScopeAsk] = useState<'save' | 'publish' | 'unpublish' | 'cancel' | null>(null);
+  const [cancelScope, setCancelScope] = useState<Scope>('this');
+  const [editRepeat, setEditRepeat] = useState(false);
+  const [sessionNotice, setSessionNotice] = useState<SessionMaterialChange[]>(navState?.notices ?? []);
   const [form, setForm] = useState<EventForm>(() => blankForm(timezone, prefill));
   const [baseline, setBaseline] = useState<EventForm>(form);
   const [loadError, setLoadError] = useState('');
@@ -175,6 +189,7 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   const [busy, setBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const clashText = useClashText(timezone, form.date);
+  const summarise = useRepeatSummary();
 
   const patch = useCallback((p: Partial<EventForm>) => setForm((f) => ({ ...f, ...p })), []);
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(baseline), [form, baseline]);
@@ -193,8 +208,9 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
 
   const loadEvent = useCallback(async (id: string, keepForm: boolean) => {
     const [e, ts] = await Promise.all([eventsApi.getEvent(id), eventsApi.getTiers(id).catch(() => [] as TicketTier[])]);
-    setEvent(e); setTiers(ts);
-    if (!keepForm) { const f = formFromEvent(e, ts, timezone); setForm(f); setBaseline(f); }
+    const sch = e.schedule_id ? await eventsApi.getSchedule(e.schedule_id).catch(() => null) : null;
+    setEvent(e); setTiers(ts); setSchedule(sch);
+    if (!keepForm) { const f = formFromEvent(e, ts, timezone, sch); setForm(f); setBaseline(f); }
     return { e, ts };
   }, [timezone]);
   useEffect(() => {
@@ -247,6 +263,25 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   const roomItems = resources.filter((r) => !r.location_id || r.location_id === form.locationId);
   const statusKey = deleted ? 'deleted' : event?.status || 'draft';
 
+  // ---- repeating (stage 2): a session of a repeating event, or an event that can be made to repeat
+  const isSession = mode === 'edit' && !!event?.schedule_id;
+  const canRepeat = !readOnly && (mode === 'new' || (!!event && !event.schedule_id && (event.status === 'draft' || event.status === 'published')));
+  const baseRepeat = useMemo(() => (schedule ? repeatFromSchedule(schedule) : null), [schedule]);
+  const repeatEdited = isSession && !!baseRepeat && repeatChanged(form.repeat, baseRepeat);
+  const repeatInput = toRepeatInput(form.repeat, form.date);
+  const scheduleRepeat = schedule && baseRepeat ? toRepeatInput(baseRepeat, schedule.starts_on.slice(0, 10)) : null;
+  const repeatLine = scheduleRepeat ? summarise(scheduleRepeat) : '';
+  /** What the preview needs of the event: when, who and where (it is asked again when these change). */
+  const previewEvent = (() => {
+    if (!timesValid(form) || wallMinutes(form.endDate, form.endTime) <= wallMinutes(form.date, form.startTime)) return null;
+    if (form.placeKind === 'location' && !form.locationId) return null;
+    const full = toInput(form, timezone);
+    return {
+      start_time: zonedToIso(form.date, form.startTime, timezone), end_time: zonedToIso(form.endDate, form.endTime, timezone),
+      place_kind: full.place_kind, location_id: full.location_id, staff: full.staff, resource_ids: full.resource_ids,
+    };
+  })();
+
   const summary = useMemo(() => {
     if (!timesValid(form)) return t('window.chooseWhen');
     const day = (d: string) => dayLabel(d, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -260,10 +295,18 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
 
   // ---- changing the start keeps the length
   const changeStart = (date: string, time: string) => {
-    if (!timesValid(form)) { patch({ date, startTime: time }); return; }
+    // the one weekday of the repeat follows the event's day until the person picks others
+    const follow = !isSession && form.repeat.weekdays.length === 1 && form.repeat.weekdays[0] === weekdayOf(form.date);
+    const repeat = follow ? { ...form.repeat, weekdays: [weekdayOf(date)] } : form.repeat;
+    if (!timesValid(form)) { patch({ date, startTime: time, repeat }); return; }
     const end = shiftEnd({ date: form.date, time: form.startTime }, { date: form.endDate, time: form.endTime }, { date, time });
-    patch({ date, startTime: time, endDate: end.date, endTime: end.time, multiDay: end.date !== date });
+    patch({ date, startTime: time, endDate: end.date, endTime: end.time, multiDay: end.date !== date, repeat });
   };
+  const patchRepeat = (p: Partial<RepeatForm>) => setForm((f) => {
+    const next = { ...f.repeat, ...p };
+    if (p.ends === 'on' && !next.endsOn) next.endsOn = addDays(f.date, 56);
+    return { ...f, repeat: next };
+  });
 
   // ---- saving
   const leaveTo = (to: string, state?: { message: string }) => navigate(to, { replace: true, state });
@@ -293,8 +336,53 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   };
 
   const clashSentence = (list: Clash[]) => list.map(clashText).join('; ');
+  const clashingSessions = (list: eventsApi.SessionClashes[]) => list.filter((c) => c.clashes.length > 0).length;
+  /** "12 sessions made. 2 clash with other bookings." for a schedule just made. */
+  const madeText = (made: { schedule: Schedule; clashes: eventsApi.SessionClashes[] }) => {
+    const clashing = clashingSessions(made.clashes);
+    return [t('window.sessionsMade', { count: made.schedule.sessions.filter((s) => !s.deleted).length }),
+      clashing ? t('repeat.previewClashes', { count: clashing }) : ''].filter(Boolean).join(' ');
+  };
 
-  const save = async () => {
+  /** Save: a session of a repeating event first asks which sessions the change is for. */
+  const startSave = () => {
+    if (problem) { setError(t(problem)); return; }
+    if (isSession) { setScopeAsk('save'); return; }
+    void save('this');
+  };
+
+  /** This and later sessions: the details changed, the repeat if it changed, the ticket prices if they changed. */
+  const saveLater = async (id: string) => {
+    const input = diffInput(toInput(baseline, timezone), toInput(form, timezone));
+    const body: EventInput & { repeat?: RepeatInput; tiers?: ScheduleTier[] } = { ...input };
+    if (repeatEdited) {
+      const rep = toRepeatInput(form.repeat, form.date);
+      if (rep) body.repeat = rep;
+    }
+    if (!form.isFree && JSON.stringify(toScheduleTiers(form.tiers)) !== JSON.stringify(toScheduleTiers(baseline.tiers))) body.tiers = toScheduleTiers(form.tiers);
+    const r = await eventsApi.updateLaterSessions(id, body);
+    const bits = [
+      r.changed > 0 ? t('later.changed', { count: r.changed }) : '',
+      r.remade > 0 ? t('later.remade', { count: r.remade }) : '',
+      r.removed > 0 ? t('later.removed', { count: r.removed }) : '',
+    ].filter(Boolean);
+    const happened = bits.length ? bits.join(', ').replace(/^./, (c) => c.toLocaleUpperCase()) + '.' : t('later.none');
+    const clashing = clashingSessions(r.clashes);
+    const text = [t('window.saved'), happened, clashing ? t('later.clashes', { count: clashing }) : ''].filter(Boolean).join(' ');
+    if (!r.event_id || r.event_id !== id) {
+      // the session that stands for this one has another id (it moved to another weekday): open it
+      setBaseline(form);
+      navigate(r.event_id ? eventsApi.eventPath(r.event_id, back) : back, { replace: true, state: { message: text, notices: r.material_changes } });
+      return;
+    }
+    await loadEvent(id, false);
+    setEditRepeat(false);
+    setRefreshKey((k) => k + 1);
+    setMessage(text);
+    if (r.material_changes.length) setSessionNotice(r.material_changes);
+  };
+
+  const save = async (scope: Scope) => {
     if (problem) { setError(t(problem)); return; }
     setSaving(true); setError(''); setMessage('');
     try {
@@ -307,12 +395,25 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
             catch (err: unknown) { tierProblem = errorText(err, t('form.tierFailed')); break; }
           }
         }
-        const text = [t('window.saved'), saved.clashes.length ? t('window.savedClashes', { clashes: clashSentence(saved.clashes) }) : '', tierProblem].filter(Boolean).join(' ');
+        let openId = saved.id;
+        let text = [t('window.saved'), saved.clashes.length ? t('window.savedClashes', { clashes: clashSentence(saved.clashes) }) : '', tierProblem].filter(Boolean).join(' ');
+        const rep = toRepeatInput(form.repeat, form.date);
+        if (rep) {
+          // the event is saved first, so a failed repeat leaves the event to open and try again
+          try {
+            const made = await eventsApi.createSchedule({ from_event_id: saved.id, repeat: rep });
+            openId = made.first_event_id || saved.id;
+            text = [t('window.saved'), madeText(made), tierProblem].filter(Boolean).join(' ');
+          } catch (err: unknown) {
+            text = [text, t('window.repeatFailed', { reason: errorText(err, '') })].join(' ').trim();
+          }
+        }
         setBaseline(form);
-        leaveTo(eventsApi.eventPath(saved.id, back), { message: text });
+        leaveTo(eventsApi.eventPath(openId, back), { message: text });
         return;
       }
       if (!eventId) return;
+      if (scope === 'later') { await saveLater(eventId); return; }
       const input = diffInput(toInput(baseline, timezone), toInput(form, timezone));
       let saved: eventsApi.SavedEvent | null = null;
       if (Object.keys(input).length) {
@@ -325,7 +426,20 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
       setForm(done); setBaseline(done);
       setRefreshKey((k) => k + 1);
       const list = saved?.clashes ?? [];
-      setMessage([t('window.saved'), list.length ? t('window.savedClashes', { clashes: clashSentence(list) }) : ''].filter(Boolean).join(' '));
+      let text = [t('window.saved'), list.length ? t('window.savedClashes', { clashes: clashSentence(list) }) : ''].filter(Boolean).join(' ');
+      const rep = canRepeat && !isSession ? toRepeatInput(form.repeat, form.date) : null;
+      if (rep) {
+        // a saved single event that now repeats: it becomes the first session
+        try {
+          const made = await eventsApi.createSchedule({ from_event_id: eventId, repeat: rep });
+          text = [t('window.saved'), madeText(made)].join(' ');
+          await loadEvent(eventId, false);
+          setRefreshKey((k) => k + 1);
+        } catch (err: unknown) {
+          text = [text, t('window.repeatFailed', { reason: errorText(err, '') })].join(' ').trim();
+        }
+      }
+      setMessage(text);
       if (saved?.material_change) setChangeNotice(saved.material_change);
     } catch (err: unknown) {
       setError(errorText(err, t('window.saveFailed')));
@@ -340,24 +454,49 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
     finally { setBusy(false); }
   };
   const refreshEvent = async () => { if (eventId) { await loadEvent(eventId, true); setRefreshKey((k) => k + 1); } };
-  const publish = () => {
+  const publish = (scope: Scope) => {
     if (dirty) { setError(t('window.saveFirst')); return; }
-    void act(async () => { await eventsApi.publishEvent(eventId as string); await refreshEvent(); setMessage(t('window.published')); }, t('window.publishFailed'));
+    void act(async () => {
+      const r = await eventsApi.publishEvent(eventId as string, scope);
+      await refreshEvent();
+      setMessage(scope === 'later' && typeof r.published === 'number' ? t('window.publishedLater', { count: r.published }) : t('window.published'));
+    }, t('window.publishFailed'));
   };
-  const unpublish = () => act(async () => { await eventsApi.unpublishEvent(eventId as string); await refreshEvent(); setMessage(t('window.unpublished')); }, t('window.unpublishFailed'));
-  const askCancel = () => act(async () => { setCancelPreview(await eventsApi.getCancelPreview(eventId as string)); }, t('window.cancelFailed'));
+  const unpublish = (scope: Scope) => act(async () => {
+    const r = await eventsApi.unpublishEvent(eventId as string, scope);
+    await refreshEvent();
+    setMessage(scope === 'later' && typeof r.unpublished === 'number' ? t('window.unpublishedLater', { count: r.unpublished }) : t('window.unpublished'));
+  }, t('window.unpublishFailed'));
+  const askCancel = (scope: Scope) => {
+    setCancelScope(scope);
+    return act(async () => { setCancelPreview(await eventsApi.getCancelPreview(eventId as string, scope)); }, t('window.cancelFailed'));
+  };
   const confirmCancel = () => {
     setCancelPreview(null);
-    void act(async () => { await eventsApi.cancelEvent(eventId as string); await refreshEvent(); setMessage(t('window.cancelled')); }, t('window.cancelFailed'));
+    void act(async () => {
+      const r = await eventsApi.cancelEvent(eventId as string, cancelScope);
+      await refreshEvent();
+      setMessage(cancelScope === 'later' && typeof r.cancelled === 'number' ? t('window.cancelledLater', { count: r.cancelled }) : t('window.cancelled'));
+    }, t('window.cancelFailed'));
   };
   const doDelete = () => {
     setConfirmDelete(false);
     void act(async () => { await eventsApi.deleteEvent(eventId as string); setBaseline(form); navigate(back, { replace: true, state: { toast: t('window.deleted') } }); }, t('window.deleteFailed'));
   };
   const restore = () => act(async () => { await eventsApi.restoreEvent(eventId as string); await refreshEvent(); setMessage(t('window.restored')); }, t('window.restoreFailed'));
+  /** The answer of the "This session / This and later sessions" question. */
+  const chosen = (scope: Scope) => {
+    const ask = scopeAsk;
+    setScopeAsk(null);
+    if (ask === 'save') void save(scope);
+    else if (ask === 'publish') publish(scope);
+    else if (ask === 'unpublish') void unpublish(scope);
+    else if (ask === 'cancel') void askCancel(scope);
+  };
 
   const cancelText = (p: eventsApi.CancelPreview) => {
-    const lines: string[] = [p.registrations === 0 ? t('cancel.nobody') : t('cancel.registrations', { count: p.registrations })];
+    const lines: string[] = cancelScope === 'later' && typeof p.sessions === 'number' ? [t('cancel.sessions', { count: p.sessions })] : [];
+    lines.push(p.registrations === 0 ? t('cancel.nobody') : t('cancel.registrations', { count: p.registrations }));
     if (p.paid_tickets > 0) lines.push(t(p.refund_to === 'credit' ? 'cancel.refundCredit' : 'cancel.refundCard', { count: p.paid_tickets, amount: formatCurrency(p.refund_amount, p.currency) }));
     if (p.waiting > 0) lines.push(t('cancel.waiting', { count: p.waiting }));
     lines.push(t('cancel.undone'));
@@ -526,8 +665,45 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
               </div>
             </section>
 
+            {(isSession || canRepeat) && (
+              <section className="q-sec" aria-labelledby="evw-repeat">
+                <div className="q-sec-h" id="evw-repeat"><b className="n">4</b> {t('repeat.title')}</div>
+                <div className="q-sec-b evw-repeat-body">
+                  {isSession ? (
+                    <>
+                      {repeatLine && <p className="evw-repeat-line"><b>{t('repeat.line', { summary: repeatLine })}</b></p>}
+                      {event?.occurs_on && <p className="evw-repeat-line">{t('repeat.sessionOn', { date: formatDay(event.occurs_on, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) })}</p>}
+                      {event?.changed_from_schedule && <p className="mk-hint">{t('repeat.changedOwn')}</p>}
+                      {!readOnly && baseRepeat && (
+                        <>
+                          <div>
+                            <button type="button" className="btn sec" aria-expanded={editRepeat} disabled={saving}
+                              onClick={() => { if (editRepeat) patch({ repeat: baseRepeat }); setEditRepeat(!editRepeat); }}>
+                              {editRepeat ? t('repeat.keep') : t('repeat.change')}
+                            </button>
+                          </div>
+                          {editRepeat && (
+                            <>
+                              <p className="mk-hint">{t('repeat.changeNote')}</p>
+                              <RepeatFields repeat={form.repeat} onChange={patchRepeat} date={form.date} disabled={off} showSwitch={false} />
+                              <RepeatPreview event={previewEvent} repeat={repeatInput} timezone={timezone} excludeScheduleId={event?.schedule_id} excludeEventId={eventId} />
+                            </>
+                          )}
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <RepeatFields repeat={form.repeat} onChange={patchRepeat} date={form.date} disabled={off} showSwitch />
+                      {form.repeat.on && <RepeatPreview event={previewEvent} repeat={repeatInput} timezone={timezone} excludeEventId={eventId} />}
+                    </>
+                  )}
+                </div>
+              </section>
+            )}
+
             <section className="q-sec" aria-labelledby="evw-places">
-              <div className="q-sec-h" id="evw-places"><b className="n">4</b> {t('form.placesRegistration')}</div>
+              <div className="q-sec-h" id="evw-places"><b className="n">5</b> {t('form.placesRegistration')}</div>
               <div className="q-sec-b">
                 <div className="evw-grid evw-grid2">
                   <div className="mk-f">
@@ -552,7 +728,7 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
             </section>
 
             <section className="q-sec" aria-labelledby="evw-price">
-              <div className="q-sec-h" id="evw-price"><b className="n">5</b> {t('form.price')}</div>
+              <div className="q-sec-h" id="evw-price"><b className="n">6</b> {t('form.price')}</div>
               <div className="q-sec-b">
                 <div className="chips" role="group" aria-label={t('form.price')}>
                   <button type="button" className="ch" aria-pressed={form.isFree} disabled={off} onClick={() => patch({ isFree: true })}>{t('form.free')}</button>
@@ -561,6 +737,7 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
                 {!form.isFree && (
                   <>
                     <div className="mk-l">{t('form.tickets')}</div>
+                    {isSession && <p className="mk-hint">{t('form.ticketsSessionHint')}</p>}
                     {form.tiers.length === 0 && <p className="mk-hint">{t('form.noTickets')}</p>}
                     {form.tiers.map((r, i) => (
                       <div key={r.key} className="evw-tier">
@@ -627,16 +804,16 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
           <div className="q-cbtns">
             {mode === 'edit' && event && !deleted && (
               <>
-                {event.status === 'draft' && <button type="button" className="btn" disabled={busy} onClick={publish}>{t('window.publish')}</button>}
-                {event.status === 'published' && event.registrations_count === 0 && event.waiting === 0 && <button type="button" className="btn sec" disabled={busy} onClick={unpublish}>{t('window.unpublish')}</button>}
-                {event.status === 'published' && <button type="button" className="btn sec danger" disabled={busy} onClick={askCancel}>{t('window.cancelEvent')}</button>}
+                {event.status === 'draft' && <button type="button" className="btn" disabled={busy} onClick={() => (isSession ? setScopeAsk('publish') : publish('this'))}>{t('window.publish')}</button>}
+                {event.status === 'published' && event.registrations_count === 0 && event.waiting === 0 && <button type="button" className="btn sec" disabled={busy} onClick={() => (isSession ? setScopeAsk('unpublish') : void unpublish('this'))}>{t('window.unpublish')}</button>}
+                {event.status === 'published' && <button type="button" className="btn sec danger" disabled={busy} onClick={() => (isSession ? setScopeAsk('cancel') : void askCancel('this'))}>{t('window.cancelEvent')}</button>}
                 <button type="button" className="btn sec danger" disabled={busy} onClick={() => setConfirmDelete(true)}>{t('window.delete')}</button>
                 <span className="q-cdiv" aria-hidden="true" />
               </>
             )}
             {mode === 'edit' && deleted && <><button type="button" className="btn" disabled={busy} onClick={restore}>{t('window.restore')}</button><span className="q-cdiv" aria-hidden="true" /></>}
             <button type="button" className="btn ghost" onClick={() => confirmLeave(() => navigate(back))}>{t('window.close')}</button>
-            {!readOnly && <button type="button" className="btn" disabled={saving || (mode === 'edit' && !dirty)} onClick={save}>{saving ? t('window.saving') : mode === 'new' ? t('window.createEvent') : t('window.saveChanges')}</button>}
+            {!readOnly && <button type="button" className="btn" disabled={saving || (mode === 'edit' && !dirty)} onClick={startSave}>{saving ? t('window.saving') : mode === 'new' ? t('window.createEvent') : t('window.saveChanges')}</button>}
           </div>
         </div>
       </div>
@@ -644,8 +821,16 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
       <ConfirmDialog open={!!cancelPreview} onClose={() => setCancelPreview(null)} onConfirm={confirmCancel}
         title={t('cancel.title')} message={cancelPreview ? cancelText(cancelPreview) : ''} confirmLabel={t('window.cancelEvent')} cancelLabel={t('cancel.keep')} />
       <ConfirmDialog open={confirmDelete} onClose={() => setConfirmDelete(false)} onConfirm={doDelete}
-        title={t('window.deleteTitle')} message={t('window.deleteMessage')} confirmLabel={t('window.delete')} cancelLabel={t('cancel.keep')} />
+        title={isSession ? t('window.deleteSessionTitle') : t('window.deleteTitle')}
+        message={isSession ? t('window.deleteSessionMessage', { date: event?.occurs_on ? formatDay(event.occurs_on, { weekday: 'long', day: 'numeric', month: 'long' }) : '' }) : t('window.deleteMessage')} confirmLabel={t('window.delete')} cancelLabel={t('cancel.keep')} />
       {changeNotice && event && <ChangeNotice event={event} notice={changeNotice} timezone={timezone} onClose={() => setChangeNotice(null)} />}
+      {scopeAsk && (
+        <ScopeDialog
+          title={scopeAsk === 'save' ? t('window.saveChanges') : scopeAsk === 'publish' ? t('window.publish') : scopeAsk === 'unpublish' ? t('window.unpublish') : t('window.cancelEvent')}
+          confirmLabel={scopeAsk === 'save' ? t('window.saveChanges') : scopeAsk === 'publish' ? t('window.publish') : scopeAsk === 'unpublish' ? t('window.unpublish') : t('scope.next')}
+          laterOnly={scopeAsk === 'save' && repeatEdited} onClose={() => setScopeAsk(null)} onConfirm={chosen} />
+      )}
+      {sessionNotice.length > 0 && event && <SessionsNotice event={event} changes={sessionNotice} timezone={timezone} onClose={() => setSessionNotice([])} />}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { daysAgo, todayIn } from '../utils/zonedTime';
 import { askConfirm, showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -677,8 +678,8 @@ function ProcessesSettings() {
 
   const handleRunNow = (type: string) => {
     if (runPanel === type) { setRunPanel(null); setRunResult(null); return; }
-    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = daysAgo(1);
+    const today = todayIn();
     setRunPanel(type);
     setRunForm({ dateFrom: yesterday, dateTo: today, postingDate: today });
     setRunResult(null);

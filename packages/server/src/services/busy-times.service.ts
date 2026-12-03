@@ -26,6 +26,8 @@ const TAKES_TIME = `e.status IN ('draft', 'published', 'completed') AND e.delete
  */
 export async function eventBlocks(opts: {
   from: Date | string; to: Date | string; staffIds?: string[]; resourceIds?: string[]; excludeEventId?: string | null;
+  /** Leave out this schedule's own sessions (when checking the schedule itself). */
+  excludeScheduleId?: string | null;
 }): Promise<EventBlock[]> {
   const staffIds = (opts.staffIds ?? []).filter(Boolean);
   const resourceIds = (opts.resourceIds ?? []).filter(Boolean);
@@ -38,9 +40,10 @@ export async function eventBlocks(opts: {
       WHERE ${TAKES_TIME}
         AND e.start_time < $2::timestamptz AND e.end_time > $1::timestamptz
         AND ($5::uuid IS NULL OR e.id <> $5)
+        AND ($6::uuid IS NULL OR e.schedule_id IS DISTINCT FROM $6)
         AND (EXISTS (SELECT 1 FROM evt_event_staff s WHERE s.event_id = e.id AND s.user_id::text = ANY($3::text[]))
           OR EXISTS (SELECT 1 FROM evt_event_resources r WHERE r.event_id = e.id AND r.resource_id::text = ANY($4::text[])))`,
-    [new Date(opts.from).toISOString(), new Date(opts.to).toISOString(), staffIds, resourceIds, opts.excludeEventId ?? null],
+    [new Date(opts.from).toISOString(), new Date(opts.to).toISOString(), staffIds, resourceIds, opts.excludeEventId ?? null, opts.excludeScheduleId ?? null],
   );
   return rows.map((r) => ({ ...r, start_time: new Date(r.start_time), end_time: new Date(r.end_time) }));
 }
@@ -74,7 +77,7 @@ export interface Clash {
  */
 export async function eventClashes(input: {
   businessId: string; start: Date | string; end: Date | string; staffIds: string[]; resourceIds: string[];
-  locationId?: string | null; excludeEventId?: string | null;
+  locationId?: string | null; excludeEventId?: string | null; excludeScheduleId?: string | null;
 }): Promise<Clash[]> {
   const start = new Date(input.start); const end = new Date(input.end);
   const out: Clash[] = [];
@@ -101,7 +104,7 @@ export async function eventClashes(input: {
       if (a.staff_id && staffIds.includes(a.staff_id)) out.push({ ...base, who: { type: 'staff', id: a.staff_id, name: nameOf('staff', a.staff_id) } });
       if (a.resource_id && resourceIds.includes(a.resource_id)) out.push({ ...base, who: { type: 'resource', id: a.resource_id, name: nameOf('resource', a.resource_id) } });
     }
-    for (const e of await eventBlocks({ from: start, to: end, staffIds, resourceIds, excludeEventId: input.excludeEventId })) {
+    for (const e of await eventBlocks({ from: start, to: end, staffIds, resourceIds, excludeEventId: input.excludeEventId, excludeScheduleId: input.excludeScheduleId })) {
       const base = { kind: 'event' as const, what: e.title, start_time: e.start_time.toISOString(), end_time: e.end_time.toISOString(), event_id: e.event_id };
       for (const id of e.user_ids.filter((u) => staffIds.includes(u))) out.push({ ...base, who: { type: 'staff', id, name: nameOf('staff', id) } });
       for (const id of e.resource_ids.filter((r) => resourceIds.includes(r))) out.push({ ...base, who: { type: 'resource', id, name: nameOf('resource', id) } });

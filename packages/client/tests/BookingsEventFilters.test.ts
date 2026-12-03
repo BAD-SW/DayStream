@@ -13,7 +13,8 @@ const event = (over: Partial<Event> = {}): Event => ({
   capacity: 12, registration_required: true, check_in_required: true, is_free: true, headcount: null,
   status: 'published', tax_category_id: null, cover_image_path: null, tags: null, cancellation_policy: null,
   deleted_at: null, change_refund_until: null, registered: 3, registrations_count: 3, checked_in: 0, waiting: 0,
-  staff: [{ user_id: 'anna', role: 'lead', name: 'Anna' }], resources: [], ...over,
+  staff: [{ user_id: 'anna', role: 'lead', name: 'Anna' }], resources: [],
+  schedule_id: null, occurs_on: null, changed_from_schedule: false, ...over,
 });
 
 describe('eventMatchesFilters', () => {

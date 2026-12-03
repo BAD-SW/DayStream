@@ -1,4 +1,5 @@
 import { apiClient } from './client';
+import { rememberBusinessTimezone } from '../utils/zonedTime';
 import type { CalendarEvent } from './events';
 
 // --- Types ---
@@ -149,6 +150,8 @@ export interface BookingFilters {
 
 export async function getBookingFilters(businessId: string): Promise<BookingFilters> {
   const res = await apiClient.get('/v1/bookings/filters', { params: { business_id: businessId } });
+  // Kept for the screens that need today where the business is but do not load its time zone.
+  rememberBusinessTimezone(businessId, res.data.data?.timezone);
   return res.data.data;
 }
 

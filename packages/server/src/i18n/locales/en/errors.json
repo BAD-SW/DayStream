@@ -1653,5 +1653,15 @@
   "eventCategories.notFound": "Category not found",
   "eventRegistration.chooseAPrice": "Choose one of the prices of this event.",
   "events.businessIdRequired": "business_id is required",
-  "events.taxCategoryNotFound": "Tax category not found"
+  "events.taxCategoryNotFound": "Tax category not found",
+  "eventSchedule.chooseWeekdays": "Choose at least one day of the week",
+  "eventSchedule.everyWeeksInvalid": "Repeat every 1 to 52 weeks",
+  "eventSchedule.endDateInvalid": "Choose an end date on or after the first session",
+  "eventSchedule.sessionsInvalid": "Choose between 1 and 500 sessions",
+  "eventSchedule.endsInvalid": "Choose when the repeat ends: never, on a date or after a number of sessions",
+  "eventSchedule.alreadyRepeats": "This event already repeats",
+  "eventSchedule.cannotRepeatThisEvent": "Only a draft or published event can repeat",
+  "eventSchedule.someNotCancelled": "{{count}} of {{total}} sessions were not cancelled: {{reason}}",
+  "eventSchedule.dateTakenOnRestore": "Another session of this schedule is now on that date, so this one cannot be restored",
+  "eventSchedule.notFound": "Schedule not found"
 }

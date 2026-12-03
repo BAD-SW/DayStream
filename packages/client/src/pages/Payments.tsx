@@ -285,8 +285,8 @@ export function Payments() {
       key: 'payment_method', header: t('col.method'),
       render: (val: string) => methodLabel(val),
     },
-    { key: 'reference_number', header: t('col.reference'), render: (val: string) => val || 'â€”' },
-    { key: 'description', header: t('col.note'), render: (val: string) => val ? (val.length > 30 ? val.slice(0, 30) + '...' : val) : 'â€”' },
+    { key: 'reference_number', header: t('col.reference'), render: (val: string) => val || '—' },
+    { key: 'description', header: t('col.note'), render: (val: string) => val ? (val.length > 30 ? val.slice(0, 30) + '...' : val) : '—' },
   ];
 
   return (
@@ -327,7 +327,7 @@ export function Payments() {
           <div style={styles.recordModal}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <h3 style={{ margin: 0, fontSize: 'var(--font-size-lg)', color: 'var(--color-text)' }}>{t('record.title')}</h3>
-              <button style={{ background: 'none', border: 'none', fontSize: 'var(--font-size-xl)', cursor: 'pointer', color: 'var(--color-text-secondary)' }} onClick={() => setShowRecord(false)}>Ã—</button>
+              <button style={{ background: 'none', border: 'none', fontSize: 'var(--font-size-xl)', cursor: 'pointer', color: 'var(--color-text-secondary)' }} onClick={() => setShowRecord(false)}>×</button>
             </div>
             {recordError && <p style={styles.error}>{recordError}</p>}
             <form onSubmit={handleRecord} style={styles.formGrid}>
@@ -336,7 +336,7 @@ export function Payments() {
               {selectedCustomer ? (
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)', fontSize: 'var(--font-size-base)' }}>
                   <span>{selectedCustomer.first_name} {selectedCustomer.last_name} ({selectedCustomer.email})</span>
-                  <button type="button" style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--font-size-base)' }} onClick={() => { setSelectedCustomer(null); setCustomerSearchInput(''); }}>Ã—</button>
+                  <button type="button" style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--font-size-base)' }} onClick={() => { setSelectedCustomer(null); setCustomerSearchInput(''); }}>×</button>
                 </div>
               ) : (
                 <input style={styles.input} value={customerSearchInput} onChange={(e) => setCustomerSearchInput(e.target.value)} placeholder={t('record.searchCustomer')} autoComplete="off"
@@ -349,7 +349,7 @@ export function Payments() {
                     <button key={c.id} type="button" style={{ display: 'block', width: '100%', padding: '8px 12px', border: 'none', background: 'var(--color-background)', cursor: 'pointer', textAlign: 'left', color: 'var(--color-text)', fontSize: 'var(--font-size-sm)', borderBottom: '1px solid var(--color-border)' }}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => { setSelectedCustomer(c); setShowCustomerDropdown(false); setCustomerSearchInput(''); }}>
-                      <strong>{c.first_name} {c.last_name}</strong> â€” {c.email}
+                      <strong>{c.first_name} {c.last_name}</strong> — {c.email}
                     </button>
                   ))}
                 </div>
@@ -433,7 +433,7 @@ export function Payments() {
                   {refundSource ? (
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)', fontSize: 'var(--font-size-sm)' }}>
                       <span>{t('record.sourceLine', { amount: formatCurrency(refundSource.amount), remaining: formatCurrency(refundSource.remaining), date: formatDate(refundSource.created_at), method: methodLabel(refundSource.payment_method) })}</span>
-                      <button type="button" style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--font-size-base)' }} onClick={() => { setRefundSource(null); setRecordForm({ ...recordForm, amount: '', payment_method: 'card' }); }}>Ã—</button>
+                      <button type="button" style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--font-size-base)' }} onClick={() => { setRefundSource(null); setRecordForm({ ...recordForm, amount: '', payment_method: 'card' }); }}>×</button>
                     </div>
                   ) : (
                     <div>
@@ -525,7 +525,7 @@ export function Payments() {
           <div style={styles.modal}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <h3 style={{ margin: 0, fontSize: 'var(--font-size-lg)', color: 'var(--color-text)' }}>{t('detail.title')}</h3>
-              <button style={{ background: 'none', border: 'none', fontSize: 'var(--font-size-xl)', cursor: 'pointer', color: 'var(--color-text-secondary)' }} onClick={() => setDetailTransaction(null)}>Ã—</button>
+              <button style={{ background: 'none', border: 'none', fontSize: 'var(--font-size-xl)', cursor: 'pointer', color: 'var(--color-text-secondary)' }} onClick={() => setDetailTransaction(null)}>×</button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', fontSize: 'var(--font-size-base)' }}>
               <div><strong>{t('detail.type')}</strong> <Badge variant={TYPE_VARIANTS[detailTransaction.type] || 'neutral'}>{typeLabel(detailTransaction.type)}</Badge></div>
@@ -535,11 +535,11 @@ export function Payments() {
               <div><strong>{t('detail.customer')}</strong> {detailTransaction.customer_first_name} {detailTransaction.customer_last_name}</div>
               <div><strong>{t('detail.email')}</strong> {detailTransaction.customer_email}</div>
               <div><strong>{t('detail.date')}</strong> {formatDateTime(detailTransaction.created_at)}</div>
-              <div><strong>{t('detail.processedBy')}</strong> {detailTransaction.processed_by_first_name ? `${detailTransaction.processed_by_first_name} ${detailTransaction.processed_by_last_name}` : 'â€”'}</div>
+              <div><strong>{t('detail.processedBy')}</strong> {detailTransaction.processed_by_first_name ? `${detailTransaction.processed_by_first_name} ${detailTransaction.processed_by_last_name}` : '—'}</div>
               {detailTransaction.reference_number && <div><strong>{t('detail.reference')}</strong> {detailTransaction.reference_number}</div>}
               {detailTransaction.description && <div style={{ gridColumn: '1 / -1' }}><strong>{t('detail.description')}</strong> {detailTransaction.description}</div>}
               {detailTransaction.refund_reason && <div style={{ gridColumn: '1 / -1' }}><strong>{t('detail.refundReason')}</strong> {detailTransaction.refund_reason}</div>}
-              {detailTransaction.card_last4 && <div><strong>{t('detail.card')}</strong> {detailTransaction.card_brand ? `${detailTransaction.card_brand} ` : ''}â€¢â€¢â€¢â€¢ {detailTransaction.card_last4}</div>}
+              {detailTransaction.card_last4 && <div><strong>{t('detail.card')}</strong> {detailTransaction.card_brand ? `${detailTransaction.card_brand} ` : ''}•••• {detailTransaction.card_last4}</div>}
               {detailTransaction.bank_routing_number && <div><strong>{t('detail.routing')}</strong> {detailTransaction.bank_routing_number}</div>}
               {detailTransaction.bank_account_number && <div><strong>{t('detail.account')}</strong> {detailTransaction.bank_account_number}</div>}
               {detailTransaction.check_number && <div><strong>{t('detail.check')}</strong> {detailTransaction.check_number}</div>}

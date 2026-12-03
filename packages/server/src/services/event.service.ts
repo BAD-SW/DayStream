@@ -85,7 +85,7 @@ const EVENT_FROM = `
   LEFT JOIN sys_locations l ON l.id = e.location_id`;
 
 /** The settings an event ends up with after `input` is applied to `current`, checked (criteria 3-9). */
-async function resolveSettings(businessId: string, input: EventInput, current?: Record<string, unknown>) {
+export async function resolveSettings(businessId: string, input: EventInput, current?: Record<string, unknown>) {
   const pick = <K extends keyof EventInput>(k: K, fallback: unknown) => (input[k] !== undefined ? input[k] : fallback);
   const s = {
     title: String(pick('title', current?.title ?? '')).trim(),
@@ -124,7 +124,7 @@ async function resolveSettings(businessId: string, input: EventInput, current?: 
 }
 
 /** Staff must work in the business; resources must be the business's (criteria 4 and 5). */
-async function checkPeopleAndResources(businessId: string, staff?: EventStaffInput[], resourceIds?: string[]): Promise<void> {
+export async function checkPeopleAndResources(businessId: string, staff?: EventStaffInput[], resourceIds?: string[]): Promise<void> {
   if (staff?.length) {
     const ids = [...new Set(staff.map((s) => s.user_id))];
     const { rows } = await adminPool.query(
@@ -140,7 +140,7 @@ async function checkPeopleAndResources(businessId: string, staff?: EventStaffInp
   }
 }
 
-async function writeStaff(client: PoolClient, tenantId: string, businessId: string, eventId: string, staff: EventStaffInput[]): Promise<void> {
+export async function writeStaff(client: Pick<PoolClient, 'query'>, tenantId: string, businessId: string, eventId: string, staff: EventStaffInput[]): Promise<void> {
   await client.query('DELETE FROM evt_event_staff WHERE event_id = $1', [eventId]);
   for (const s of staff) {
     await client.query(
@@ -150,13 +150,41 @@ async function writeStaff(client: PoolClient, tenantId: string, businessId: stri
   }
 }
 
-async function writeResources(client: PoolClient, tenantId: string, businessId: string, eventId: string, resourceIds: string[]): Promise<void> {
+export async function writeResources(client: Pick<PoolClient, 'query'>, tenantId: string, businessId: string, eventId: string, resourceIds: string[]): Promise<void> {
   await client.query('DELETE FROM evt_event_resources WHERE event_id = $1', [eventId]);
   for (const id of [...new Set(resourceIds)]) {
     await client.query(
       `INSERT INTO evt_event_resources (tenant_id, business_id, event_id, resource_id) VALUES ($1, $2, $3, $4)`,
       [tenantId, businessId, eventId, id]);
   }
+}
+
+export type EventSettings = Awaited<ReturnType<typeof resolveSettings>>;
+
+/**
+ * Write one event row with its staff and resources, inside the caller's transaction. A schedule's
+ * sessions are written here too, with their schedule, date and status (a single event starts as a draft).
+ */
+export async function insertEvent(
+  client: Pick<PoolClient, 'query'>, tenantId: string, businessId: string, s: EventSettings, input: EventInput, userId: string | null,
+  session?: { scheduleId: string; occursOn: string; status: 'draft' | 'published' },
+): Promise<string> {
+  const { rows } = await client.query(
+    `INSERT INTO evt_events (
+       tenant_id, business_id, category_id, title, slug, description, start_time, end_time,
+       place_kind, location_id, place_name, place_address, capacity,
+       registration_required, check_in_required, is_free, tax_category_id, cover_image_path, tags,
+       cancellation_policy, created_by, status, schedule_id, occurs_on
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id`,
+    [tenantId, businessId, input.category_id || null, s.title, `${generateSlug(s.title)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      input.description || null, s.start_time, s.end_time, s.place_kind, s.location_id, s.place_name, s.place_address,
+      s.capacity, s.registration_required, s.check_in_required, s.is_free, input.tax_category_id || null,
+      input.cover_image_path || null, input.tags || null, input.cancellation_policy || null, userId,
+      session?.status ?? 'draft', session?.scheduleId ?? null, session?.occursOn ?? null]);
+  const id = rows[0].id as string;
+  if (input.staff?.length) await writeStaff(client, tenantId, businessId, id, input.staff);
+  if (s.place_kind === 'location' && input.resource_ids?.length) await writeResources(client, tenantId, businessId, id, input.resource_ids);
+  return id;
 }
 
 /** Create an event (as a draft). */
@@ -168,20 +196,7 @@ export async function createEvent(tenantId: string, businessId: string, input: E
   let id: string;
   try {
     await client.query('BEGIN');
-    const { rows } = await client.query(
-      `INSERT INTO evt_events (
-         tenant_id, business_id, category_id, title, slug, description, start_time, end_time,
-         place_kind, location_id, place_name, place_address, capacity,
-         registration_required, check_in_required, is_free, tax_category_id, cover_image_path, tags,
-         cancellation_policy, created_by, status
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,'draft') RETURNING id`,
-      [tenantId, businessId, input.category_id || null, s.title, `${generateSlug(s.title)}-${Date.now().toString(36)}`,
-        input.description || null, s.start_time, s.end_time, s.place_kind, s.location_id, s.place_name, s.place_address,
-        s.capacity, s.registration_required, s.check_in_required, s.is_free, input.tax_category_id || null,
-        input.cover_image_path || null, input.tags || null, input.cancellation_policy || null, userId]);
-    id = rows[0].id;
-    if (input.staff?.length) await writeStaff(client, tenantId, businessId, id, input.staff);
-    if (s.place_kind === 'location' && input.resource_ids?.length) await writeResources(client, tenantId, businessId, id, input.resource_ids);
+    id = await insertEvent(client, tenantId, businessId, s, input, userId);
     await client.query('COMMIT');
   } catch (e) {
     await client.query('ROLLBACK').catch(() => undefined);

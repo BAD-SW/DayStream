@@ -31,6 +31,10 @@ export interface Event {
   change_refund_until: string | null;
   registered: number; registrations_count: number; checked_in: number; waiting: number;
   staff: EventStaff[]; resources: EventResource[];
+  /** A repeating event's session: its schedule and the schedule's date it is for; null for a single event. */
+  schedule_id: string | null; occurs_on: string | null;
+  /** Changed, cancelled or deleted on its own: later schedule changes leave it. */
+  changed_from_schedule: boolean;
 }
 
 /** What an event clashes with (a warning; the event is saved anyway). */
@@ -76,6 +80,67 @@ export async function createEvent(data: EventInput): Promise<SavedEvent> {
 export async function updateEvent(id: string, data: EventInput): Promise<SavedEvent> {
   const res = await apiClient.put(`/v1/events/${id}`, data); return res.data.data;
 }
+
+// ── Repeating events (spec 51, gap 6, stage 2) ───────────────────────────────
+
+/** "This session" or "this and later sessions" of a repeating event. */
+export type Scope = 'this' | 'later';
+export type Ends = 'never' | 'on' | 'after';
+export interface RepeatInput {
+  /** 0 Sunday … 6 Saturday */
+  weekdays: number[];
+  /** 1 = every week */
+  every_weeks?: number;
+  ends: Ends;
+  ends_on?: string | null;
+  ends_after?: number | null;
+}
+export interface ScheduleTier { name: string; description?: string | null; price: number; quantity_available?: number | null; eligibility_type?: TierEligibility }
+export interface ScheduleSession {
+  id: string; occurs_on: string; start_time: string; end_time: string; status: EventStatus;
+  changed_from_schedule: boolean; deleted: boolean; registered: number;
+}
+export interface Schedule {
+  id: string; business_id: string;
+  weekdays: number[]; every_weeks: number; starts_on: string; ends: Ends; ends_on: string | null; ends_after: number | null;
+  /** "HH:MM" in the business's time zone */
+  start_time: string; duration_minutes: number;
+  made_until: string | null; publish: boolean; status: 'active' | 'ended' | 'cancelled';
+  tiers: ScheduleTier[];
+  sessions: ScheduleSession[];
+}
+export interface SessionClashes { event_id: string; occurs_on: string; clashes: Clash[] }
+export interface SessionPreview { occurs_on: string; start_time: string; end_time: string; clashes: Clash[] }
+
+/** The sessions a repeat would make in the next 12 weeks, each with its clash warnings (more: there are more after). */
+export async function previewSchedule(data: {
+  event: EventInput & { start_time: string; end_time: string }; repeat: RepeatInput;
+  exclude_schedule_id?: string | null; exclude_event_id?: string | null;
+}): Promise<{ sessions: SessionPreview[]; more: boolean }> {
+  const res = await apiClient.post('/v1/events/schedules/preview', data); return res.data.data;
+}
+/** Make a saved event repeat (it becomes the first session; its ticket prices are copied), or repeat the details given. */
+export async function createSchedule(data: { from_event_id: string; repeat: RepeatInput } | { event: EventInput; repeat: RepeatInput; tiers?: ScheduleTier[] }): Promise<{
+  schedule: Schedule; first_event_id: string | null; clashes: SessionClashes[];
+}> {
+  const res = await apiClient.post('/v1/events/schedules', data); return res.data.data;
+}
+export async function getSchedule(id: string): Promise<Schedule> {
+  const res = await apiClient.get(`/v1/events/schedules/${id}`); return res.data.data;
+}
+/** A session's people to tell after its date, time or place changed (decision 14). */
+export interface SessionMaterialChange extends MaterialChange { event_id: string; occurs_on: string | null }
+export interface LaterChange {
+  /** The session that now stands for the one changed (remade on its new day when it moved). */
+  event_id: string | null; event: Event | null; schedule_id: string;
+  changed: number; remade: number; removed: number;
+  material_changes: SessionMaterialChange[];
+  clashes: SessionClashes[];
+}
+/** Change this session and every later one; epeat changes the days, 	iers the ticket prices of the sessions to come. */
+export async function updateLaterSessions(id: string, data: EventInput & { repeat?: RepeatInput; tiers?: ScheduleTier[] }): Promise<LaterChange> {
+  const res = await apiClient.put(`/v1/events/${id}`, { ...data, scope: 'later' }); return res.data.data;
+}
 /** What an event at this time would clash with, before it is saved; `event_id` leaves the event itself out. */
 export async function checkClashes(data: {
   start_time: string; end_time: string; staff_ids: string[]; resource_ids: string[];
@@ -86,20 +151,21 @@ export async function checkClashes(data: {
 export async function setHeadcount(id: string, headcount: number | null): Promise<Event> {
   const res = await apiClient.put(`/v1/events/${id}/headcount`, { headcount }); return res.data.data;
 }
-export async function publishEvent(id: string): Promise<Event> {
-  const res = await apiClient.put(`/v1/events/${id}/publish`); return res.data.data;
+export async function publishEvent(id: string, scope: Scope = 'this'): Promise<Event & { published?: number }> {
+  const res = await apiClient.put(`/v1/events/${id}/publish`, { scope }); return res.data.data;
 }
 /** Back to draft, only while nobody is registered or waiting (decision 14). */
-export async function unpublishEvent(id: string): Promise<Event> {
-  const res = await apiClient.put(`/v1/events/${id}/unpublish`); return res.data.data;
+export async function unpublishEvent(id: string, scope: Scope = 'this'): Promise<Event & { unpublished?: number; kept?: number }> {
+  const res = await apiClient.put(`/v1/events/${id}/unpublish`, { scope }); return res.data.data;
 }
-export async function cancelEvent(id: string): Promise<Event> {
-  const res = await apiClient.put(`/v1/events/${id}/cancel`); return res.data.data;
+/** Cancel the event; for a repeating event, this session or it and every later one (the schedule stops). */
+export async function cancelEvent(id: string, scope: Scope = 'this'): Promise<Event & { cancelled?: number }> {
+  const res = await apiClient.put(`/v1/events/${id}/cancel`, { scope }); return res.data.data;
 }
 /** What cancelling the event will do: registrations cancelled, paid tickets refunded (and where to). */
-export interface CancelPreview { status: string; registrations: number; waiting: number; paid_tickets: number; refund_amount: number; currency: string; refund_to: 'card' | 'credit' }
-export async function getCancelPreview(id: string): Promise<CancelPreview> {
-  const res = await apiClient.get(`/v1/events/${id}/cancel-preview`); return res.data.data;
+export interface CancelPreview { status: string; registrations: number; waiting: number; paid_tickets: number; refund_amount: number; currency: string; refund_to: 'card' | 'credit'; /** Sessions cancelled (repeating events) */ sessions?: number }
+export async function getCancelPreview(id: string, scope: Scope = 'this'): Promise<CancelPreview> {
+  const res = await apiClient.get(`/v1/events/${id}/cancel-preview`, { params: { scope } }); return res.data.data;
 }
 /** Delete = archive (restorable). Refused while the event has registrations or a waiting list. */
 export async function deleteEvent(id: string): Promise<Event> {
@@ -313,6 +379,8 @@ export interface CalendarEvent {
   resources: Array<{ resource_id: string; name: string }>;
   capacity: number | null; registered: number; checked_in: number; headcount: number | null;
   registration_required: boolean; check_in_required: boolean; is_free: boolean;
+  /** The schedule a repeating session belongs to, or null for a single event. */
+  schedule_id: string | null;
 }
 
 // ── Addresses ────────────────────────────────────────────────────────────────

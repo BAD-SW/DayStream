@@ -23,8 +23,9 @@ import { FlowState, FlowStep, initialFlowState, PACKAGE_STEP_ORDER, PurchaseResu
 import { sendToParent } from './booking-widget/postMessage';
 import './BookingWidget.css';
 
+/** Today on the customer's own computer (the widget does not load the business's time zone). */
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Date().toLocaleDateString('en-CA');
 }
 
 export function BookingWidget() {

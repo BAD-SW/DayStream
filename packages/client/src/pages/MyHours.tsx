@@ -1,3 +1,4 @@
+import { daysAgo, todayIn } from '../utils/zonedTime';
 import { DateInput } from '../design-system/components/forms/DateInput';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,12 +15,9 @@ import type { ClockEvent, ClockEventType, DayHours } from '../api/clock';
  * the authenticated user, so this can only ever show the caller's own data.
  */
 
-function isoDaysAgo(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().slice(0, 10);
-}
-function isoToday(): string { return new Date().toISOString().slice(0, 10); }
+/** The day days before today where the business is (not UTC's day). */
+function isoDaysAgo(days: number): string { return daysAgo(days); }
+function isoToday(): string { return todayIn(); }
 
 export function MyHours() {
   const { t } = useTranslation('staff');

@@ -1653,5 +1653,15 @@
   "eventCategories.notFound": "No se encontró la categoría",
   "eventRegistration.chooseAPrice": "Elige uno de los precios de este evento.",
   "events.businessIdRequired": "Se requiere business_id",
-  "events.taxCategoryNotFound": "No se encontró la categoría de impuestos"
+  "events.taxCategoryNotFound": "No se encontró la categoría de impuestos",
+  "eventSchedule.chooseWeekdays": "Elige al menos un día de la semana",
+  "eventSchedule.everyWeeksInvalid": "Repite cada 1 a 52 semanas",
+  "eventSchedule.endDateInvalid": "Elige una fecha de fin igual o posterior a la primera sesión",
+  "eventSchedule.sessionsInvalid": "Elige entre 1 y 500 sesiones",
+  "eventSchedule.endsInvalid": "Elige cuándo termina la repetición: nunca, en una fecha o tras un número de sesiones",
+  "eventSchedule.alreadyRepeats": "Este evento ya se repite",
+  "eventSchedule.cannotRepeatThisEvent": "Solo un evento en borrador o publicado puede repetirse",
+  "eventSchedule.someNotCancelled": "{{count}} de {{total}} sesiones no se cancelaron: {{reason}}",
+  "eventSchedule.dateTakenOnRestore": "Otra sesión de esta programación está ahora en esa fecha, así que esta no se puede restaurar",
+  "eventSchedule.notFound": "Programación no encontrada"
 }

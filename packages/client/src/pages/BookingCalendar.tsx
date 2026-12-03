@@ -11,6 +11,7 @@ import type { CalendarEvent } from '../api/events';
 import { CustomerPicker, ServicePicker, OptionChips, ParticipantsField, useBookableServices, useCombos } from '../components/booking/AppointmentWindow';
 import type { AppointmentPrefill, SvcItem } from '../components/booking/AppointmentWindow';
 import { initials } from '../utils/zonedTime';
+import { Icon } from '../design-system/components/icons/Icon';
 import '../components/booking/AppointmentWindow.css';
 import '../components/booking/Calendar.css';
 
@@ -162,6 +163,13 @@ export const eventColour = (ev: Pick<CalendarEvent, 'category_colour'>): string 
 /** A CSS custom property as an inline style (the value is data: the colour a business chose). */
 const cssVar = (name: `--${string}`, value: string): React.CSSProperties => ({ [name]: value } as React.CSSProperties);
 
+/** The small repeat symbol of a session of a repeating event; its meaning is in the box's label and title. */
+function RepeatMark({ ev }: { ev: Pick<CalendarEvent, 'schedule_id'> }) {
+  return ev.schedule_id ? <span className="evrep" aria-hidden="true"><Icon name="Repeat" size="sm" /></span> : null;
+}
+/** The label of an event box with "Repeats" added for a session of a repeating event. */
+const repeatText = (ev: Pick<CalendarEvent, 'schedule_id'>, text: string, t: Tr): string => (ev.schedule_id ? text + ' · ' + t('cal.repeats') : text);
+
 /** Compact event chips: time, title and count; each opens the event. Used in the strip above the grid. */
 export function EventChips({ events, timezone, onClick }: { events: CalendarEvent[]; timezone: string; onClick?: (id: string) => void }) {
   const { t } = useTranslation('calendar');
@@ -172,8 +180,8 @@ export function EventChips({ events, timezone, onClick }: { events: CalendarEven
         const text = eventLabel(e, t);
         return (
           <button key={e.id} type="button" className="evchip" data-testid="event-chip" style={cssVar('--sc', eventColour(e))} onClick={() => onClick?.(e.id)}
-            aria-label={t('cal.eventAria', { details: text, time })} title={t('cal.eventTitle', { details: text, time, category: e.category_name || t('cal.noCategory') })}>
-            <span className="evm" aria-hidden="true">◆</span> <b>{time}</b> {text}
+            aria-label={repeatText(e, t('cal.eventAria', { details: text, time }), t)} title={repeatText(e, t('cal.eventTitle', { details: text, time, category: e.category_name || t('cal.noCategory') }), t)}>
+            <span className="evm" aria-hidden="true">◆</span> <b>{time}</b> {text}<RepeatMark ev={e} />
           </button>
         );
       })}
@@ -424,7 +432,13 @@ export function BookingCalendar() {
   const [initial] = useState(() => new URLSearchParams(location.search));
   const [view, setView] = useState<'day' | 'week' | 'month'>(() => { const v = initial.get('view'); return v === 'week' || v === 'month' ? v : 'day'; }); // opens on today's Day view
   const [by, setBy] = useState<'service' | 'staff'>(() => (initial.get('by') === 'staff' ? 'staff' : 'service'));
-  const [date, setDate] = useState(() => { const d = initial.get('date'); return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : new Date().toISOString().slice(0, 10); });
+  // The day shown: the one in the address, else today where the business is. Until the business's time zone
+  // has loaded, today is this computer's date (not UTC's, which is already tomorrow in the Americas each evening).
+  const dateInAddress = (() => { const d = initial.get('date'); return d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null; })();
+  const [date, setDateState] = useState(() => dateInAddress ?? new Date().toLocaleDateString('en-CA'));
+  // Once someone picks a day, the time zone arriving no longer moves it.
+  const datePicked = useRef(!!dateInAddress);
+  const setDate = (d: string) => { datePicked.current = true; setDateState(d); };
   const [calendarData, setCalendarData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [businessTimezone, setBusinessTimezone] = useState('UTC');
@@ -479,7 +493,10 @@ export function BookingCalendar() {
   useEffect(() => {
     if (!businessId) return;
     bookingsApi.getBookingFilters(businessId).then((f) => {
-      if (f.timezone) setBusinessTimezone(f.timezone);
+      if (f.timezone) {
+        setBusinessTimezone(f.timezone);
+        if (!datePicked.current) setDateState(zonedParts(new Date(), f.timezone).date);
+      }
       if (f.location_hours && f.location_hours.length > 0) { const r = computeHourRangeFromLocationHours(f.location_hours); setHourRange({ start: Math.min(8, r.start), end: Math.max(21, r.end) }); }
       setAllServices((f.services || []).filter((s) => !s.status || s.status === 'active').map((s) => ({ id: s.id, name: s.name })).sort((a, b) => a.name.localeCompare(b.name)));
       const ls = f.locations || []; setLocations(ls); setLoc((cur) => cur || ls[0]?.id || '');
@@ -514,7 +531,7 @@ export function BookingCalendar() {
   const dateLabel = (() => {
     const d = new Date(date + 'T12:00:00Z');
     const fmt = (x: Date, o: Intl.DateTimeFormatOptions) => formatDay(x.toISOString().slice(0, 10), o);
-    if (view === 'day') return `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}${date === new Date().toISOString().slice(0, 10) ? ` · ${t('cal.today')}` : ''}`;
+    if (view === 'day') return `${fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}${date === zonedParts(new Date(), businessTimezone).date ? ` · ${t('cal.today')}` : ''}`;
     if (view === 'week') {
       const start = new Date(weekStartOf(date) + 'T12:00:00Z');
       const end = new Date(start.getTime() + 6 * 24 * 60 * 60 * 1000);
@@ -859,9 +876,9 @@ export function TimeGrid({ columns, hourRange, timezone, dayHours, colorMap, onB
                         <button key={'ev' + bk.id} type="button" className="bk2 sc ev" data-testid="calendar-event" data-event-id={bk.id}
                           style={{ ...cssVar('--sc', eventColour(bk)), top, height, ...pos(col, n) }}
                           onClick={() => onEventClick?.(bk.id)}
-                          aria-label={t('cal.eventAria', { details: text, time: `${formatClockMinutes(st)}–${formatClockMinutes(en)}` })}
-                          title={t('cal.eventTitle', { details: text, time: `${formatClockMinutes(st)}–${formatClockMinutes(en)}`, category: bk.category_name || t('cal.noCategory') })}>
-                          <span><span className="evm" aria-hidden="true">◆</span> {text}</span>
+                          aria-label={t('cal.eventAria', { details: repeatText(bk, text, t), time: `${formatClockMinutes(st)}–${formatClockMinutes(en)}` })}
+                          title={t('cal.eventTitle', { details: repeatText(bk, text, t), time: `${formatClockMinutes(st)}–${formatClockMinutes(en)}`, category: bk.category_name || t('cal.noCategory') })}>
+                          <span><span className="evm" aria-hidden="true">◆</span> {text}<RepeatMark ev={bk} /></span>
                         </button>
                       );
                     }
@@ -1116,8 +1133,8 @@ function MonthView({ days, events = [], onEventClick, capacityDays = {}, service
                       <span className="cnt evcnt">{t('cal.eventCount', { count: evs.length })}</span>
                       {evs.slice(0, 2).map((e) => (
                         <button key={e.id} type="button" className="mev" data-testid="month-event" style={cssVar('--sc', eventColour(e))} onClick={(ev) => { ev.stopPropagation(); onEventClick?.(e.id); }}
-                          aria-label={t('cal.eventAria', { details: eventLabel(e, t), time: formatClockMinutes(zonedParts(new Date(e.start_time), timezone).minutes) })}>
-                          <span className="sdot" aria-hidden="true" /><span className="nm">{e.title}</span>
+                          aria-label={t('cal.eventAria', { details: repeatText(e, eventLabel(e, t), t), time: formatClockMinutes(zonedParts(new Date(e.start_time), timezone).minutes) })}>
+                          <span className="sdot" aria-hidden="true" /><span className="nm">{e.title}</span><RepeatMark ev={e} />
                         </button>
                       ))}
                       {evs.length > 2 && <button type="button" className="mmore" onClick={(ev) => { ev.stopPropagation(); onDayClick(ds); }}>{t('cal.moreEvents', { count: evs.length - 2 })}</button>}

@@ -290,5 +290,7 @@
   "bookings.event.status.draft": "Borrador",
   "bookings.event.status.published": "Publicado",
   "bookings.event.status.cancelled": "Cancelado",
-  "bookings.event.status.completed": "Completado"
+  "bookings.event.status.completed": "Completado",
+
+  "bookings.event.repeats": "Se repite"
 }

@@ -123,19 +123,19 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Verify stage 1 live with the owner (Dec 2026: event created, published, seen on the calendar and in the list)
 
 ### 6.2 Stage 2: Repeating (criterion 10; design 6.7)
-- [ ] Migration: evt_schedules (business, the event settings to copy, staff, resources and ticket prices, weekdays, every N weeks, start time, length, starts on, ends never / on a date / after N sessions, made until, status) with RLS; evt_events schedule_id, occurs_on and changed_from_schedule
-- [ ] Server: create, read, change and end a schedule (Bookings permissions, by business); its settings checked as an event's are
-- [ ] Server: make a schedule's sessions in the business's time zone, copying its settings, staff, resources and ticket prices; saving a schedule makes its first sessions at once
-- [ ] Server: a daily job (event_schedules) makes sessions up to 12 weeks ahead and moves made until forward
-- [ ] Server: change or cancel this session only (marked as changed from the schedule, so later schedule changes leave it)
-- [ ] Server: change this and later sessions (the schedule changes from that date, split in two when earlier sessions differ; later sessions without registrations are made again; sessions with registrations are changed in place and their people told)
-- [ ] Server: cancel a schedule from a date, cancelling its later sessions with the refunds of a cancelled event
-- [ ] Server: clash warnings for a schedule's sessions (staff and resources), listed before it is saved
-- [ ] Client: Repeat in the event window (weekdays, every N weeks, ends never / on / after), with the sessions it will make
-- [ ] Client: changing or cancelling a repeating session asks "this session" or "this and later sessions"
-- [ ] Client: repeating sessions marked on the calendar
-- [ ] Tests: weekdays and every N weeks, the three endings, the 12-week horizon and the job, time zone, this session, this and later (with and without registrations), cancelling from a date
-- [ ] Verify stage 2 live with the owner
+- [x] Migration: evt_schedules (business, the event settings to copy, staff, resources and ticket prices, weekdays, every N weeks, start time, length, starts on, ends never / on a date / after N sessions, made until, status) with RLS; evt_events schedule_id, occurs_on and changed_from_schedule
+- [x] Server: create, read, change and end a schedule (Bookings permissions, by business); its settings checked as an event's are
+- [x] Server: make a schedule's sessions in the business's time zone, copying its settings, staff, resources and ticket prices; saving a schedule makes its first sessions at once
+- [x] Server: a daily job (event_schedules) makes sessions up to 12 weeks ahead and moves made until forward
+- [x] Server: change or cancel this session only (marked as changed from the schedule, so later schedule changes leave it)
+- [x] Server: change this and later sessions (the schedule changes from that date, split in two when earlier sessions differ; later sessions without registrations are made again; sessions with registrations are changed in place and their people told)
+- [x] Server: cancel a schedule from a date, cancelling its later sessions with the refunds of a cancelled event
+- [x] Server: clash warnings for a schedule's sessions (staff and resources), listed before it is saved
+- [x] Client: Repeat in the event window (weekdays, every N weeks, ends never / on / after), with the sessions it will make
+- [x] Client: changing or cancelling a repeating session asks "this session" or "this and later sessions"
+- [x] Client: repeating sessions marked on the calendar
+- [x] Tests: weekdays and every N weeks, the three endings, the 12-week horizon and the job, time zone, this session, this and later (with and without registrations), cancelling from a date
+- [x] ✅ Verify stage 2 live with the owner (Dec 2026: repeating patterns, one session and this-and-later changes and cancels tested)
 
 ### 6.3 Stage 3: Services (criteria 1 and 2; design 6.8)
 - [ ] Migration: svc_services needs_staff (resource services set to no staff); max_capacity read as people at the same time; existing Group services removed (test data)

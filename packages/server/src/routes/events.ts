@@ -9,6 +9,7 @@ import { validate } from '../middleware/validate';
 import { success, error } from '../utils/response';
 import * as categoriesService from '../services/event-categories.service';
 import * as eventService from '../services/event.service';
+import * as schedules from '../services/event-schedules.service';
 import * as ticketsService from '../services/event-tickets.service';
 import * as registrationService from '../services/event-registration.service';
 import * as waitlistService from '../services/event-waitlist.service';
@@ -304,7 +305,37 @@ const eventFields = {
   resource_ids: Joi.array().items(Joi.string().uuid()).max(20),
 };
 const createEventSchema = Joi.object({ ...eventFields, title: eventFields.title.required(), start_time: eventFields.start_time.required(), end_time: eventFields.end_time.required(), business_id: Joi.string().uuid() });
-const updateEventSchema = Joi.object({ ...eventFields, business_id: Joi.string().uuid() }).min(1);
+// Repeating events (stage 2, criterion 10; design 6.7).
+const repeatSchema = Joi.object({
+  weekdays: Joi.array().items(Joi.number().integer().min(0).max(6)).min(1).max(7).required(),
+  every_weeks: Joi.number().integer().min(1).max(52),
+  ends: Joi.string().valid('never', 'on', 'after').required(),
+  ends_on: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).allow(null, ''),
+  ends_after: Joi.number().integer().min(1).max(500).allow(null),
+});
+const tierSchema = Joi.object({
+  name: Joi.string().trim().min(1).max(100).required(), description: Joi.string().allow('', null).max(500),
+  price: Joi.number().integer().min(0).required(), quantity_available: Joi.number().integer().min(1).allow(null),
+  eligibility_type: Joi.string().valid('all', 'members_only', 'first_time'),
+});
+const scopeField = { scope: Joi.string().valid('this', 'later') };
+const updateEventSchema = Joi.object({ ...eventFields, ...scopeField, repeat: repeatSchema, tiers: Joi.array().items(tierSchema).max(20), business_id: Joi.string().uuid() }).min(1);
+const scheduleSchema = Joi.object({
+  business_id: Joi.string().uuid(),
+  event: Joi.object({ ...eventFields, title: eventFields.title.required(), start_time: eventFields.start_time.required(), end_time: eventFields.end_time.required() }),
+  from_event_id: Joi.string().uuid(),
+  repeat: repeatSchema.required(),
+  tiers: Joi.array().items(tierSchema).max(20),
+}).xor('event', 'from_event_id');
+const previewSchema = Joi.object({
+  business_id: Joi.string().uuid(),
+  event: Joi.object({ ...eventFields, start_time: eventFields.start_time.required(), end_time: eventFields.end_time.required() }).required(),
+  repeat: repeatSchema.required(),
+  exclude_schedule_id: Joi.string().uuid().allow(null, ''),
+  exclude_event_id: Joi.string().uuid().allow(null, ''),
+});
+const scopeSchema = Joi.object({ ...scopeField, business_id: Joi.string().uuid() });
+const scopeOf = (req: Request): schedules.Scope => (req.body?.scope === 'later' || req.query.scope === 'later' ? 'later' : 'this');
 
 // An event's tax category must be one of its business's (THE-20).
 async function taxCategoryProblem(req: Request, businessId: string): Promise<string | null> {
@@ -349,6 +380,42 @@ const clashCheckSchema = Joi.object({
   location_id: Joi.string().uuid().allow(null, ''),
   event_id: Joi.string().uuid().allow(null, ''),
 });
+// The sessions a repeat would make in the next 12 weeks, each with its clash warnings.
+eventsRouter.post('/schedules/preview', requirePermission('bookings:*'), validate(previewSchema), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try {
+    success(res, await schedules.previewSessions(businessId, {
+      event: req.body.event, repeat: req.body.repeat,
+      excludeScheduleId: req.body.exclude_schedule_id || null, excludeEventId: req.body.exclude_event_id || null,
+    }));
+  } catch (err) { eventError(res, err, msg('errors:events.failedToGetEvent')); }
+});
+
+// Make an event repeat: from a saved event (it becomes the first session) or from the details given.
+eventsRouter.post('/schedules', requirePermission('bookings:*'), validate(scheduleSchema), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const authReq = req as AuthenticatedRequest;
+  try {
+    if (req.body.event) {
+      req.body.tax_category_id = req.body.event.tax_category_id;
+      const taxProblem = await taxCategoryProblem(req, businessId);
+      if (taxProblem) { error(res, taxProblem, 'VALIDATION_ERROR', 400); return; }
+    }
+    success(res, await schedules.createSchedule(authReq.tenantId, businessId, {
+      event: req.body.event, repeat: req.body.repeat, tiers: req.body.tiers, fromEventId: req.body.from_event_id,
+    }, authReq.user.sub), undefined, 201);
+  } catch (err) { eventError(res, err, msg('errors:events.failedToCreateEvent')); }
+});
+
+eventsRouter.get('/schedules/:sid', requirePermission('bookings:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try {
+    const schedule = UUID.test(req.params.sid) ? await schedules.getSchedule(req.params.sid, businessId) : null;
+    if (!schedule) { error(res, msg('errors:eventSchedule.notFound'), 'NOT_FOUND', 404); return; }
+    success(res, schedule);
+  } catch (err) { eventError(res, err, msg('errors:events.failedToGetEvent')); }
+});
+
 eventsRouter.post('/check-clashes', requirePermission('bookings:*'), validate(clashCheckSchema), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
   try {
@@ -376,11 +443,18 @@ eventsRouter.put('/:id', requirePermission('bookings:*'), validate(updateEventSc
   try {
     const taxProblem = await taxCategoryProblem(req, businessId);
     if (taxProblem) { error(res, taxProblem, 'VALIDATION_ERROR', 400); return; }
-    const { business_id: _b, ...input } = req.body;
+    const { business_id: _b, scope, repeat, tiers, ...input } = req.body;
     void _b;
-    const event = await eventService.updateEvent(req.params.id, authReq.tenantId, businessId, input, authReq.user.sub);
-    if (!event) { error(res, msg('errors:events.eventNotFound'), 'NOT_FOUND', 404); return; }
-    success(res, event);
+    // A repeating session: this session only (marked as changed from its schedule), or this and later.
+    const out = await schedules.changeSession(req.params.id, authReq.tenantId, businessId, { scope: scope === 'later' ? 'later' : 'this', input, repeat, tiers }, authReq.user.sub);
+    if (out.scope === 'this') {
+      if (!out.event) { error(res, msg('errors:events.eventNotFound'), 'NOT_FOUND', 404); return; }
+      success(res, out.event);
+      return;
+    }
+    const { scope: _s, ...later } = out;
+    void _s;
+    success(res, { ...later, event: later.event_id ? await eventService.getEventById(later.event_id, businessId) : null });
   } catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
@@ -396,28 +470,39 @@ eventsRouter.put('/:id/headcount', requirePermission('bookings:*'), async (req: 
 });
 
 // Back to draft, only while nobody is registered or waiting (decision 14).
-eventsRouter.put('/:id/unpublish', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+eventsRouter.put('/:id/unpublish', requirePermission('bookings:*'), validate(scopeSchema), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
-  try { success(res, await eventService.unpublishEvent(req.params.id, (req as AuthenticatedRequest).tenantId, businessId, (req as AuthenticatedRequest).user.sub)); }
+  const authReq = req as AuthenticatedRequest;
+  try {
+    const out = await schedules.unpublishSessions(req.params.id, authReq.tenantId, businessId, scopeOf(req), authReq.user.sub);
+    success(res, { ...out.event, unpublished: out.unpublished, kept: out.kept });
+  }
   catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
-eventsRouter.put('/:id/publish', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+eventsRouter.put('/:id/publish', requirePermission('bookings:*'), validate(scopeSchema), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
-  try { success(res, await eventService.publishEvent(req.params.id, (req as AuthenticatedRequest).tenantId, businessId, (req as AuthenticatedRequest).user.sub)); }
+  const authReq = req as AuthenticatedRequest;
+  try {
+    const out = await schedules.publishSessions(req.params.id, authReq.tenantId, businessId, scopeOf(req), authReq.user.sub);
+    success(res, { ...out.event, published: out.published });
+  }
   catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
 eventsRouter.get('/:id/cancel-preview', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
-  try { success(res, await eventService.cancelPreview(req.params.id, businessId)); }
+  try { success(res, await schedules.cancelPreview(req.params.id, businessId, scopeOf(req))); }
   catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
-eventsRouter.put('/:id/cancel', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+eventsRouter.put('/:id/cancel', requirePermission('bookings:*'), validate(scopeSchema), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
   const authReq = req as AuthenticatedRequest;
-  try { success(res, await eventService.cancelEvent(req.params.id, authReq.tenantId, businessId, authReq.user.sub)); }
+  try {
+    const out = await schedules.cancelSessions(req.params.id, authReq.tenantId, businessId, scopeOf(req), authReq.user.sub);
+    success(res, { ...out.event, cancelled: out.cancelled });
+  }
   catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
@@ -425,14 +510,14 @@ eventsRouter.put('/:id/cancel', requirePermission('bookings:*'), async (req: Req
 eventsRouter.delete('/:id', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
   const authReq = req as AuthenticatedRequest;
-  try { success(res, await eventService.archiveEvent(req.params.id, authReq.tenantId, businessId, authReq.user.sub)); }
+  try { success(res, await schedules.archiveSession(req.params.id, authReq.tenantId, businessId, authReq.user.sub)); }
   catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 
 eventsRouter.put('/:id/restore', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
   const authReq = req as AuthenticatedRequest;
-  try { success(res, await eventService.restoreEvent(req.params.id, authReq.tenantId, businessId, authReq.user.sub)); }
+  try { success(res, await schedules.restoreSession(req.params.id, authReq.tenantId, businessId, authReq.user.sub)); }
   catch (err) { eventError(res, err, msg('errors:events.failedToUpdateEvent')); }
 });
 

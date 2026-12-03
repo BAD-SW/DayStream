@@ -355,5 +355,7 @@
   "cal.eventsOn": "Eventos el {{date}}: {{titles}}",
   "cal.addWhat": "Añadir al calendario",
   "cal.menuNewAppointment": "Nueva cita",
-  "cal.menuNewEvent": "Nuevo evento"
+  "cal.menuNewEvent": "Nuevo evento",
+
+  "cal.repeats": "Se repite"
 }

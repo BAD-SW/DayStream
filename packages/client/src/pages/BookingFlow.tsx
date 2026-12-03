@@ -1,3 +1,4 @@
+import { todayIn } from '../utils/zonedTime';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -124,7 +125,7 @@ export function BookingFlow() {
         <div style={styles.stepContent}>
           <h2 style={styles.subtitle}>{t('flow.selectDate')}</h2>
           <DateInput value={selectedDate} onChange={(val) => setSelectedDate(val)}
-            min={new Date().toISOString().slice(0, 10)} style={styles.dateInput} />
+            min={todayIn()} style={styles.dateInput} />
           <div style={styles.navActions}>
             <Button onClick={() => setStep('variant')}>{t('common:back')}</Button>
             {selectedDate && <Button onClick={() => setStep('slot')}>{t('common:next')}</Button>}

@@ -1,3 +1,4 @@
+import { todayIn } from '../../utils/zonedTime';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -100,8 +101,9 @@ function isoFirstOfMonth(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 }
 
+/** Today where the business is (not UTC's day). */
 function isoToday(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayIn();
 }
 
 /** Today in the browser's time zone (yyyy-mm-dd). */

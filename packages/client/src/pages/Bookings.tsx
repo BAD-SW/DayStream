@@ -10,6 +10,7 @@ import { FormsToCompleteModal } from '../components/forms/FormsToCompleteModal';
 import { Table } from '../design-system/components/data/Table';
 import type { TableFilters } from '../design-system/components/data/Table';
 import { Badge } from '../design-system/components/data/Badge';
+import { Icon } from '../design-system/components/icons/Icon';
 import { ConfirmDialog } from '../design-system/components/feedback/ConfirmDialog';
 import { NoShowModal } from '../components/booking/NoShowFee';
 import { formatCurrency } from '../utils/currency';
@@ -300,7 +301,7 @@ export function Bookings() {
         : row.customer_first_name ? `${row.customer_first_name} ${row.customer_last_name}` : row.walk_in_name || t('bookings.walkIn'),
     },
     { key: 'service_name', header: t('bookings.col.service'), sortable: true, render: (v: string, row: ListRow) => (row.kind === 'event'
-      ? <span>{v}{row.event.category_name && <span style={styles.eventMeta}> · {row.event.category_name}</span>}</span>
+      ? <span>{v}{row.event.schedule_id && <span role="img" aria-label={t('bookings.event.repeats')} title={t('bookings.event.repeats')} style={styles.repeatMark}><Icon name="Repeat" size="sm" /></span>}{row.event.category_name && <span style={styles.eventMeta}> · {row.event.category_name}</span>}</span>
       : row.addon_names
       // with add-ons: a plus after the service; the add-ons show on hover and to screen readers
       ? <span title={t('bookings.addOnsTitle', { names: row.addon_names })} aria-label={t('bookings.addOnsAria', { service: v, names: row.addon_names })}>{v} +</span>
@@ -536,6 +537,7 @@ const styles: Record<string, React.CSSProperties> = {
   rangeLabel: { display: 'flex', flexDirection: 'column', gap: '2px', fontSize: 'var(--font-size-xs)', color: 'var(--color-text-secondary)' },
   dateInput: { background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '6px 10px', color: 'var(--color-text)', fontFamily: 'var(--font-family)', fontSize: 'var(--font-size-sm)' },
   eventMeta: { color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' },
+  repeatMark: { display: 'inline-flex', verticalAlign: 'middle', marginLeft: 'var(--space-xs)', color: 'var(--color-text-secondary)' },
   policy: { margin: '0 0 var(--space-md)', fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' },
   empty: { color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)', textAlign: 'center', padding: 'var(--space-lg)' },
   modalOverlay: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 },

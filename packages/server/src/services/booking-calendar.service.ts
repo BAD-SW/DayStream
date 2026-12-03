@@ -377,6 +377,8 @@ export interface CalendarEvent {
   resources: Array<{ resource_id: string; name: string }>;
   capacity: number | null; registered: number; checked_in: number; headcount: number | null;
   registration_required: boolean; check_in_required: boolean; is_free: boolean;
+  /** The schedule a repeating session belongs to, or null for a single event. */
+  schedule_id: string | null;
 }
 
 async function calendarEvents(businessId: string, from: Date, to: Date, staffId?: string, locationId?: string): Promise<CalendarEvent[]> {
@@ -392,7 +394,7 @@ async function calendarEvents(businessId: string, from: Date, to: Date, staffId?
       place_kind: e.place_kind, location_id: e.location_id, location_name: e.place_kind === 'outside' ? e.place_name : e.location_name,
       staff: e.staff, resources: e.resources,
       capacity: e.capacity, registered: e.registered, checked_in: e.checked_in, headcount: e.headcount,
-      registration_required: e.registration_required, check_in_required: e.check_in_required, is_free: e.is_free,
+      registration_required: e.registration_required, check_in_required: e.check_in_required, is_free: e.is_free, schedule_id: e.schedule_id ?? null,
     }));
 }
 

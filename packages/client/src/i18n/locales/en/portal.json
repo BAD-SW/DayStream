@@ -285,5 +285,7 @@
   "bookings.event.status.draft": "Draft",
   "bookings.event.status.published": "Published",
   "bookings.event.status.cancelled": "Cancelled",
-  "bookings.event.status.completed": "Completed"
+  "bookings.event.status.completed": "Completed",
+
+  "bookings.event.repeats": "Repeats"
 }

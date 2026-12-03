@@ -106,3 +106,27 @@
   .dsa.evw .evw-item { grid-template-columns: 1fr; }
   .dsa.evw .evw-item-status { justify-content: flex-start; }
 }
+
+/* Repeating events (stage 2): the Repeat section, the sessions it makes, the "which sessions" question */
+.dsa.evw .evw-repeat, .dsa.evw .evw-repeat-body, .dsa.evw .evw-preview { display: grid; gap: var(--space-sm); }
+/* The weekday chips are all one size (a circle for three-letter names), whatever each name's width. */
+.dsa.evw .evw-repeat .ch { min-height: 48px; min-width: 48px; padding-left: var(--space-xs); padding-right: var(--space-xs); box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; text-align: center; }
+.dsa.evw .evw-repeat-line { margin: 0; font-size: var(--font-size-sm); }
+.dsa.evw .evw-repeat-summary { margin: 0; font-size: var(--font-size-sm); border: 1px solid var(--color-divider); border-radius: var(--radius-md); padding: var(--space-sm); background: var(--color-surface); }
+.dsa.evw .evw-rrow { display: flex; gap: var(--space-sm); align-items: center; flex-wrap: wrap; font-size: var(--font-size-sm); }
+.dsa.evw .evw-rrow .evw-narrow { width: 96px; }
+.dsa.evw .evw-ends { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-xs); min-width: 0; }
+.dsa.evw .evw-ends legend { padding: 0; margin-bottom: var(--space-xs); }
+.dsa.evw .evw-sessions { list-style: none; margin: 0; padding: 0; max-height: 280px; overflow: auto; border: 1px solid var(--color-divider); border-radius: var(--radius-md); }
+.dsa.evw .evw-sessions:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.dsa.evw .evw-session { display: grid; gap: 2px; padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--color-divider); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.dsa.evw .evw-session:last-child { border-bottom: 0; }
+.dsa.evw .evw-session small { color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.dsa.evw .evw-session-clash { background: var(--color-warning-bg); }
+.dsa.evw .evw-scope { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-xs); }
+.dsa.evw .evw-scope-legend { padding: 0; margin-bottom: var(--space-sm); font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.dsa.evw .evw-radio { display: flex; align-items: flex-start; gap: var(--space-sm); min-height: 44px; padding: var(--space-xs) 0; font-size: var(--font-size-sm); cursor: pointer; }
+.dsa.evw .evw-radio input { width: 20px; height: 20px; accent-color: var(--color-primary); flex-shrink: 0; margin-top: var(--space-xs); }
+.dsa.evw .evw-radio span { display: grid; gap: 2px; }
+.dsa.evw .evw-radio small { color: var(--color-text-secondary); font-size: var(--font-size-xs); }
+.dsa.evw .evw-radio input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }

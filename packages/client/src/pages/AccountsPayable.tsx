@@ -1,3 +1,4 @@
+import { todayIn } from '../utils/zonedTime';
 import { askConfirm, showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -232,7 +233,7 @@ function AccountsPage() {
     const bill = bills.find((b: any) => b.id === id);
     const remaining = bill ? (bill.amount - bill.amount_paid) / 100 : 0;
     setFormError((e) => ({ ...e, payment: '' }));
-    paymentDraft.load({ bill_id: id, amount: String(remaining.toFixed(2)), payment_date: new Date().toISOString().slice(0, 10), payment_method: 'transfer', reference: '' });
+    paymentDraft.load({ bill_id: id, amount: String(remaining.toFixed(2)), payment_date: todayIn(), payment_method: 'transfer', reference: '' });
     setShowPaymentForm(true);
   }
 
@@ -252,7 +253,7 @@ function AccountsPage() {
 
   // --- Expenses ---
   function openAddExpense() {
-    expenseDraft.load({ ...EMPTY_EXPENSE, date: new Date().toISOString().slice(0, 10) });
+    expenseDraft.load({ ...EMPTY_EXPENSE, date: todayIn() });
     setShowExpenseForm(true);
   }
 
