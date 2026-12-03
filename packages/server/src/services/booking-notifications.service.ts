@@ -596,7 +596,7 @@ function renderDefaultEmail(type: string, data: Record<string, unknown>, languag
   if (data.event_title) field('event', String(data.event_title));
   if (data.when_text) field('when', String(data.when_text));
   if (data.location) field('where', String(data.location));
-  if (data.ticket_text) field('ticket', String(data.ticket_text));
+  if (data.fee_text) field('fee', String(data.fee_text));
   if (data.amount_text) lines.push(`<p>${esc(data.amount_text)}</p>`);
   if (data.refund_text) lines.push(`<p>${esc(data.refund_text)}</p>`);
   const html = lines.join('\n');

@@ -15,7 +15,7 @@ import type { Clash } from './busy-times.service';
  * A schedule repeats an event on chosen weekdays every N weeks, from a start date, never ending,
  * until a date or after a number of sessions. Each session is an ordinary event (evt_events) made
  * ahead of time, up to 12 weeks, in the business's time zone, with the schedule's settings, staff,
- * resources and ticket prices. A session changed, cancelled or deleted on its own is marked
+ * resources and registration fee. A session changed, cancelled or deleted on its own is marked
  * changed_from_schedule: later schedule changes leave it, and a deleted one is not made again.
  * "This and later" changes the schedule from a session's date (splitting the schedule in two when
  * it has earlier sessions): later sessions nobody registered for are remade to the new pattern;
@@ -37,20 +37,17 @@ export interface RepeatInput {
 export interface Rule {
   weekdays: number[]; every_weeks: number; starts_on: string; ends: Ends; ends_on: string | null; ends_after: number | null;
 }
-export interface TierInput {
-  name: string; description?: string | null; price: number; quantity_available?: number | null;
-  eligibility_type?: 'all' | 'members_only' | 'first_time';
-}
 /** The event settings every session gets (an event's own fields without its times, staff and resources). */
 export type SessionSettings = Omit<EventInput, 'start_time' | 'end_time' | 'staff' | 'resource_ids'>;
 const SETTING_KEYS = [
   'title', 'description', 'category_id', 'place_kind', 'location_id', 'place_name', 'place_address', 'capacity',
-  'registration_required', 'check_in_required', 'is_free', 'tax_category_id', 'cover_image_path', 'tags', 'cancellation_policy',
+  'registration_required', 'check_in_required', 'is_free', 'fee_cents', 'who_can_register', 'tax_category_id', 'cover_image_path', 'tags',
+  'cancellation_policy',
 ] as const;
 
 export interface Schedule extends Rule {
   id: string; tenant_id: string; business_id: string;
-  settings: SessionSettings; staff: EventStaffInput[]; resource_ids: string[]; tiers: TierInput[];
+  settings: SessionSettings; staff: EventStaffInput[]; resource_ids: string[];
   /** "HH:MM" in the business's time zone */
   start_time: string; duration_minutes: number;
   made_until: string | null; publish: boolean; status: 'active' | 'ended' | 'cancelled';
@@ -123,7 +120,7 @@ export function checkRepeat(repeat: RepeatInput, startsOn: string): Omit<Rule, '
 
 // ─── Reading ───────────────────────────────────────────────────────────────────────────────
 
-const COLUMNS = `id, tenant_id, business_id, settings, staff, resource_ids::text[] AS resource_ids, tiers, weekdays::int[] AS weekdays,
+const COLUMNS = `id, tenant_id, business_id, settings, staff, resource_ids::text[] AS resource_ids, weekdays::int[] AS weekdays,
   every_weeks, to_char(start_time, 'HH24:MI') AS start_time, duration_minutes, starts_on::text AS starts_on, ends,
   ends_on::text AS ends_on, ends_after, made_until::text AS made_until, publish, status`;
 
@@ -174,16 +171,6 @@ const timesFor = (date: string, startTime: string, minutes: number, timezone: st
   return { start_time: start.toISOString(), end_time: new Date(start.getTime() + minutes * 60000).toISOString() };
 };
 
-async function writeTiers(db: Db, eventId: string, tiers: TierInput[]): Promise<void> {
-  let order = 0;
-  for (const t of tiers) {
-    await db.query(
-      `INSERT INTO evt_ticket_tiers (event_id, name, description, price, quantity_available, eligibility_type, display_order)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [eventId, t.name, t.description || null, Math.round(Number(t.price) || 0), t.quantity_available ?? null, t.eligibility_type || 'all', order++]);
-  }
-}
-
 /** Dates of the schedule already taken by a session (one still there, or one changed or deleted on its own). */
 async function takenDates(db: Db, scheduleId: string): Promise<Set<string>> {
   const { rows } = await db.query<{ d: string }>(
@@ -209,7 +196,6 @@ export async function makeSessions(schedule: Schedule, opts: { until?: string; d
     const s = await events.resolveSettings(schedule.business_id, input);
     const id = await events.insertEvent(db, schedule.tenant_id, schedule.business_id, s, input, opts.userId ?? null,
       { scheduleId: schedule.id, occursOn: date, status: schedule.publish ? 'published' : 'draft' });
-    if (!s.is_free) await writeTiers(db, id, schedule.tiers);
     made.push(id);
   }
   if (!schedule.made_until || until > schedule.made_until) {
@@ -270,32 +256,29 @@ function timesOfEvent(event: { start_time?: string | Date; end_time?: string | D
 
 // ─── Creating a schedule ───────────────────────────────────────────────────────────────────
 
-interface ScheduleRow { settings: SessionSettings; staff: EventStaffInput[]; resource_ids: string[]; tiers: TierInput[]; rule: Rule; start_time: string; duration_minutes: number; publish: boolean }
+interface ScheduleRow { settings: SessionSettings; staff: EventStaffInput[]; resource_ids: string[]; rule: Rule; start_time: string; duration_minutes: number; publish: boolean }
 
 async function insertSchedule(db: Db, tenantId: string, businessId: string, row: ScheduleRow, userId: string | null, madeUntil: string | null = null): Promise<Schedule> {
   const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO evt_schedules (tenant_id, business_id, settings, staff, resource_ids, tiers, weekdays, every_weeks, start_time,
+    `INSERT INTO evt_schedules (tenant_id, business_id, settings, staff, resource_ids, weekdays, every_weeks, start_time,
        duration_minutes, starts_on, ends, ends_on, ends_after, made_until, publish, created_by)
-     VALUES ($1, $2, $3, $4, $5::uuid[], $6, $7::smallint[], $8, $9::time, $10, $11::date, $12, $13::date, $14, $15::date, $16, $17) RETURNING id`,
-    [tenantId, businessId, JSON.stringify(row.settings), JSON.stringify(row.staff), row.resource_ids, JSON.stringify(row.tiers),
+     VALUES ($1, $2, $3, $4, $5::uuid[], $6::smallint[], $7, $8::time, $9, $10::date, $11, $12::date, $13, $14::date, $15, $16) RETURNING id`,
+    [tenantId, businessId, JSON.stringify(row.settings), JSON.stringify(row.staff), row.resource_ids,
       row.rule.weekdays, row.rule.every_weeks, row.start_time, row.duration_minutes, row.rule.starts_on, row.rule.ends,
       row.rule.ends_on, row.rule.ends_after, madeUntil, row.publish, userId]);
   return (await loadSchedule(rows[0].id, businessId, db))!;
 }
 
-const tiersOf = async (db: Db, eventId: string): Promise<TierInput[]> => (await db.query<TierInput>(
-  `SELECT name, description, price, quantity_available, eligibility_type FROM evt_ticket_tiers WHERE event_id = $1 ORDER BY display_order, created_at`, [eventId])).rows;
-
 /**
  * Make an event repeat. From a saved event (`fromEventId`): it becomes the first session and its settings,
- * staff, resources and ticket prices are copied. Or from the details given (`event`, with `tiers`). The
+ * staff, resources and registration fee are copied. Or from the details given (`event`). The
  * first sessions are made at once; the daily job makes the rest as the weeks go by.
  */
 export async function createSchedule(tenantId: string, businessId: string, input: {
-  event?: EventInput; repeat: RepeatInput; tiers?: TierInput[]; fromEventId?: string | null;
+  event?: EventInput; repeat: RepeatInput; fromEventId?: string | null;
 }, userId: string) {
   const timezone = await timezoneOf(businessId);
-  let base: EventInput; let tiers: TierInput[]; let publish = false;
+  let base: EventInput; let publish = false;
   let from: { id: string; status: string } | null = null;
   if (input.fromEventId) {
     const ev = await events.getEventById(input.fromEventId, businessId);
@@ -307,13 +290,11 @@ export async function createSchedule(tenantId: string, businessId: string, input
       staff: (ev.staff as Array<{ user_id: string; role: 'lead' | 'assistant' }>).map((s) => ({ user_id: s.user_id, role: s.role })),
       resource_ids: (ev.resources as Array<{ resource_id: string }>).map((r) => r.resource_id),
     };
-    tiers = await tiersOf(adminPool, ev.id);
     publish = ev.status === 'published';
     from = { id: ev.id, status: ev.status };
   } else {
     if (!input.event) throw new events.EventChangeError(msg('errors:event.titleRequired'));
     base = input.event;
-    tiers = (input.tiers || []).filter((t) => t.name && t.name.trim());
   }
   const s: EventSettings = await events.resolveSettings(businessId, base);
   await assertCategory(base.category_id, businessId);
@@ -324,7 +305,7 @@ export async function createSchedule(tenantId: string, businessId: string, input
   const settings = pickSettings({ ...base, ...s, check_in_required: s.check_in_required });
   const row: ScheduleRow = {
     settings, staff: base.staff || [], resource_ids: s.place_kind === 'location' ? (base.resource_ids || []) : [],
-    tiers: s.is_free ? [] : tiers, rule, start_time: first.time, duration_minutes: first.minutes, publish,
+    rule, start_time: first.time, duration_minutes: first.minutes, publish,
   };
 
   const out = await inTransaction(async (client) => {
@@ -394,7 +375,7 @@ export interface LaterChange {
  * "This and later" changes the schedule from the session's date (design 6.7).
  */
 export async function changeSession(eventId: string, tenantId: string, businessId: string, body: {
-  scope: Scope; input: EventInput; repeat?: RepeatInput; tiers?: TierInput[];
+  scope: Scope; input: EventInput; repeat?: RepeatInput;
 }, userId: string) {
   const sess = await sessionOf(eventId, businessId);
   if (body.scope === 'this' || !sess.schedule_id || !sess.occurs_on) {
@@ -405,7 +386,7 @@ export async function changeSession(eventId: string, tenantId: string, businessI
   return { scope: 'later' as const, ...(await changeLater(sess, tenantId, businessId, body, userId)) };
 }
 
-async function changeLater(sess: SessionRow, tenantId: string, businessId: string, body: { input: EventInput; repeat?: RepeatInput; tiers?: TierInput[] }, userId: string): Promise<LaterChange> {
+async function changeLater(sess: SessionRow, tenantId: string, businessId: string, body: { input: EventInput; repeat?: RepeatInput }, userId: string): Promise<LaterChange> {
   const old = (await loadSchedule(sess.schedule_id!, businessId))!;
   const timezone = await timezoneOf(businessId);
   const current = await events.getEventById(sess.id, businessId);
@@ -433,7 +414,7 @@ async function changeLater(sess: SessionRow, tenantId: string, businessId: strin
   const rule: Rule = { ...ruleBase, starts_on: startsOn };
   const row: ScheduleRow = {
     settings: pickSettings({ ...settings, check_in_required: s.check_in_required }), staff, resource_ids: resourceIds,
-    tiers: s.is_free ? [] : (body.tiers ?? old.tiers), rule, start_time: t.time, duration_minutes: t.minutes,
+    rule, start_time: t.time, duration_minutes: t.minutes,
     // Remade sessions come as the session changed is: published when it is.
     publish: old.publish || current.status === 'published',
   };
@@ -451,10 +432,10 @@ async function changeLater(sess: SessionRow, tenantId: string, businessId: strin
       return next;
     }
     await client.query(
-      `UPDATE evt_schedules SET settings = $2, staff = $3, resource_ids = $4::uuid[], tiers = $5, weekdays = $6::smallint[], every_weeks = $7,
-         start_time = $8::time, duration_minutes = $9, starts_on = $10::date, ends = $11, ends_on = $12::date, ends_after = $13,
-         made_until = $14::date, status = 'active', updated_at = NOW() WHERE id = $1`,
-      [old.id, JSON.stringify(row.settings), JSON.stringify(row.staff), row.resource_ids, JSON.stringify(row.tiers), rule.weekdays,
+      `UPDATE evt_schedules SET settings = $2, staff = $3, resource_ids = $4::uuid[], weekdays = $5::smallint[], every_weeks = $6,
+         start_time = $7::time, duration_minutes = $8, starts_on = $9::date, ends = $10, ends_on = $11::date, ends_after = $12,
+         made_until = $13::date, status = 'active', updated_at = NOW() WHERE id = $1`,
+      [old.id, JSON.stringify(row.settings), JSON.stringify(row.staff), row.resource_ids, rule.weekdays,
         rule.every_weeks, row.start_time, row.duration_minutes, rule.starts_on, rule.ends, rule.ends_on, rule.ends_after, addDays(split, -1)]);
     return (await loadSchedule(old.id, businessId, client))!;
   });
@@ -476,11 +457,8 @@ async function changeLater(sess: SessionRow, tenantId: string, businessId: strin
       result.removed += 1;
       continue;
     }
+    // The registration fee goes with the other settings (stage 4).
     const updated = await events.updateEvent(l.id, tenantId, businessId, { ...fields, ...timesFor(l.occurs_on, t.time, t.minutes, timezone) }, userId);
-    if (!people) {
-      await adminPool.query('DELETE FROM evt_ticket_tiers WHERE event_id = $1', [l.id]);
-      if (!row.settings.is_free && row.tiers.length) await writeTiers(adminPool, l.id, row.tiers);
-    }
     result.changed += 1;
     const material = (updated as { material_change?: { registrations: number; refund_until: string; refund_days: number } } | null)?.material_change;
     if (material) result.material_changes.push({ event_id: l.id, occurs_on: l.occurs_on, ...material });
@@ -510,10 +488,10 @@ export async function cancelPreview(eventId: string, businessId: string, scope: 
   const sess = await sessionOf(eventId, businessId);
   if (scope === 'this' || !sess.schedule_id) return { ...(await events.cancelPreview(eventId, businessId)), sessions: 1 };
   const ids = await laterSessions(sess, ['draft', 'published']);
-  const total = { status: sess.status, registrations: 0, waiting: 0, paid_tickets: 0, refund_amount: 0, currency: 'EUR', refund_to: 'card' as 'card' | 'credit', sessions: ids.length };
+  const total = { status: sess.status, registrations: 0, waiting: 0, paid_registrations: 0, refund_amount: 0, currency: 'EUR', refund_to: 'card' as 'card' | 'credit', sessions: ids.length };
   for (const id of ids) {
     const p = await events.cancelPreview(id, businessId);
-    total.registrations += p.registrations; total.waiting += p.waiting; total.paid_tickets += p.paid_tickets;
+    total.registrations += p.registrations; total.waiting += p.waiting; total.paid_registrations += p.paid_registrations;
     total.refund_amount += p.refund_amount; total.currency = p.currency; total.refund_to = p.refund_to as 'card' | 'credit';
   }
   return total;

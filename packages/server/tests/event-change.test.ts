@@ -45,7 +45,7 @@ async function makeEvent(title: string, registered: number) {
     [TENANT_ID, businessId, locationId, title, `chg-${title.toLowerCase().replace(/ /g, '-')}-${Date.now().toString(36)}`, start, new Date(start.getTime() + 3600000), ownerId]);
   const id = rows[0].id as string;
   if (registered) {
-    // A free event: the registration has no ticket tier.
+    // A free event: the registration has no fee.
     await adminPool.query(
       `INSERT INTO evt_registrations (event_id, customer_id, status, reference_number, group_size) VALUES ($1, $2, 'confirmed', $3, $4)`,
       [id, customerId, `CHG-${Date.now().toString(36)}`, registered]);

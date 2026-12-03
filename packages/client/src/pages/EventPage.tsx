@@ -11,14 +11,13 @@ import { EventPeople } from '../components/events/EventPeople';
 import { EventFigures, ChangeNotice, EventMessages, EventHistory, useClashText } from '../components/events/EventExtras';
 import { RepeatFields, RepeatPreview, useRepeatSummary } from '../components/events/EventRepeat';
 import { ScopeDialog, SessionsNotice } from '../components/events/EventScope';
-import { blankRepeat, repeatChanged, repeatFromSchedule, repeatProblem, toRepeatInput, toScheduleTiers, weekdayOf } from '../components/events/repeatHelpers';
+import { blankRepeat, repeatChanged, repeatFromSchedule, repeatProblem, toRepeatInput, weekdayOf } from '../components/events/repeatHelpers';
 import type { RepeatForm } from '../components/events/repeatHelpers';
 import {
-  checkInState, diffInput, errorText, fitToRoom, fromWallMinutes, roomLimit, shiftEnd, tierQuantity, wallMinutes,
+  checkInState, diffInput, errorText, fitToRoom, fromWallMinutes, roomLimit, shiftEnd, wallMinutes,
 } from '../components/events/eventHelpers';
-import type { TierRow } from '../components/events/eventHelpers';
 import * as eventsApi from '../api/events';
-import type { Clash, Event as EventRecord, EventCategory, EventInput, MaterialChange, PlaceKind, RepeatInput, Schedule, ScheduleTier, Scope, SessionMaterialChange, TicketTier, TierEligibility } from '../api/events';
+import type { Clash, Event as EventRecord, EventCategory, EventInput, MaterialChange, PlaceKind, RepeatInput, Schedule, Scope, SessionMaterialChange, WhoCanRegister } from '../api/events';
 import { getBookingFilters } from '../api/bookings';
 import { getLocations } from '../api/locations';
 import type { Location } from '../api/locations';
@@ -70,15 +69,14 @@ interface EventForm {
   staff: StaffPick[];
   capacity: string; noLimit: boolean;
   registrationRequired: boolean; checkInChoice: boolean | null;
-  isFree: boolean; taxCategoryId: string; tiers: TierRow[];
+  /** The registration fee per person in cents (0: not set yet); who may register themselves. */
+  isFree: boolean; fee: number; taxCategoryId: string; whoCanRegister: WhoCanRegister;
   repeat: RepeatForm;
 }
 interface Prefill { date?: string; time?: string; staffId?: string; locationId?: string }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^\d{2}:\d{2}$/;
-let tierCounter = 0;
-const newKey = () => `new-${++tierCounter}`;
 
 /** A form for a new event: today (or the date asked for), a 60-minute event, free, with registration. */
 function blankForm(timezone: string, p?: Prefill): EventForm {
@@ -91,11 +89,11 @@ function blankForm(timezone: string, p?: Prefill): EventForm {
     title: '', categoryId: '', description: '', date, startTime, multiDay: endDate !== date, endDate, endTime,
     placeKind: 'location', locationId: p?.locationId || '', resourceIds: [], placeName: '', placeAddress: '',
     staff: [], capacity: '', noLimit: true, registrationRequired: true, checkInChoice: null,
-    isFree: true, taxCategoryId: '', tiers: [], repeat: blankRepeat(date),
+    isFree: true, fee: 0, taxCategoryId: '', whoCanRegister: 'everyone', repeat: blankRepeat(date),
   };
 }
 
-function formFromEvent(e: EventRecord, tiers: TicketTier[], timezone: string, schedule: Schedule | null): EventForm {
+function formFromEvent(e: EventRecord, timezone: string, schedule: Schedule | null): EventForm {
   const s = zonedParts(new Date(e.start_time), timezone);
   const en = zonedParts(new Date(e.end_time), timezone);
   return {
@@ -106,15 +104,10 @@ function formFromEvent(e: EventRecord, tiers: TicketTier[], timezone: string, sc
     staff: e.staff.map((s2) => ({ userId: s2.user_id, name: s2.name || '', role: s2.role })),
     capacity: e.capacity === null ? '' : String(e.capacity), noLimit: e.capacity === null,
     registrationRequired: e.registration_required, checkInChoice: e.check_in_required,
-    isFree: e.is_free, taxCategoryId: e.tax_category_id || '', tiers: tiers.map(rowFromTier),
+    isFree: e.is_free, fee: e.fee_cents ?? 0, taxCategoryId: e.tax_category_id || '', whoCanRegister: e.who_can_register || 'everyone',
     repeat: schedule ? repeatFromSchedule(schedule) : blankRepeat(s.date),
   };
 }
-
-const rowFromTier = (x: TicketTier): TierRow => ({
-  key: x.id, id: x.id, name: x.name, price: x.price, quantity: x.quantity_available === null ? '' : String(x.quantity_available),
-  unlimited: x.quantity_available === null, eligibility: x.eligibility_type, sold: x.sold_count,
-});
 
 const timesValid = (f: EventForm) => DATE.test(f.date) && TIME.test(f.startTime) && DATE.test(f.endDate) && TIME.test(f.endTime);
 
@@ -130,7 +123,8 @@ function toInput(f: EventForm, timezone: string): EventInput {
     capacity: f.noLimit ? null : Math.floor(Number(f.capacity)),
     registration_required: f.registrationRequired,
     check_in_required: checkInState(f.registrationRequired, f.isFree, f.checkInChoice).value,
-    is_free: f.isFree, tax_category_id: f.isFree ? null : f.taxCategoryId || null,
+    is_free: f.isFree, fee_cents: f.isFree || f.fee <= 0 ? null : f.fee, who_can_register: f.whoCanRegister,
+    tax_category_id: f.isFree ? null : f.taxCategoryId || null,
     staff: f.staff.map((s) => ({ user_id: s.userId, role: s.role })),
     resource_ids: outside ? [] : f.resourceIds,
   };
@@ -144,7 +138,7 @@ function problemWith(f: EventForm): string | null {
   if (f.placeKind === 'location' && !f.locationId) return 'form.errLocation';
   if (f.placeKind === 'outside' && !f.placeName.trim()) return 'form.errPlaceName';
   if (!f.noLimit && !(Math.floor(Number(f.capacity)) >= 1)) return 'form.errCapacity';
-  if (!f.isFree && f.tiers.some((x) => !x.name.trim())) return 'form.errTierName';
+  if (!f.isFree && !(f.fee > 0)) return 'form.errFee';
   const repeat = repeatProblem(f.repeat, f.date);
   if (repeat) return repeat;
   return null;
@@ -162,7 +156,6 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   const fromState = navState?.message || '';
 
   const [event, setEvent] = useState<EventRecord | null>(null);
-  const [tiers, setTiers] = useState<TicketTier[]>([]);
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [scopeAsk, setScopeAsk] = useState<'save' | 'publish' | 'unpublish' | 'cancel' | null>(null);
   const [cancelScope, setCancelScope] = useState<Scope>('this');
@@ -209,11 +202,11 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   }, [businessId]);
 
   const loadEvent = useCallback(async (id: string, keepForm: boolean) => {
-    const [e, ts] = await Promise.all([eventsApi.getEvent(id), eventsApi.getTiers(id).catch(() => [] as TicketTier[])]);
+    const e = await eventsApi.getEvent(id);
     const sch = e.schedule_id ? await eventsApi.getSchedule(e.schedule_id).catch(() => null) : null;
-    setEvent(e); setTiers(ts); setSchedule(sch);
-    if (!keepForm) { const f = formFromEvent(e, ts, timezone, sch); setForm(f); setBaseline(f); }
-    return { e, ts };
+    setEvent(e); setSchedule(sch);
+    if (!keepForm) { const f = formFromEvent(e, timezone, sch); setForm(f); setBaseline(f); }
+    return { e };
   }, [timezone]);
   useEffect(() => {
     if (mode !== 'edit' || !eventId) return;
@@ -316,31 +309,6 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
 
   // ---- saving
   const leaveTo = (to: string, state?: { message: string }) => navigate(to, { replace: true, state });
-  const syncTiers = async (id: string, base: TierRow[], rows: TierRow[]) => {
-    let baseRows = [...base]; let formRows = [...rows];
-    try {
-      for (const b of base) {
-        if (b.id && !rows.some((r) => r.id === b.id)) { await eventsApi.deleteTier(id, b.id); baseRows = baseRows.filter((x) => x.id !== b.id); }
-      }
-      for (const r of rows) {
-        if (!r.id) {
-          const c = await eventsApi.createTier(id, { name: r.name.trim(), price: r.price, quantity_available: tierQuantity(r), eligibility_type: r.eligibility });
-          const saved = rowFromTier(c);
-          formRows = formRows.map((x) => (x.key === r.key ? saved : x)); baseRows.push(saved);
-        } else {
-          const old = base.find((b) => b.id === r.id);
-          if (old && (old.name !== r.name || old.price !== r.price || tierQuantity(old) !== tierQuantity(r))) {
-            await eventsApi.updateTier(id, r.id, { name: r.name.trim(), price: r.price, quantity_available: tierQuantity(r) });
-            baseRows = baseRows.map((x) => (x.id === r.id ? { ...r } : x));
-          }
-        }
-      }
-    } finally {
-      setBaseline((b) => ({ ...b, tiers: baseRows }));
-      setForm((f) => ({ ...f, tiers: f.tiers.map((x) => formRows.find((y) => y.key === x.key) ?? x) }));
-    }
-  };
-
   const clashSentence = (list: Clash[]) => list.map(clashText).join('; ');
   const clashingSessions = (list: eventsApi.SessionClashes[]) => list.filter((c) => c.clashes.length > 0).length;
   /** "12 sessions made. 2 clash with other bookings." for a schedule just made. */
@@ -357,15 +325,14 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
     void save('this');
   };
 
-  /** This and later sessions: the details changed, the repeat if it changed, the ticket prices if they changed. */
+  /** This and later sessions: the details changed (the registration fee among them) and the repeat if it changed. */
   const saveLater = async (id: string) => {
     const input = diffInput(toInput(baseline, timezone), toInput(form, timezone));
-    const body: EventInput & { repeat?: RepeatInput; tiers?: ScheduleTier[] } = { ...input };
+    const body: EventInput & { repeat?: RepeatInput } = { ...input };
     if (repeatEdited) {
       const rep = toRepeatInput(form.repeat, form.date);
       if (rep) body.repeat = rep;
     }
-    if (!form.isFree && JSON.stringify(toScheduleTiers(form.tiers)) !== JSON.stringify(toScheduleTiers(baseline.tiers))) body.tiers = toScheduleTiers(form.tiers);
     const r = await eventsApi.updateLaterSessions(id, body);
     const bits = [
       r.changed > 0 ? t('later.changed', { count: r.changed }) : '',
@@ -394,22 +361,15 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
     try {
       if (mode === 'new') {
         const saved = await eventsApi.createEvent(toInput(form, timezone));
-        let tierProblem = '';
-        if (!form.isFree) {
-          for (const r of form.tiers) {
-            try { await eventsApi.createTier(saved.id, { name: r.name.trim(), price: r.price, quantity_available: tierQuantity(r), eligibility_type: r.eligibility }); }
-            catch (err: unknown) { tierProblem = errorText(err, t('form.tierFailed')); break; }
-          }
-        }
         let openId = saved.id;
-        let text = [t('window.saved'), saved.clashes.length ? t('window.savedClashes', { clashes: clashSentence(saved.clashes) }) : '', tierProblem].filter(Boolean).join(' ');
+        let text = [t('window.saved'), saved.clashes.length ? t('window.savedClashes', { clashes: clashSentence(saved.clashes) }) : ''].filter(Boolean).join(' ');
         const rep = toRepeatInput(form.repeat, form.date);
         if (rep) {
           // the event is saved first, so a failed repeat leaves the event to open and try again
           try {
             const made = await eventsApi.createSchedule({ from_event_id: saved.id, repeat: rep });
             openId = made.first_event_id || saved.id;
-            text = [t('window.saved'), madeText(made), tierProblem].filter(Boolean).join(' ');
+            text = [t('window.saved'), madeText(made)].filter(Boolean).join(' ');
           } catch (err: unknown) {
             text = [text, t('window.repeatFailed', { reason: errorText(err, '') })].join(' ').trim();
           }
@@ -424,12 +384,10 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
       let saved: eventsApi.SavedEvent | null = null;
       if (Object.keys(input).length) {
         saved = await eventsApi.updateEvent(eventId, input);
-        setBaseline((b) => ({ ...form, tiers: b.tiers }));
+        setBaseline(form);
       }
-      if (!form.isFree) await syncTiers(eventId, baseline.tiers, form.tiers);
-      const { ts } = await loadEvent(eventId, true);
-      const done: EventForm = { ...form, tiers: form.isFree ? form.tiers : ts.map(rowFromTier) };
-      setForm(done); setBaseline(done);
+      await loadEvent(eventId, true);
+      setBaseline(form);
       setRefreshKey((k) => k + 1);
       const list = saved?.clashes ?? [];
       let text = [t('window.saved'), list.length ? t('window.savedClashes', { clashes: clashSentence(list) }) : ''].filter(Boolean).join(' ');
@@ -503,19 +461,17 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   const cancelText = (p: eventsApi.CancelPreview) => {
     const lines: string[] = cancelScope === 'later' && typeof p.sessions === 'number' ? [t('cancel.sessions', { count: p.sessions })] : [];
     lines.push(p.registrations === 0 ? t('cancel.nobody') : t('cancel.registrations', { count: p.registrations }));
-    if (p.paid_tickets > 0) lines.push(t(p.refund_to === 'credit' ? 'cancel.refundCredit' : 'cancel.refundCard', { count: p.paid_tickets, amount: formatCurrency(p.refund_amount, p.currency) }));
+    if (p.paid_registrations > 0) lines.push(t(p.refund_to === 'credit' ? 'cancel.refundCredit' : 'cancel.refundCard', { count: p.paid_registrations, amount: formatCurrency(p.refund_amount, p.currency) }));
     if (p.waiting > 0) lines.push(t('cancel.waiting', { count: p.waiting }));
     lines.push(t('cancel.undone'));
     return lines.join(' ');
   };
 
-  // ---- the staff and ticket lists
+  // ---- the staff list
   const addStaff = (userId: string) => {
     const s = staffList.find((x) => x.userId === userId);
     if (s) patch({ staff: [...form.staff, { userId: s.userId, name: s.name, role: 'lead' }] });
   };
-  const setTier = (key: string, p: Partial<TierRow>) => patch({ tiers: form.tiers.map((x) => (x.key === key ? { ...x, ...p } : x)) });
-  const addTier = () => patch({ tiers: [...form.tiers, { key: newKey(), name: '', price: 0, quantity: '', unlimited: true, eligibility: 'all', sold: 0 }] });
   // Choosing a resource fits the capacity to it: no limit or more than it holds become what it holds.
   const toggleResource = (rid: string) => {
     const ids = form.resourceIds.includes(rid) ? form.resourceIds.filter((x) => x !== rid) : [...form.resourceIds, rid];
@@ -531,7 +487,6 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
   const status = (
     <Badge variant={statusKey === 'published' ? 'success' : statusKey === 'cancelled' || statusKey === 'deleted' ? 'error' : 'neutral'}>{t(`window.status.${statusKey}`)}</Badge>
   );
-  const eligLabel = (v: TierEligibility) => t(`form.who.${v}`);
 
   return (
     <div className="dsa evw" style={{ padding: 'var(--space-lg)', maxWidth: '1240px', margin: '0 auto' }}>
@@ -597,8 +552,17 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
 
           <div className="q-col">
             <section className="q-sec" aria-labelledby="evw-when">
-              <div className="q-sec-h" id="evw-when"><b className="n">3</b> {t('form.whenWhere')}</div>
+              <div className="q-sec-h" id="evw-when"><b className="n">3</b> {t('form.whoWhenWhere')}</div>
               <div className="q-sec-b">
+                <div className="mk-f evw-narrow-field">
+                  <label className="mk-l" htmlFor="evw-who">{t('form.whoCanRegister')}</label>
+                  <select id="evw-who" value={form.whoCanRegister} onChange={(e) => patch({ whoCanRegister: e.target.value as WhoCanRegister })} disabled={off} aria-describedby="evw-who-hint">
+                    <option value="everyone">{t('form.whoCan.everyone')}</option>
+                    <option value="members">{t('form.whoCan.members')}</option>
+                    <option value="first_time">{t('form.whoCan.first_time')}</option>
+                  </select>
+                  <p className="mk-hint" id="evw-who-hint">{t('form.whoCanRegisterHint')}</p>
+                </div>
                 <div className="evw-grid">
                   <div className="mk-f">
                     <label className="mk-l" htmlFor="evw-date">{t('form.date')}<span className="evw-req" aria-hidden="true">*</span></label>
@@ -749,49 +713,15 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
               <div className="q-sec-b">
                 <div className="chips" role="group" aria-label={t('form.price')}>
                   <button type="button" className="ch" aria-pressed={form.isFree} disabled={off} onClick={() => patch({ isFree: true })}>{t('form.free')}</button>
-                  <button type="button" className="ch" aria-pressed={!form.isFree} disabled={off} onClick={() => patch({ isFree: false, tiers: form.tiers.length ? form.tiers : [{ key: newKey(), name: '', price: 0, quantity: '', unlimited: true, eligibility: 'all', sold: 0 }] })}>{t('form.paid')}</button>
+                  <button type="button" className="ch" aria-pressed={!form.isFree} disabled={off} onClick={() => patch({ isFree: false })}>{t('form.paid')}</button>
                 </div>
                 {!form.isFree && (
                   <>
-                    <div className="mk-l">{t('form.tickets')}</div>
-                    {isSession && <p className="mk-hint">{t('form.ticketsSessionHint')}</p>}
-                    {form.tiers.length === 0 && <p className="mk-hint">{t('form.noTickets')}</p>}
-                    {form.tiers.map((r, i) => (
-                      <div key={r.key} className="evw-tier">
-                        <div className="evw-grid evw-grid-tier">
-                          <div className="mk-f">
-                            <label className="mk-l" htmlFor={`evw-tn-${r.key}`}>{t('form.ticketName')}<span className="evw-req" aria-hidden="true">*</span></label>
-                            <input id={`evw-tn-${r.key}`} type="text" value={r.name} placeholder={t('form.ticketNameExample')} onChange={(e) => setTier(r.key, { name: e.target.value })} disabled={off} />
-                          </div>
-                          <div className="mk-f">
-                            <label className="mk-l" htmlFor={`evw-tp-${r.key}`}>{t('form.ticketPrice')}</label>
-                            <CurrencyInput id={`evw-tp-${r.key}`} value={r.price} onChange={(c) => setTier(r.key, { price: c })} disabled={off} />
-                          </div>
-                          <div className="mk-f">
-                            <label className="mk-l" htmlFor={`evw-tq-${r.key}`}>{t('form.ticketQuantity')}</label>
-                            <input id={`evw-tq-${r.key}`} type="number" min={1} value={r.unlimited ? '' : r.quantity} placeholder={r.unlimited ? t('form.noLimit') : ''}
-                              disabled={off || r.unlimited} onChange={(e) => setTier(r.key, { quantity: e.target.value })} />
-                          </div>
-                          <label className="evw-check evw-check-end">
-                            <input type="checkbox" checked={r.unlimited} disabled={off} onChange={(e) => setTier(r.key, { unlimited: e.target.checked })} />
-                            <span>{t('form.noLimit')}</span>
-                          </label>
-                          <div className="mk-f">
-                            <label className="mk-l" htmlFor={`evw-te-${r.key}`}>{t('form.whoCanBuy')}</label>
-                            <select id={`evw-te-${r.key}`} value={r.eligibility} disabled={off || !!r.id} onChange={(e) => setTier(r.key, { eligibility: e.target.value as TierEligibility })}>
-                              <option value="all">{eligLabel('all')}</option>
-                              <option value="members_only">{eligLabel('members_only')}</option>
-                              <option value="first_time">{eligLabel('first_time')}</option>
-                            </select>
-                          </div>
-                          <div className="evw-tier-end">
-                            {r.id && <small className="mk-hint">{t('form.sold', { sold: r.sold, total: r.unlimited ? '∞' : r.quantity })}</small>}
-                            <button type="button" className="btn sec" disabled={off} onClick={() => patch({ tiers: form.tiers.filter((x) => x.key !== r.key) })} aria-label={t('form.removeTicket', { number: i + 1 })}>{t('form.remove')}</button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                    <div><button type="button" className="btn sec" disabled={off} onClick={addTier}>{t('form.addTicket')}</button></div>
+                    <div className="mk-f evw-narrow-field">
+                      <label className="mk-l" htmlFor="evw-fee">{t('form.fee')}<span className="evw-req" aria-hidden="true">*</span></label>
+                      <CurrencyInput id="evw-fee" value={form.fee} onChange={(c) => patch({ fee: c })} disabled={off} />
+                      <p className="mk-hint" id="evw-fee-hint">{t(isSession ? 'form.feeSessionHint' : 'form.feeHint')}</p>
+                    </div>
                     <div className="mk-f evw-narrow-field">
                       <label className="mk-l" htmlFor="evw-tax">{t('form.tax')}</label>
                       <select id="evw-tax" value={form.taxCategoryId} onChange={(e) => patch({ taxCategoryId: e.target.value })} disabled={off}>
@@ -806,7 +736,7 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
           </div>
         </div>
 
-        {saved && <EventPeople event={saved} tiers={tiers} businessId={businessId} canAct={!readOnly} onChanged={() => { void refreshEvent(); }} />}
+        {saved && <EventPeople event={saved} businessId={businessId} canAct={!readOnly} onChanged={() => { void refreshEvent(); }} />}
         {saved && <EventMessages event={saved} canAct={!readOnly} />}
         {saved && eventId && <EventHistory eventId={eventId} timezone={timezone} refreshKey={refreshKey} />}
 

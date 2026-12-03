@@ -144,18 +144,20 @@ describe('Repeating events', () => {
     expect((await sessionsOf(on.schedule.id)).map((r) => r.occurs_on)).toEqual([mon, addDays(mon, 7), until]);
   });
 
-  it('makes a saved event repeat: it becomes the first session, with its ticket prices copied', async () => {
+  it('makes a saved event repeat: it becomes the first session, with its registration fee copied; "this and later" changes the fee', async () => {
     const wed = nextWeekday(3);
-    const ev = data(await request('POST', u(''), yoga(wed, { title: 'Paid pilates', is_free: false }), A.token));
-    expect((await request('POST', u(`/${ev.id}/tickets`), { name: 'Drop-in', price: 1500, quantity_available: 10 }, A.token)).statusCode).toBe(201);
+    const ev = data(await request('POST', u(''), yoga(wed, { title: 'Paid pilates', is_free: false, fee_cents: 1500 }), A.token));
     const res = await request('POST', u('/schedules'), { from_event_id: ev.id, repeat: { weekdays: [3], ends: 'after', ends_after: 3 } }, A.token);
     expect(res.statusCode).toBe(201);
     const rows = await sessionsOf(data(res).schedule.id);
     expect(rows.map((r) => r.occurs_on)).toEqual([wed, addDays(wed, 7), addDays(wed, 14)]);
     expect(rows[0].id).toBe(ev.id);
-    const tiers = await adminPool.query('SELECT event_id, name, price FROM evt_ticket_tiers WHERE event_id = ANY($1::uuid[])', [rows.map((r) => r.id)]);
-    expect(tiers.rows.length).toBe(3);
-    expect(tiers.rows.every((t) => t.name === 'Drop-in' && t.price === 1500)).toBe(true);
+    const fees = async () => (await adminPool.query(
+      'SELECT fee_cents FROM evt_events WHERE id = ANY($1::uuid[]) ORDER BY start_time', [rows.map((r) => r.id)])).rows.map((r) => r.fee_cents);
+    expect(await fees()).toEqual([1500, 1500, 1500]);
+    const later = await request('PUT', u(`/${rows[1].id}`), { scope: 'later', fee_cents: 1800 }, A.token);
+    expect(later.statusCode).toBe(200);
+    expect(await fees()).toEqual([1500, 1800, 1800]);
     // An event that already repeats cannot be made to repeat again.
     expect((await request('POST', u('/schedules'), { from_event_id: ev.id, repeat: { weekdays: [3], ends: 'never' } }, A.token)).statusCode).toBe(400);
   });

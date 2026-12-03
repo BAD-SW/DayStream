@@ -384,9 +384,6 @@
   "placeholders.event_location.label": "Ubicación del evento",
   "placeholders.event_location.description": "Dónde se celebra el evento.",
   "placeholders.event_location.sample": "Estudio 2",
-  "placeholders.event_ticket.label": "Boleto",
-  "placeholders.event_ticket.description": "El boleto y cuántas personas.",
-  "placeholders.event_ticket.sample": "Estándar × 2",
   "types.event.registration_confirmed.placeholders.booking_reference.description": "La referencia de registro.",
   "types.event.registration_confirmed.placeholders.booking_reference.sample": "EVR-2026-0042",
   "types.event.registration_reserved.placeholders.booking_reference.description": "La referencia de registro.",
@@ -473,5 +470,8 @@
   "documents.sampleRow2": "Baño de agua fría",
   "documents.colorPicker": "{{label}} recolector",
   "documents.colorPresets": "{{label}} preajustes",
-  "documents.colorPlaceholder": "#RRGGBB (en blanco = predeterminado)"
+  "documents.colorPlaceholder": "#RRGGBB (en blanco = predeterminado)",
+  "placeholders.event_fee.label": "Tarifa de inscripción",
+  "placeholders.event_fee.description": "La tarifa de inscripción y por cuántas personas se paga.",
+  "placeholders.event_fee.sample": "20,00 € × 2"
 }

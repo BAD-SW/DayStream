@@ -51,11 +51,11 @@ function myStatus(m: MyEventRow, t: TFunction): string {
     : m.status === 'pending' ? (m.awaiting_payment === 'online' ? t('events.my.paymentNotFinished') : t('events.my.payAtReception'))
     : m.status === 'cancelled' ? t('events.my.cancelled') : t(`events.my.status.${m.status}`, { defaultValue: m.status.replace('_', ' ') });
 }
-function myTicket(m: MyEventRow, t: TFunction): string {
+/** The people a registration is for and what it costs (the registration fee for each person paid for). */
+function myPlaces(m: MyEventRow, t: TFunction): string {
   if (m.kind === 'waitlist') return '—';
-  const name = m.tier_name || t('events.ticket');
-  const ticket = m.group_size && m.group_size > 1 ? t('events.ticketGroup', { name, size: m.group_size }) : name;
-  return m.amount ? t('events.ticketAmount', { ticket, amount: formatCurrency(m.amount, m.currency) }) : ticket;
+  const places = t('events.places', { count: m.group_size || 1 });
+  return m.amount ? t('events.placesAmount', { places, amount: formatCurrency(m.amount, m.currency) }) : places;
 }
 
 export function CustomerEvents() {
@@ -145,7 +145,7 @@ export function CustomerEvents() {
                       <p className="cev-meta">{eventWhen(ev.start_time, ev.end_time, ev.timezone)}{ev.location_name ? ` · ${ev.location_name}` : ''}</p>
                     </div>
                     <div className="cev-side">
-                      <span className="cev-price">{!ev.is_free && ev.from_price ? t('events.fromPrice', { price: formatCurrency(ev.from_price, ev.currency) }) : t('events.free')}</span>
+                      <span className="cev-price">{!ev.is_free && ev.fee_cents ? t('events.feePerPerson', { price: formatCurrency(ev.fee_cents, ev.currency) }) : t('events.free')}</span>
                       <span className={full || (ev.places_left !== null && ev.places_left <= 5) ? 'cev-spots cev-spots--low' : 'cev-spots'}>
                         {full ? t('events.fullWaitlist') : ev.places_left === null ? t('events:customer.noLimit') : t('events.spotsLeft', { count: ev.places_left })}
                       </span>
@@ -172,7 +172,7 @@ export function CustomerEvents() {
           columns={[
             { key: 'title', header: t('events.col.event'), sortable: true, render: (_: unknown, m: MyEventRow) => <button className="cev-link" onClick={() => navigate(`/events/${m.event_id}`)}>{m.title}</button> },
             { key: 'start_time', header: t('events.col.dateTime'), sortable: true, filter: 'date' as const, render: (_: unknown, m: MyEventRow) => { const d = eventDateParts(m.start_time, m.timezone); return `${d.shortDate} · ${d.time}`; } },
-            { key: 'ticket', header: t('events.col.ticket'), sortable: true, filterValue: (m: MyEventRow) => myTicket(m, t), render: (_: unknown, m: MyEventRow) => myTicket(m, t) },
+            { key: 'places', header: t('events.col.places'), sortable: true, filterValue: (m: MyEventRow) => myPlaces(m, t), render: (_: unknown, m: MyEventRow) => myPlaces(m, t) },
             { key: 'status', header: t('events.col.status'), sortable: true, filterValue: (m: MyEventRow) => myStatus(m, t), render: (_: unknown, m: MyEventRow) => {
               const variant = m.kind === 'waitlist' ? 'info' as const : m.status === 'confirmed' ? 'success' as const : m.status === 'pending' ? 'warning' as const : 'neutral' as const;
               return <Badge variant={variant}>{myStatus(m, t)}</Badge>;

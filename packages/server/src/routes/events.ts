@@ -10,7 +10,6 @@ import { success, error } from '../utils/response';
 import * as categoriesService from '../services/event-categories.service';
 import * as eventService from '../services/event.service';
 import * as schedules from '../services/event-schedules.service';
-import * as ticketsService from '../services/event-tickets.service';
 import * as registrationService from '../services/event-registration.service';
 import * as waitlistService from '../services/event-waitlist.service';
 import * as checkinService from '../services/event-checkin.service';
@@ -178,14 +177,15 @@ eventsRouter.delete('/customer/waitlist/:wid', async (req: Request, res: Respons
   } catch (err: any) { customerEventError(res, err, 'Failed to leave the waitlist'); }
 });
 
-// Reception takes the payment of a place held for payment at reception: the ticket's order
-// is opened in the hosting business and paid through checkout, which confirms the place.
+// Reception takes the payment of a place held for payment at reception (or at the door): the
+// registration fee's order is opened in the hosting business and paid through Checkout, which
+// confirms the place.
 eventsRouter.post('/registrations/:rid/checkout', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
     const authReq = req as AuthenticatedRequest;
-    const { rows } = await adminPool.query('SELECT status, ticket_tier_id FROM evt_registrations WHERE id = $1', [req.params.rid]);
+    const { rows } = await adminPool.query('SELECT status FROM evt_registrations WHERE id = $1', [req.params.rid]);
     if (rows[0]?.status !== 'pending') { error(res, msg('errors:events.onlyAPlaceWaitingForPayment'), 'CONFLICT', 409); return; }
-    const { orderId, hostId } = await customerEvents.createTicketOrder(req.params.rid, authReq.user.sub);
+    const { orderId, hostId } = await customerEvents.createRegistrationOrder(req.params.rid, authReq.user.sub);
     success(res, { order_id: orderId, business_id: hostId });
   } catch (err: any) { customerEventError(res, err, 'Failed to open the payment'); }
 });
@@ -248,11 +248,14 @@ eventsRouter.put('/registrations/:rid/check-in', requirePermission('bookings:*')
   try {
     const reg = await checkinService.checkInManual(req.params.rid);
     success(res, reg);
-  } catch (err: any) { error(res, err.message || 'Failed to check in', 'NOT_FOUND', 404); }
+  } catch (err: any) {
+    // The registration fee is still to pay: the screen opens Checkout for it (design 6.9).
+    if (err instanceof checkinService.FeeUnpaidError) { error(res, err.message, err.code, 409); return; }
+    error(res, err.message || 'Failed to check in', 'NOT_FOUND', 404);
+  }
 });
 
-// Waitlist confirm
-// A paid ticket is held as "pending" until it is paid; staff confirm it when the money is in.
+// A registration with a fee to pay is held as "pending" until it is paid; staff confirm it when the money is in.
 eventsRouter.put('/registrations/:rid/confirm', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try { success(res, await registrationService.confirmRegistration(req.params.rid)); }
   catch (err: any) { error(res, err.message || 'Failed to confirm', 'CONFLICT', 409); }
@@ -260,12 +263,12 @@ eventsRouter.put('/registrations/:rid/confirm', requirePermission('bookings:*'),
 
 eventsRouter.put('/waitlist/:wid/confirm', async (req: Request, res: Response) => {
   try {
-    const { rows: w } = await adminPool.query('SELECT event_id, customer_id, ticket_tier_id FROM evt_waitlist WHERE id = $1', [req.params.wid]);
+    const { rows: w } = await adminPool.query('SELECT event_id, customer_id FROM evt_waitlist WHERE id = $1', [req.params.wid]);
     const own = await ownCustomerIds(req);
     if (!canManageEvents(req) && !own.includes(w[0]?.customer_id)) { error(res, msg('errors:events.insufficientPermissions'), 'FORBIDDEN', 403); return; }
     const entry = await waitlistService.confirmWaitlistSpot(req.params.wid);
     // Taking the place means being registered (confirming used to change the entry only).
-    const registration = await registrationService.registerForEvent(w[0].event_id, { customerId: w[0].customer_id, ticketTierId: w[0].ticket_tier_id || undefined, groupSize: 1 } as any);
+    const registration = await registrationService.registerForEvent(w[0].event_id, { customerId: w[0].customer_id, groupSize: 1 });
     await customerEvents.queueEventEmail(registration.id, registration.status === 'confirmed' ? 'confirmed' : 'reserved');
     success(res, { ...entry, registration });
   } catch (err: any) { error(res, err.message || 'Failed to confirm', 'NOT_FOUND', 404); }
@@ -297,6 +300,9 @@ const eventFields = {
   registration_required: Joi.boolean(),
   check_in_required: Joi.boolean(),
   is_free: Joi.boolean(),
+  // The registration fee per person, in cents (design 6.9); null for a free event.
+  fee_cents: Joi.number().integer().min(1).max(100000000).allow(null),
+  who_can_register: Joi.string().valid('everyone', 'members', 'first_time'),
   tax_category_id: Joi.string().uuid().allow(null, ''),
   cover_image_path: Joi.string().allow('', null).max(500),
   tags: Joi.array().items(Joi.string().max(50)).max(20).allow(null),
@@ -313,19 +319,13 @@ const repeatSchema = Joi.object({
   ends_on: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).allow(null, ''),
   ends_after: Joi.number().integer().min(1).max(500).allow(null),
 });
-const tierSchema = Joi.object({
-  name: Joi.string().trim().min(1).max(100).required(), description: Joi.string().allow('', null).max(500),
-  price: Joi.number().integer().min(0).required(), quantity_available: Joi.number().integer().min(1).allow(null),
-  eligibility_type: Joi.string().valid('all', 'members_only', 'first_time'),
-});
 const scopeField = { scope: Joi.string().valid('this', 'later') };
-const updateEventSchema = Joi.object({ ...eventFields, ...scopeField, repeat: repeatSchema, tiers: Joi.array().items(tierSchema).max(20), business_id: Joi.string().uuid() }).min(1);
+const updateEventSchema = Joi.object({ ...eventFields, ...scopeField, repeat: repeatSchema, business_id: Joi.string().uuid() }).min(1);
 const scheduleSchema = Joi.object({
   business_id: Joi.string().uuid(),
   event: Joi.object({ ...eventFields, title: eventFields.title.required(), start_time: eventFields.start_time.required(), end_time: eventFields.end_time.required() }),
   from_event_id: Joi.string().uuid(),
   repeat: repeatSchema.required(),
-  tiers: Joi.array().items(tierSchema).max(20),
 }).xor('event', 'from_event_id');
 const previewSchema = Joi.object({
   business_id: Joi.string().uuid(),
@@ -402,7 +402,7 @@ eventsRouter.post('/schedules', requirePermission('bookings:*'), validate(schedu
       if (taxProblem) { error(res, taxProblem, 'VALIDATION_ERROR', 400); return; }
     }
     success(res, await schedules.createSchedule(authReq.tenantId, businessId, {
-      event: req.body.event, repeat: req.body.repeat, tiers: req.body.tiers, fromEventId: req.body.from_event_id,
+      event: req.body.event, repeat: req.body.repeat, fromEventId: req.body.from_event_id,
     }, authReq.user.sub), undefined, 201);
   } catch (err) { eventError(res, err, msg('errors:events.failedToCreateEvent')); }
 });
@@ -443,10 +443,10 @@ eventsRouter.put('/:id', requirePermission('bookings:*'), validate(updateEventSc
   try {
     const taxProblem = await taxCategoryProblem(req, businessId);
     if (taxProblem) { error(res, taxProblem, 'VALIDATION_ERROR', 400); return; }
-    const { business_id: _b, scope, repeat, tiers, ...input } = req.body;
+    const { business_id: _b, scope, repeat, ...input } = req.body;
     void _b;
     // A repeating session: this session only (marked as changed from its schedule), or this and later.
-    const out = await schedules.changeSession(req.params.id, authReq.tenantId, businessId, { scope: scope === 'later' ? 'later' : 'this', input, repeat, tiers }, authReq.user.sub);
+    const out = await schedules.changeSession(req.params.id, authReq.tenantId, businessId, { scope: scope === 'later' ? 'later' : 'this', input, repeat }, authReq.user.sub);
     if (out.scope === 'this') {
       if (!out.event) { error(res, msg('errors:events.eventNotFound'), 'NOT_FOUND', 404); return; }
       success(res, out.event);
@@ -538,54 +538,6 @@ eventsRouter.put('/:id/complete', requirePermission('bookings:*'), async (req: R
 });
 
 // ============================================================
-// Ticket Tiers
-// ============================================================
-
-eventsRouter.get('/:id/tickets', requirePermission('bookings:read'), async (req: Request, res: Response) => {
-  try {
-    const tiers = await ticketsService.getTiers(req.params.id);
-    success(res, tiers);
-  } catch (err: any) { console.error('Failed to list tiers', err?.message || err); error(res, msg('errors:events.failedToListTiers'), 'INTERNAL_ERROR', 500); }
-});
-
-const ELIGIBILITY = ['all', 'members_only', 'first_time', 'custom'];
-
-eventsRouter.post('/:id/tickets', requirePermission('bookings:*'), async (req: Request, res: Response) => {
-  try {
-    if (req.body.eligibility_type !== undefined && !ELIGIBILITY.includes(req.body.eligibility_type)) {
-      error(res, msg('errors:events.eligibilityTypeMustBeOneOf', { ELIGIBILITY: ELIGIBILITY.join(', ') }), 'VALIDATION_ERROR', 400); return;
-    }
-    const tier = await ticketsService.createTier(req.params.id, {
-      name: req.body.name, description: req.body.description,
-      price: req.body.price, quantityAvailable: req.body.quantity_available,
-      availabilityStart: req.body.availability_start, availabilityEnd: req.body.availability_end,
-      eligibilityType: req.body.eligibility_type, eligibilityConfig: req.body.eligibility_config,
-      displayOrder: req.body.display_order,
-    });
-    success(res, tier, undefined, 201);
-  } catch (err: any) { console.error('Failed to create tier', err?.message || err); error(res, msg('errors:events.failedToCreateTier'), 'INTERNAL_ERROR', 500); }
-});
-
-eventsRouter.put('/:id/tickets/:tid', requirePermission('bookings:*'), async (req: Request, res: Response) => {
-  try {
-    const tier = await ticketsService.updateTier(req.params.tid, req.params.id, req.body);
-    if (!tier) { error(res, msg('errors:events.tierNotFound'), 'NOT_FOUND', 404); return; }
-    success(res, tier);
-  } catch (err: any) { console.error('Failed to update tier', err?.message || err); error(res, msg('errors:events.failedToUpdateTier'), 'INTERNAL_ERROR', 500); }
-});
-
-eventsRouter.delete('/:id/tickets/:tid', requirePermission('bookings:*'), async (req: Request, res: Response) => {
-  try {
-    const deleted = await ticketsService.deleteTier(req.params.tid, req.params.id);
-    if (!deleted) { error(res, msg('errors:events.tierNotFound'), 'NOT_FOUND', 404); return; }
-    success(res, { deleted: true });
-  } catch (err: any) {
-    if ((isMessage(err.message, 'errors:events.failedToListRegistrations', 'errors:eventTickets.cannotDeleteTierWithExistingRegistrations', 'errors:event.theEventWasNotCancelledOf') || err.message?.includes('registrations'))) error(res, err.message, 'VALIDATION_ERROR', 400);
-    else error(res, msg('errors:events.failedToDeleteTier'), 'INTERNAL_ERROR', 500);
-  }
-});
-
-// ============================================================
 // Registration
 // ============================================================
 
@@ -610,30 +562,28 @@ eventsRouter.post('/:id/register', async (req: Request, res: Response) => {
     const byCustomer = !canManageEvents(req);
     try {
       await customerEvents.assertNotAlreadyRegistered(req.params.id, customerId);
-      // A customer may choose only a ticket that is on sale and that they are eligible for
-      // (members-only tickets need an active membership at the hosting business).
-      let tier: any = null;
-      if (byCustomer) tier = await customerEvents.assertCustomerMayRegister(req.params.id, req.body.ticket_tier_id, own);
-      else if (req.body.ticket_tier_id) {
-        const { rows: t } = await adminPool.query('SELECT price FROM evt_ticket_tiers WHERE id = $1 AND event_id = $2', [req.body.ticket_tier_id, req.params.id]);
-        tier = t[0] || null;
-      }
-      const paid = !!tier && tier.price > 0;
+      // A customer registers themself only for an event open to them (criterion 7: everyone,
+      // members, or first-time customers); staff can register anyone of the business.
+      if (byCustomer) await customerEvents.assertCustomerMayRegister(req.params.id, own);
+      const { paid } = await customerEvents.registrationTerms(req.params.id);
       const hostId = paid ? await customerEvents.hostBusinessId(req.params.id) : null;
-      if (paid && payAt === 'online' && !(await customerEvents.canPayOnline(hostId))) {
+      // The registration fee is sold by the hosting business, to the person's record there.
+      const registrant = paid && hostId ? await customerEvents.hostCustomerId(hostId, customerId, authReq.user.sub) : customerId;
+      // Nothing to pay: a free event, or a member admitted by their membership coming alone.
+      const admitted = paid && hostId ? !!(await registrationService.admissionEnrollment(adminPool, registrant, hostId)) : false;
+      const toPay = paid && registrationService.chargedPeople(groupSize, admitted ? 'member' : null) > 0;
+      if (toPay && payAt === 'online' && !(await customerEvents.canPayOnline(hostId))) {
         error(res, msg('errors:events.payingOnlineIsNotAvailableFor'), 'VALIDATION_ERROR', 400); return;
       }
-      // A paid ticket is sold by the hosting business, to the person's record there.
-      const registrant = paid && hostId ? await customerEvents.hostCustomerId(hostId, customerId, authReq.user.sub) : customerId;
       const reg = await registrationService.registerForEvent(req.params.id, {
-        customerId: registrant, ticketTierId: req.body.ticket_tier_id,
+        customerId: registrant,
         attendeeInfo: req.body.attendee_info, groupSize, payAt,
         source: !byCustomer && req.body.source === 'door' ? 'door' : 'registered',
       });
       let payment: any = null;
-      if (paid && payAt === 'online') {
+      if (toPay && payAt === 'online') {
         try {
-          const { orderId } = await customerEvents.createTicketOrder(reg.id, authReq.user.sub);
+          const { orderId } = await customerEvents.createRegistrationOrder(reg.id, authReq.user.sub);
           const { beginOneTimeOrderCharge } = await import('../services/walkin-payment.service');
           const session = await beginOneTimeOrderCharge(hostId!, orderId);
           payment = {
@@ -661,12 +611,12 @@ eventsRouter.post('/:id/register', async (req: Request, res: Response) => {
     } catch (err: any) {
       // Full: the person goes on the waitlist instead of being turned away.
       if (!(isMessage(err.message, 'errors:eventRegistration.eventIsAtCapacity', 'errors:resourceBookings.resourceAtCapacityForThisTime') || err.message?.includes('at capacity'))) throw err;
-      const entry = await waitlistService.addToWaitlist(req.params.id, customerId, req.body.ticket_tier_id);
+      const entry = await waitlistService.addToWaitlist(req.params.id, customerId);
       success(res, { waitlisted: true, ...entry }, undefined, 202);
     }
   } catch (err: any) {
     if (err instanceof customerEvents.CustomerEventError) error(res, err.message, err.code, err.status);
-    else if ((isMessage(err.message, 'errors:staff.failedToGetCapacityConfig', 'errors:staff.failedToUpdateCapacityConfig', 'errors:staff.failedToCreateCapacityOverride', 'errors:booking.onlySpotSRemainingExceedsResource', 'errors:eventRegistration.eventIsAtCapacity', 'errors:resourceBookings.resourceAtCapacityForThisTime', 'errors:service.sharedGroupServicesRequireCapacityOf') || err.message?.includes('capacity')) || (isMessage(err.message, 'errors:eventRegistration.ticketTierSoldOut') || err.message?.includes('sold out'))) error(res, err.message, 'CONFLICT', 409);
+    else if ((isMessage(err.message, 'errors:staff.failedToGetCapacityConfig', 'errors:staff.failedToUpdateCapacityConfig', 'errors:staff.failedToCreateCapacityOverride', 'errors:booking.onlySpotSRemainingExceedsResource', 'errors:eventRegistration.eventIsAtCapacity', 'errors:resourceBookings.resourceAtCapacityForThisTime', 'errors:service.sharedGroupServicesRequireCapacityOf') || err.message?.includes('capacity'))) error(res, err.message, 'CONFLICT', 409);
     else error(res, err.message || 'Failed to register', 'VALIDATION_ERROR', 400);
   }
 });

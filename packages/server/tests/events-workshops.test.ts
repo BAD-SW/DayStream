@@ -4,6 +4,8 @@ import http from 'http';
 import * as authService from '../src/services/auth.service';
 import { adminPool } from '../src/db/pool';
 import { removeTestData } from './helpers/cleanup';
+import * as checkout from '../src/services/checkout.service';
+import * as customerEvents from '../src/services/customer-events.service';
 
 // Events (spec 51, gap 6): every event belongs to one business; its category, staff, place, capacity,
 // registration, check-in and payment are set event by event. Staff routes need ?business_id= and the
@@ -17,10 +19,8 @@ let A: TestBusiness;
 let B: TestBusiness;
 
 let CATEGORY_ID: string;
-let EVENT_ID: string;        // free event, no tickets
-let PAID_EVENT_ID: string;   // paid event with tickets
-let TIER_ID: string;
-let FREE_TIER_ID: string;
+let EVENT_ID: string;        // free event
+let PAID_EVENT_ID: string;   // paid event with a registration fee
 let REG_ID: string;
 let DAY = 0;
 
@@ -236,7 +236,7 @@ describe('Events & Workshops', () => {
       expect(byCategory.body.data.map((e: any) => e.id)).toEqual([EVENT_ID]);
     });
 
-    it('a free event with no ticket tiers can be published', async () => {
+    it('a free event can be published', async () => {
       const { statusCode, body } = await request('PUT', u(`/${EVENT_ID}/publish`), undefined, A.token);
       expect(statusCode).toBe(200);
       expect(body.data.status).toBe('published');
@@ -254,81 +254,157 @@ describe('Events & Workshops', () => {
     });
   });
 
-  describe('Ticket Tiers', () => {
-    it('a paid event needs a ticket tier before it is published', async () => {
+  describe('Registration fee', () => {
+    it('a paid event needs its registration fee before it is published', async () => {
       const { statusCode, body } = await makeEvent({ title: 'Paid Workshop', is_free: false, capacity: 20 });
       expect(statusCode).toBe(201);
       expect(body.data.is_free).toBe(false);
+      expect(body.data.fee_cents).toBeNull();
       PAID_EVENT_ID = body.data.id;
-      const noTicket = await request('PUT', u(`/${PAID_EVENT_ID}/publish`), undefined, A.token);
-      expect(noTicket.statusCode).toBe(400);
+      const noFee = await request('PUT', u(`/${PAID_EVENT_ID}/publish`), undefined, A.token);
+      expect(noFee.statusCode).toBe(400);
     });
 
-    it('creates a ticket tier', async () => {
-      const { statusCode, body } = await request('POST', u(`/${PAID_EVENT_ID}/tickets`), {
-        name: 'Early Bird', price: 4500, quantity_available: 10,
-        availability_end: '2036-07-10T23:59:59Z',
-      }, A.token);
-      expect(statusCode).toBe(201);
-      expect(body.data.name).toBe('Early Bird');
-      expect(body.data.price).toBe(4500);
-      TIER_ID = body.data.id;
+    it('refuses a fee of 0 or less', async () => {
+      expect((await request('PUT', u(`/${PAID_EVENT_ID}`), { fee_cents: 0 }, A.token)).statusCode).toBe(400);
+      expect((await request('PUT', u(`/${PAID_EVENT_ID}`), { fee_cents: -100 }, A.token)).statusCode).toBe(400);
     });
 
-    it('creates a free tier', async () => {
-      const { statusCode, body } = await request('POST', u(`/${PAID_EVENT_ID}/tickets`), {
-        name: 'Member Free', price: 0, quantity_available: 5, eligibility_type: 'members_only',
-      }, A.token);
-      expect(statusCode).toBe(201);
-      expect(body.data.price).toBe(0);
-      FREE_TIER_ID = body.data.id;
-    });
-
-    it('lists tiers', async () => {
-      const { statusCode, body } = await request('GET', u(`/${PAID_EVENT_ID}/tickets`), undefined, A.token);
-      expect(statusCode).toBe(200);
-      expect(body.data.length).toBe(2);
-    });
-
-    it('publishes the paid event once it has a ticket', async () => {
+    it('publishes the paid event once it has its fee', async () => {
+      const saved = await request('PUT', u(`/${PAID_EVENT_ID}`), { fee_cents: 2500 }, A.token);
+      expect(saved.statusCode).toBe(200);
+      expect(saved.body.data.fee_cents).toBe(2500);
       const { statusCode, body } = await request('PUT', u(`/${PAID_EVENT_ID}/publish`), undefined, A.token);
       expect(statusCode).toBe(200);
       expect(body.data.status).toBe('published');
     });
+
+    it('a free event keeps no fee', async () => {
+      const { body } = await makeEvent({ title: 'Free With Fee Given', is_free: true, fee_cents: 900 });
+      expect(body.data.fee_cents).toBeNull();
+    });
+
+    it('has no price list of its own any more', async () => {
+      expect((await request('GET', u(`/${PAID_EVENT_ID}/tickets`), undefined, A.token)).statusCode).toBe(404);
+    });
   });
 
   describe('Registration', () => {
-    it('registers for a free event with no ticket (immediately confirmed)', async () => {
+    it('registers for a free event (immediately confirmed)', async () => {
       const { statusCode, body } = await request('POST', u(`/${EVENT_ID}/register`), {
         customer_id: A.customerIds[0], attendee_info: { dietary: 'none' },
       }, A.token);
       expect(statusCode).toBe(201);
       expect(body.data.status).toBe('confirmed');
       expect(body.data.source).toBe('registered');
-      expect(body.data.ticket_tier_id).toBeNull();
+      expect(body.data.member_enrollment_id).toBeNull();
       expect(body.data.reference_number).toMatch(/^EVT-/);
       REG_ID = body.data.id;
     });
 
-    it('registers for a free tier of a paid event (immediately confirmed)', async () => {
+    it('a registration with a fee is held until it is paid; its order charges the fee for each person', async () => {
       const { statusCode, body } = await request('POST', u(`/${PAID_EVENT_ID}/register`), {
-        customer_id: A.customerIds[0], ticket_tier_id: FREE_TIER_ID,
-      }, A.token);
-      expect(statusCode).toBe(201);
-      expect(body.data.status).toBe('confirmed');
-    });
-
-    it('a paid event needs a ticket tier; a paid tier is held until it is paid', async () => {
-      const none = await request('POST', u(`/${PAID_EVENT_ID}/register`), { customer_id: A.customerIds[1] }, A.token);
-      expect(none.statusCode).toBe(400);
-      const { statusCode, body } = await request('POST', u(`/${PAID_EVENT_ID}/register`), {
-        customer_id: A.customerIds[1], ticket_tier_id: TIER_ID, pay_at: 'reception',
+        customer_id: A.customerIds[1], group_size: 2, pay_at: 'reception',
       }, A.token);
       expect(statusCode).toBe(201);
       expect(body.data.status).toBe('pending');
+      const pay = await request('POST', u(`/registrations/${body.data.id}/checkout`), undefined, A.token);
+      expect(pay.statusCode).toBe(200);
+      const { rows: lines } = await adminPool.query(
+        `SELECT item_type, quantity, unit_price FROM fin_order_items WHERE order_id = $1`, [pay.body.data.order_id]);
+      expect(lines).toEqual([expect.objectContaining({ item_type: 'event', quantity: 2, unit_price: 2500 })]);
       const confirmed = await request('PUT', u(`/registrations/${body.data.id}/confirm`), undefined, A.token);
       expect(confirmed.statusCode).toBe(200);
       expect(confirmed.body.data.status).toBe('confirmed');
+    });
+
+    it('checking in a registration with its fee unpaid sends it to Checkout first', async () => {
+      const reg = await request('POST', u(`/${PAID_EVENT_ID}/register`), { customer_id: A.customerIds[2], pay_at: 'reception' }, A.token);
+      expect(reg.body.data.status).toBe('pending');
+      const checkIn = await request('PUT', u(`/registrations/${reg.body.data.id}/check-in`), undefined, A.token);
+      expect(checkIn.statusCode).toBe(409);
+      expect(checkIn.body.code).toBe('FEE_UNPAID');
+      await request('PUT', u(`/registrations/${reg.body.data.id}/cancel`), undefined, A.token);
+    });
+
+    it("a member whose plan includes event admission pays nothing alone, and for the others in a group", async () => {
+      const plan = (await adminPool.query(
+        `INSERT INTO mbr_plans (business_id, name, billing_frequency, price, includes_event_admission)
+         VALUES ($1, 'Events Included', 'monthly', 5000, true) RETURNING id`, [A.id])).rows[0].id;
+      const enrollment = (await adminPool.query(
+        `INSERT INTO mbr_enrollments (plan_id, business_id, customer_id, status, start_date, current_period_start, current_period_end)
+         VALUES ($1, $2, $3, 'active', CURRENT_DATE, CURRENT_DATE, CURRENT_DATE + 30) RETURNING id`, [plan, A.id, A.customerIds[3]])).rows[0].id;
+      const alone = await request('POST', u(`/${PAID_EVENT_ID}/register`), { customer_id: A.customerIds[3] }, A.token);
+      expect(alone.statusCode).toBe(201);
+      expect(alone.body.data.status).toBe('confirmed');
+      expect(alone.body.data.member_enrollment_id).toBe(enrollment);
+      await request('PUT', u(`/registrations/${alone.body.data.id}/cancel`), undefined, A.token);
+      const group = await request('POST', u(`/${PAID_EVENT_ID}/register`), { customer_id: A.customerIds[3], group_size: 3 }, A.token);
+      expect(group.body.data.status).toBe('pending');
+      const pay = await request('POST', u(`/registrations/${group.body.data.id}/checkout`), undefined, A.token);
+      const { rows: lines } = await adminPool.query(`SELECT quantity, unit_price FROM fin_order_items WHERE order_id = $1`, [pay.body.data.order_id]);
+      expect(lines).toEqual([expect.objectContaining({ quantity: 2, unit_price: 2500 })]);
+      await request('PUT', u(`/registrations/${group.body.data.id}/cancel`), undefined, A.token);
+      // A plan without event admission admits nobody.
+      await adminPool.query('UPDATE mbr_plans SET includes_event_admission = false WHERE id = $1', [plan]);
+      const notIncluded = await request('POST', u(`/${PAID_EVENT_ID}/register`), { customer_id: A.customerIds[3] }, A.token);
+      expect(notIncluded.body.data.status).toBe('pending');
+      expect(notIncluded.body.data.member_enrollment_id).toBeNull();
+      await request('PUT', u(`/registrations/${notIncluded.body.data.id}/cancel`), undefined, A.token);
+      await adminPool.query('DELETE FROM mbr_enrollments WHERE id = $1', [enrollment]);
+      await adminPool.query('DELETE FROM mbr_plans WHERE id = $1', [plan]);
+    });
+
+    it('a promo code applies to the event line; cancelling refunds what was paid', async () => {
+      await adminPool.query(
+        `INSERT INTO prm_promotions (business_id, name, type, value, promo_code, status) VALUES ($1, 'Events 10%', 'discount_percentage', 10, 'EVENTS10', 'active')`, [A.id]);
+      const reg = await request('POST', u(`/${PAID_EVENT_ID}/register`), { customer_id: A.customerIds[2], group_size: 2, pay_at: 'reception' }, A.token);
+      const pay = await request('POST', u(`/registrations/${reg.body.data.id}/checkout`), undefined, A.token);
+      const orderId = pay.body.data.order_id as string;
+      await checkout.applyPromoCode(orderId, A.id, 'EVENTS10');
+      const { rows: line } = await adminPool.query(`SELECT discount_amount FROM fin_order_items WHERE order_id = $1 AND item_type = 'event'`, [orderId]);
+      expect(line[0].discount_amount).toBe(500); // 10% of 2 × 2500
+      await checkout.completeOrder(orderId, A.id, { paymentMethod: 'cash', checkedOutBy: A.ownerId });
+      const paid = await customerEvents.markRegistrationPaid(reg.body.data.id);
+      expect(paid.status).toBe('confirmed');
+      expect(paid.amount_paid).toBeGreaterThan(0);
+      const out = await customerEvents.cancelOwnRegistration({ registrationId: reg.body.data.id, tenantId: TENANT_ID, userId: A.ownerId, byCustomer: false });
+      expect(out.status).toBe('cancelled');
+      expect(out.refund?.amount).toBe(paid.amount_paid);
+    });
+
+    it('who can register: a customer who may not is told why; staff can still register them', async () => {
+      const membersOnly = await makePublished({ title: 'Members Evening', who_can_register: 'members' });
+      const email = 'events-test-biz-newcomer@example.com';
+      const newcomer = (await adminPool.query(
+        `INSERT INTO cus_customers (business_id, tenant_id, email, first_name, last_name, reference_number)
+         VALUES ($1, $2, $3, 'New', 'Comer', 'EVENTS-TEST-BIZ-NEW')
+         ON CONFLICT (business_id, email) DO UPDATE SET first_name = EXCLUDED.first_name RETURNING id`, [A.id, TENANT_ID, email])).rows[0].id as string;
+      const userId = (await adminPool.query(
+        `INSERT INTO usr_users (tenant_id, business_id, email, first_name, last_name, password_hash, role, status, persona)
+         VALUES ($1, $2, $3, 'New', 'Comer', 'hashed', 'customer', 'active', 'customer')
+         ON CONFLICT (tenant_id, email) DO UPDATE SET business_id = EXCLUDED.business_id RETURNING id`,
+        [TENANT_ID, A.id, email])).rows[0].id as string;
+      const customerToken = authService.generateAccessToken(userId, TENANT_ID, 'customer', []);
+      const refused = await request('POST', u(`/${membersOnly}/register`), { customer_id: newcomer }, customerToken);
+      expect(refused.statusCode).toBe(403);
+      expect(refused.body.code).toBe('MEMBERS_ONLY');
+      const shown = await request('GET', `/api/v1/events/customer/events/${membersOnly}?business_id=${A.id}`, undefined, customerToken);
+      expect(shown.body.data.can_register).toBe(false);
+      expect(shown.body.data.cannot_register_reason).toMatch(/members/i);
+      const byStaff = await request('POST', u(`/${membersOnly}/register`), { customer_id: newcomer }, A.token);
+      expect(byStaff.statusCode).toBe(201);
+      // First-time customers only: a customer with an earlier purchase there may not register themselves.
+      const firstTime = await makePublished({ title: 'Taster Session', who_can_register: 'first_time' });
+      const open = await request('POST', u(`/${firstTime}/register`), { customer_id: newcomer }, customerToken);
+      expect(open.statusCode).toBe(201);
+      await request('PUT', u(`/registrations/${open.body.data.id}/cancel`), undefined, A.token);
+      await adminPool.query(
+        `INSERT INTO fin_orders (business_id, customer_id, status, subtotal, total_amount)
+         VALUES ($1, $2, 'completed', 1000, 1000)`, [A.id, newcomer]);
+      const notFirst = await request('POST', u(`/${firstTime}/register`), { customer_id: newcomer }, customerToken);
+      expect(notFirst.statusCode).toBe(403);
+      expect(notFirst.body.code).toBe('FIRST_TIME_ONLY');
     });
 
     it('refuses the same person twice', async () => {
@@ -571,7 +647,6 @@ describe('Events & Workshops', () => {
       expect((await request('PUT', u(`/${EVENT_ID}`, B), { description: 'x' }, B.token)).statusCode).toBe(404);
       expect((await request('PUT', u(`/${EVENT_ID}/publish`, B), undefined, B.token)).statusCode).toBe(404);
       expect((await request('DELETE', u(`/${EVENT_ID}`, B), undefined, B.token)).statusCode).toBe(404);
-      expect((await request('GET', u(`/${EVENT_ID}/tickets`, B), undefined, B.token)).statusCode).toBe(404);
       // Naming business A with a business B login is refused outright.
       expect((await request('GET', u(`/${EVENT_ID}`, A), undefined, B.token)).statusCode).toBe(403);
     });

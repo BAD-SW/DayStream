@@ -99,15 +99,15 @@ describe('Customer events and cancellations (THE-20), commission after a refund 
     });
   });
 
-  describe('event ticket sale', () => {
+  describe('event registration fee sale', () => {
     it('is taxed at the event tax category and posts to 4700 Event Revenue', async () => {
       const eventId = (await adminPool.query(
         `INSERT INTO evt_events (tenant_id, business_id, place_kind, place_name, title, slug, start_time, end_time, capacity, status, tax_category_id, created_by)
-         VALUES ($1, $2, 'outside', 'CEV Park', 'CEV Ticket Test', 'cev-ticket-test-' || floor(random() * 1e9)::text, NOW() + INTERVAL '5 days', NOW() + INTERVAL '5 days 2 hours', 10, 'published', $3, $4)
+         VALUES ($1, $2, 'outside', 'CEV Park', 'CEV Fee Test', 'cev-fee-test-' || floor(random() * 1e9)::text, NOW() + INTERVAL '5 days', NOW() + INTERVAL '5 days 2 hours', 10, 'published', $3, $4)
          RETURNING id`,
         [TENANT_ID, BUSINESS_ID, TAX_ID, STAFF_USER_ID],
       )).rows[0].id;
-      const order = await paidOrder([{ itemType: 'event', itemId: eventId, name: 'CEV Ticket Test', qty: 2, price: 2500 }]);
+      const order = await paidOrder([{ itemType: 'event', itemId: eventId, name: 'CEV Fee Test', qty: 2, price: 2500 }]);
       const line = order.items[0];
       expect(line.item_type).toBe('event');
       expect(line.tax_amount).toBe(500); // 10% of 5000

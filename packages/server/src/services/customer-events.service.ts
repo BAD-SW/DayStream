@@ -5,6 +5,7 @@ import { logger } from '../middleware/logger';
 import { findOrCreatePerson } from './person-identity.service';
 import { getCancelSettings, customerCancelWindow } from './customer-cancellation.service';
 import { promoteFromWaitlist } from './event-waitlist.service';
+import { admissionEnrollment, chargedPeople } from './event-registration.service';
 import { msg } from '../i18n';
 
 /**
@@ -12,7 +13,7 @@ import { msg } from '../i18n';
  * paying for them (online by card or at reception), the customer's own registrations,
  * and cancelling within the limits the hosting business sets.
  *
- * Events belong to the organisation; money belongs to a business. A paid ticket is sold
+ * Events belong to the organisation; money belongs to a business. A registration fee is sold
  * by the business that hosts the event: the business of the event's location, or, for
  * an event without a location, the business of the member of staff who created it. When
  * the customer belongs to another business of the organisation, a customer record is
@@ -68,7 +69,7 @@ async function hostTaxRate(eventId: string, hostId: string | null): Promise<numb
   return Number(rows[0]?.rate || 0);
 }
 
-/** Customers with an active membership at the hosting business may choose "members only" tickets. */
+/** Customers with an active membership (any plan) at the hosting business may register for a members' event. */
 async function hasActiveMembership(customerIds: string[], businessId: string | null): Promise<boolean> {
   if (!businessId || customerIds.length === 0) return false;
   const { rows } = await adminPool.query(
@@ -96,37 +97,34 @@ async function isFirstTimeCustomer(customerIds: string[], businessId: string | n
 }
 
 /** What the customer qualifies for at the hosting business. */
-interface Standing { member: boolean; firstTime: boolean }
+interface Standing { member: boolean; firstTime: boolean; admitted: boolean }
 
-async function standingAt(customerIds: string[], businessId: string | null): Promise<Standing> {
-  return { member: await hasActiveMembership(customerIds, businessId), firstTime: await isFirstTimeCustomer(customerIds, businessId) };
+/** Whether one of the customer's records has a membership at the business that includes event admission. */
+async function hasEventAdmission(customerIds: string[], businessId: string | null): Promise<boolean> {
+  if (!businessId || customerIds.length === 0) return false;
+  for (const id of customerIds) if (await admissionEnrollment(adminPool, id, businessId)) return true;
+  return false;
 }
 
-/**
- * Ticket types offered to customers: everyone, members only, first-time customers only.
- * "Custom" is not defined, so customers are not offered it (David, 2026-10-22).
- */
-const OFFERED_ELIGIBILITY = ['all', 'members_only', 'first_time'];
-
-function tierState(t: any, who: Standing, now = new Date()) {
-  const eligibility = t.eligibility_type || 'all';
-  const left = t.quantity_available ? Math.max(t.quantity_available - Number(t.taken || 0), 0) : null;
-  let unavailable: string | null = null;
-  if (t.availability_start && new Date(t.availability_start) > now) unavailable = 'Not on sale yet';
-  else if (t.availability_end && new Date(t.availability_end) < now) unavailable = 'No longer on sale';
-  else if (left === 0) unavailable = 'Sold out';
-  else if (eligibility === 'members_only' && !who.member) unavailable = 'Members only';
-  else if (eligibility === 'first_time' && !who.firstTime) unavailable = 'First-time customers only';
+async function standingAt(customerIds: string[], businessId: string | null): Promise<Standing> {
   return {
-    id: t.id, name: t.name, description: t.description, price: t.price,
-    eligibility, places_left: left, available: !unavailable, unavailable_reason: unavailable,
+    member: await hasActiveMembership(customerIds, businessId),
+    firstTime: await isFirstTimeCustomer(customerIds, businessId),
+    admitted: await hasEventAdmission(customerIds, businessId),
   };
+}
+
+/** Why the customer may not register themselves for the event (criterion 7); null when they may. */
+function whoCanRegisterProblem(whoCanRegister: string | null | undefined, who: Standing): { message: string; code: string } | null {
+  if (whoCanRegister === 'members' && !who.member) return { message: msg('errors:customerEvents.thisEventIsForMembersOnly'), code: 'MEMBERS_ONLY' };
+  if (whoCanRegister === 'first_time' && !who.firstTime) return { message: msg('errors:customerEvents.thisEventIsForFirstTime'), code: 'FIRST_TIME_ONLY' };
+  return null;
 }
 
 async function eventRows(where: string, params: any[]) {
   const { rows } = await adminPool.query(
     `SELECT e.id, e.slug, e.title, e.description, e.start_time, e.end_time, COALESCE(l.name, e.place_name) AS location_name,
-            e.place_kind, e.place_address, e.capacity, e.registration_required, e.is_free,
+            e.place_kind, e.place_address, e.capacity, e.registration_required, e.is_free, e.fee_cents, e.who_can_register,
             e.status, e.cover_image_path, e.change_refund_until, c.name AS category_name,
             e.business_id AS host_business_id, b.name AS host_business_name, b.timezone AS host_timezone,
             b.currency AS currency,
@@ -142,27 +140,14 @@ async function eventRows(where: string, params: any[]) {
   return rows;
 }
 
-async function tiersOf(eventIds: string[]) {
-  if (eventIds.length === 0) return [] as any[];
-  const { rows } = await adminPool.query(
-    `SELECT tt.*,
-            (SELECT COALESCE(SUM(r.group_size), 0)::int FROM evt_registrations r WHERE r.ticket_tier_id = tt.id AND ${HOLDS_PLACE}) AS taken
-       FROM evt_ticket_tiers tt
-      WHERE tt.event_id = ANY($1) AND COALESCE(tt.eligibility_type, 'all') = ANY($2)
-      ORDER BY tt.display_order ASC, tt.created_at ASC`,
-    [eventIds, OFFERED_ELIGIBILITY],
-  );
-  return rows;
-}
-
 async function myRegistrations(customerIds: string[], eventIds?: string[]) {
   if (customerIds.length === 0) return { regs: [] as any[], waits: [] as any[] };
   const { rows: regs } = await adminPool.query(
     `SELECT r.id, r.event_id, r.status, r.pay_at, r.group_size, r.amount_paid, r.reference_number, r.order_id,
-            r.hold_expires_at, r.created_at, r.cancelled_at, r.refund_amount, tt.name AS tier_name, tt.price AS tier_price,
+            r.hold_expires_at, r.created_at, r.cancelled_at, r.refund_amount, r.member_enrollment_id, e.fee_cents,
             o.status AS order_status, o.total_amount AS order_total, o.order_number
        FROM evt_registrations r
-       LEFT JOIN evt_ticket_tiers tt ON tt.id = r.ticket_tier_id
+       JOIN evt_events e ON e.id = r.event_id
        LEFT JOIN fin_orders o ON o.id = r.order_id
       WHERE r.customer_id = ANY($1) ${eventIds ? 'AND r.event_id = ANY($2)' : ''}
       ORDER BY r.created_at DESC`,
@@ -177,12 +162,9 @@ async function myRegistrations(customerIds: string[], eventIds?: string[]) {
   return { regs, waits };
 }
 
-function summary(e: any, tiers: any[], who: Standing) {
-  const own = tiers.filter((t) => t.event_id === e.id).map((t) => tierState(t, who));
-  // "From" is the lowest ticket this customer can choose (as in the approved canvas); when
-  // none is open to them, the lowest ticket of the event.
-  const open = own.filter((t) => t.available);
-  const prices = (open.length ? open : own).map((t) => t.price);
+function summary(e: any, who: Standing) {
+  const problem = whoCanRegisterProblem(e.who_can_register, who);
+  const fee = !e.is_free && e.fee_cents ? Number(e.fee_cents) : null;
   return {
     id: e.id, slug: e.slug, title: e.title, description: e.description,
     start_time: e.start_time, end_time: e.end_time, location_name: e.location_name, place_kind: e.place_kind, place_address: e.place_address,
@@ -191,8 +173,13 @@ function summary(e: any, tiers: any[], who: Standing) {
     is_free: e.is_free, registration_required: e.registration_required,
     // null: no limit on the number of people (criterion 6)
     capacity: e.capacity, places_left: e.capacity === null ? null : Math.max(e.capacity - Number(e.taken || 0), 0),
-    from_price: prices.length ? Math.min(...prices) : null,
-    tiers: own,
+    // The registration fee per person (design 6.9); null for a free event.
+    fee_cents: fee,
+    who_can_register: e.who_can_register || 'everyone',
+    can_register: !problem,
+    cannot_register_reason: problem?.message ?? null,
+    // A membership that includes event admission: the customer does not pay for themselves.
+    member_admission: !!fee && who.admitted,
   };
 }
 
@@ -201,9 +188,10 @@ function registrationView(r: any, event: { start_time: string; change_refund_unt
   const window = customerCancelWindow(settings, event.start_time, new Date(), event.change_refund_until);
   const paid = r.order_status === 'completed' || r.order_status === 'partially_refunded';
   return {
-    id: r.id, status: r.status, pay_at: r.pay_at, group_size: r.group_size, tier_name: r.tier_name,
+    id: r.id, status: r.status, pay_at: r.pay_at, group_size: r.group_size,
     reference_number: r.reference_number, order_number: r.order_number, paid,
-    amount: paid ? r.order_total : (r.tier_price || 0) * r.group_size,
+    member_admitted: !!r.member_enrollment_id,
+    amount: paid ? r.order_total : (r.fee_cents || 0) * chargedPeople(r.group_size, r.member_enrollment_id),
     awaiting_payment: r.status === 'pending' ? (r.pay_at === 'online' ? 'online' : 'reception') : null,
     hold_expires_at: r.status === 'pending' && r.pay_at === 'online' ? r.hold_expires_at : null,
     can_cancel: active && window.allowed,
@@ -221,7 +209,6 @@ export async function listForCustomer(tenantId: string, customerIds: string[]) {
   const events = await eventRows(
     `e.tenant_id = $1 AND e.status = 'published' AND e.start_time > NOW() AND e.deleted_at IS NULL
      AND e.business_id IN (SELECT business_id FROM cus_customers WHERE id = ANY($2::uuid[]))`, [tenantId, customerIds]);
-  const tiers = await tiersOf(events.map((e) => e.id));
   const { regs, waits } = await myRegistrations(customerIds, events.map((e) => e.id));
   const standing = new Map<string, Standing>();
   for (const hostId of new Set(events.map((e) => e.host_business_id).filter(Boolean))) {
@@ -231,27 +218,26 @@ export async function listForCustomer(tenantId: string, customerIds: string[]) {
     const mine = regs.find((r) => r.event_id === e.id && (r.status === 'confirmed' || r.status === 'pending'));
     const wait = waits.find((w) => w.event_id === e.id);
     return {
-      ...summary(e, tiers, standing.get(e.host_business_id) || { member: false, firstTime: false }),
+      ...summary(e, standing.get(e.host_business_id) || { member: false, firstTime: false, admitted: false }),
       my_status: mine ? (mine.status === 'pending' ? 'awaiting_payment' : 'registered') : wait ? 'waitlisted' : null,
     };
   });
 }
 
-/** One event as a customer sees it: tickets they can choose, totals with tax, and their own registration. */
+/** One event as a customer sees it: its fee, whether they may register, totals with tax, and their own registration. */
 export async function eventForCustomer(tenantId: string, eventId: string, customerIds: string[]) {
   await releaseExpiredOnlineHolds(eventId);
   const [e] = await eventRows(
     `e.tenant_id = $1 AND e.id = $2 AND e.status IN ('published', 'completed', 'cancelled') AND e.deleted_at IS NULL
      AND e.business_id IN (SELECT business_id FROM cus_customers WHERE id = ANY($3::uuid[]))`, [tenantId, eventId, customerIds]);
   if (!e) throw new CustomerEventError(msg('errors:customerEvents.eventNotFound'), 404, 'NOT_FOUND');
-  const tiers = await tiersOf([e.id]);
   const who = await standingAt(customerIds, e.host_business_id);
   const settings = await getCancelSettings(e.host_business_id, 'events');
   const { regs, waits } = await myRegistrations(customerIds, [e.id]);
   const taxRate = await hostTaxRate(e.id, e.host_business_id);
   const online = await canPayOnline(e.host_business_id);
   return {
-    ...summary(e, tiers, who),
+    ...summary(e, who),
     status: e.status,
     open_for_registration: e.status === 'published' && new Date(e.start_time) > new Date(),
     is_member: who.member,
@@ -359,42 +345,59 @@ export async function assertNotAlreadyRegistered(eventId: string, customerId: st
   }
 }
 
-/** Check a customer may register (and choose this ticket) for this event: open, eligible, on sale. A free event has no ticket (null). */
-export async function assertCustomerMayRegister(eventId: string, tierId: string | undefined, customerIds: string[]) {
-  const { rows } = await adminPool.query(`SELECT start_time, status, is_free FROM evt_events WHERE id = $1`, [eventId]);
-  if (!rows[0] || rows[0].status !== 'published') throw new CustomerEventError(msg('errors:customerEvents.thisEventIsNotOpenFor'), 409, 'CONFLICT');
-  if (new Date(rows[0].start_time) <= new Date()) throw new CustomerEventError(msg('errors:customerEvents.thisEventHasAlreadyStarted'), 409, 'CONFLICT');
-  if (!tierId && rows[0].is_free) return null;
-  if (!tierId) throw new CustomerEventError(msg('errors:customerEvents.chooseATicket'), 400);
-  const { rows: t } = await adminPool.query(`SELECT * FROM evt_ticket_tiers WHERE id = $1 AND event_id = $2`, [tierId, eventId]);
-  if (!t[0]) throw new CustomerEventError(msg('errors:customerEvents.ticketNotFound'), 404, 'NOT_FOUND');
-  const eligibility = t[0].eligibility_type || 'all';
-  if (!OFFERED_ELIGIBILITY.includes(eligibility)) throw new CustomerEventError(msg('errors:customerEvents.thisTicketIsNotAvailable'), 409, 'CONFLICT');
-  const now = new Date();
-  if (t[0].availability_start && new Date(t[0].availability_start) > now) throw new CustomerEventError(msg('errors:customerEvents.thisTicketIsNotOnSale'), 409, 'CONFLICT');
-  if (t[0].availability_end && new Date(t[0].availability_end) < now) throw new CustomerEventError(msg('errors:customerEvents.thisTicketIsNoLongerOn'), 409, 'CONFLICT');
-  if (eligibility === 'members_only' && !(await hasActiveMembership(customerIds, await hostBusinessId(eventId)))) {
-    throw new CustomerEventError(msg('errors:customerEvents.thisTicketIsForMembersOnly'), 403, 'MEMBERS_ONLY');
-  }
-  if (eligibility === 'first_time' && !(await isFirstTimeCustomer(customerIds, await hostBusinessId(eventId)))) {
-    throw new CustomerEventError(msg('errors:customerEvents.thisTicketIsForFirstTime'), 403, 'FIRST_TIME_ONLY');
-  }
-  return t[0];
+/** The event as a registration needs it: whether it is paid and its fee per person. */
+export interface RegistrationTerms { paid: boolean; feeCents: number }
+
+async function termsOf(eventId: string): Promise<{ status: string; start_time: string; is_free: boolean; fee_cents: number | null; who_can_register: string; business_id: string } | null> {
+  const { rows } = await adminPool.query(
+    `SELECT start_time, status, is_free, fee_cents, who_can_register, business_id FROM evt_events WHERE id = $1`, [eventId]);
+  return rows[0] ?? null;
+}
+
+/** A paid event: not free and with a registration fee above 0 (design 6.9). */
+export async function registrationTerms(eventId: string): Promise<RegistrationTerms> {
+  const e = await termsOf(eventId);
+  const feeCents = e && !e.is_free && e.fee_cents ? Number(e.fee_cents) : 0;
+  return { paid: feeCents > 0, feeCents };
 }
 
 /**
- * Sell the ticket of a registration in the hosting business: an open order with one
- * "event" line (quantity = places, taxed at the event's tax), linked to the registration.
+ * Check a customer may register themselves for this event: open, not started, and one of the
+ * people it is for (criterion 7: everyone, members, or first-time customers). Staff do not
+ * go through this check: they can register anyone of the business.
  */
-export async function createTicketOrder(registrationId: string, checkedOutBy: string) {
+export async function assertCustomerMayRegister(eventId: string, customerIds: string[]): Promise<void> {
+  const e = await termsOf(eventId);
+  if (!e || e.status !== 'published') throw new CustomerEventError(msg('errors:customerEvents.thisEventIsNotOpenFor'), 409, 'CONFLICT');
+  if (new Date(e.start_time) <= new Date()) throw new CustomerEventError(msg('errors:customerEvents.thisEventHasAlreadyStarted'), 409, 'CONFLICT');
+  if (e.who_can_register === 'everyone') return;
+  const who: Standing = {
+    member: e.who_can_register === 'members' ? await hasActiveMembership(customerIds, e.business_id) : false,
+    firstTime: e.who_can_register === 'first_time' ? await isFirstTimeCustomer(customerIds, e.business_id) : false,
+    admitted: false,
+  };
+  const problem = whoCanRegisterProblem(e.who_can_register, who);
+  if (problem) throw new CustomerEventError(problem.message, 403, problem.code);
+}
+
+/**
+ * The registration fee of a registration, sold by the hosting business: an open order with one
+ * "event" line (unit price the fee, quantity the people charged, taxed at the event's tax),
+ * linked to the registration. A member admitted by their membership is not charged.
+ */
+export async function createRegistrationOrder(registrationId: string, checkedOutBy: string) {
   const { rows } = await adminPool.query(
-    `SELECT r.id, r.event_id, r.customer_id, r.group_size, r.order_id, tt.name AS tier_name, tt.price, e.title
-       FROM evt_registrations r JOIN evt_ticket_tiers tt ON tt.id = r.ticket_tier_id JOIN evt_events e ON e.id = r.event_id
+    `SELECT r.id, r.event_id, r.customer_id, r.group_size, r.order_id, r.member_enrollment_id, e.fee_cents, e.is_free, e.title
+       FROM evt_registrations r JOIN evt_events e ON e.id = r.event_id
       WHERE r.id = $1`,
     [registrationId],
   );
   const r = rows[0];
   if (!r) throw new CustomerEventError(msg('errors:customerEvents.registrationNotFound'), 404, 'NOT_FOUND');
+  const people = chargedPeople(r.group_size, r.member_enrollment_id);
+  if (r.is_free || !r.fee_cents || people === 0) {
+    throw new CustomerEventError(msg('errors:customerEvents.thereIsNothingToPay'), 409, 'CONFLICT');
+  }
   const hostId = await hostBusinessId(r.event_id);
   if (!hostId) throw new CustomerEventError(msg('errors:customerEvents.thisEventHasNoHostingBusiness'), 409, 'CONFLICT');
   if (r.order_id) {
@@ -404,8 +407,8 @@ export async function createTicketOrder(registrationId: string, checkedOutBy: st
   const checkout = await import('./checkout.service');
   const order = await checkout.createOrder({ businessId: hostId, customerId: r.customer_id, checkedOutBy, notes: `Event: ${r.title}` });
   await checkout.addItem(order.id, {
-    itemType: 'event', itemId: r.event_id, itemName: r.title, variantName: r.tier_name,
-    quantity: r.group_size, unitPrice: r.price,
+    itemType: 'event', itemId: r.event_id, itemName: r.title, variantName: msg('email:event.registrationFee'),
+    quantity: people, unitPrice: Number(r.fee_cents),
   });
   await adminPool.query(`UPDATE evt_registrations SET order_id = $2 WHERE id = $1`, [registrationId, order.id]);
   return { orderId: order.id as string, hostId };
@@ -422,14 +425,13 @@ export type EventEmailKind = 'confirmed' | 'reserved' | 'cancelled';
 export async function queueEventEmail(registrationId: string, kind: EventEmailKind, refund?: { amount: number; to: 'card' | 'credit' } | null) {
   try {
     const { rows } = await adminPool.query(
-      `SELECT r.id, r.reference_number, r.group_size, r.customer_id, r.event_id, tt.name AS tier_name, tt.price,
+      `SELECT r.id, r.reference_number, r.group_size, r.customer_id, r.event_id, r.member_enrollment_id, e.is_free, e.fee_cents,
               o.total_amount, o.status AS order_status,
               e.title, e.start_time, e.end_time, COALESCE((SELECT name FROM sys_locations WHERE id = e.location_id), e.place_name) AS location_name,
               c.business_id, c.email, c.first_name, c.last_name, c.preferred_language
          FROM evt_registrations r
          JOIN evt_events e ON e.id = r.event_id
          JOIN cus_customers c ON c.id = r.customer_id
-         LEFT JOIN evt_ticket_tiers tt ON tt.id = r.ticket_tier_id
          LEFT JOIN fin_orders o ON o.id = r.order_id
         WHERE r.id = $1`,
       [registrationId],
@@ -447,7 +449,14 @@ export async function queueEventEmail(registrationId: string, kind: EventEmailKi
     const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, { timeZone: tz, ...o }).format(d);
     const start = new Date(r.start_time);
     const money = (c: number) => new Intl.NumberFormat(locale, { style: 'currency', currency }).format(c / 100);
-    const toPay = r.total_amount ?? (r.price || 0) * r.group_size;
+    const fee = !r.is_free && r.fee_cents ? Number(r.fee_cents) : 0;
+    const people = chargedPeople(r.group_size, r.member_enrollment_id);
+    const toPay = r.total_amount ?? fee * people;
+    // The registration fee and the people it is paid for; a member admitted by their membership says so.
+    const feeText = fee > 0
+      ? [people > 0 ? `${money(fee)}${people > 1 ? ` × ${people}` : ''}` : null,
+         r.member_enrollment_id ? msgIn(language, 'email:event.memberAdmission') : null].filter(Boolean).join(' + ')
+      : null;
     const { queueNotification } = await import('./booking-notifications.service');
     await queueNotification({
       businessId: r.business_id,
@@ -460,7 +469,7 @@ export async function queueEventEmail(registrationId: string, kind: EventEmailKi
         event_title: r.title,
         when_text: `${fmt(start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${fmt(start, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}–${fmt(new Date(r.end_time), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`,
         location: r.location_name || null,
-        ticket_text: `${r.tier_name || msgIn(language, 'email:event.ticket')}${r.group_size > 1 ? ` × ${r.group_size}` : ''}`,
+        fee_text: feeText,
         booking_reference: r.reference_number,
         amount_text: kind === 'reserved' && toPay > 0 ? msgIn(language, 'email:event.payAtReception', { amount: money(toPay) }) : null,
         refund_text: kind === 'cancelled' && refund && refund.amount > 0
@@ -473,7 +482,7 @@ export async function queueEventEmail(registrationId: string, kind: EventEmailKi
   }
 }
 
-/** Once the ticket's order is paid: the registration is confirmed and records what was paid. */
+/** Once the registration fee's order is paid: the registration is confirmed and records what was paid. */
 export async function markRegistrationPaid(registrationId: string) {
   const { rows } = await adminPool.query(
     `UPDATE evt_registrations r SET status = 'confirmed', hold_expires_at = NULL, amount_paid = o.total_amount

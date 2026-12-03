@@ -147,29 +147,30 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Tests: the Gym example (the Gym holds 10 across Personal Training and Private Gym Access; a trainer takes up to 3 at the same time; one Private Gym Access booking at a time); a service of each type without staff; every existing booking test still passing
 - [x] ✅ Verify stage 3 live with the owner (Dec 2026: the four Booking Types, the Gym example, events in a resource, the Month view)
 ### 6.4 Stage 4: Paying (criterion 9; design 6.9)
-- [ ] Migration 206: evt_events fee_cents (each paid event's fee from its lowest tier price, test data) and who_can_register (from its tiers' rule); mbr_plans includes_event_admission; evt_registrations member_enrollment_id; evt_ticket_tiers, the registrations' and waiting list's tier and evt_schedules tiers removed
-- [ ] Server: the registration fee on an event (create, change, publish needs a fee above 0, repeating sessions copy it, "this and later" changes it); the tier routes and service removed
-- [ ] Server: who can register (everyone, members, first-time) on the event: a customer who may not is told why; staff can still register them
-- [ ] Server: registering costs the fee × the people, less the member's own fee when their plan includes event admission; one order line; paid online, at reception or at Checkout; refunds as today
-- [ ] Server: checking in a registration with its fee unpaid opens Checkout; a member admitted by their membership is just checked in; promo codes on the event line
-- [ ] Server: the word "ticket" removed from messages and emails; the event email templates' placeholder becomes fee
-- [ ] Client: the event window's Registration fee field in place of ticket prices; who's coming shows paid, to pay or member
-- [ ] Client: Who can register as the first field of section 3, renamed Who, when and where
-- [ ] Client: the membership plan's "Includes event admission" checkbox
-- [ ] Client: the customer's event pages show the fee per person; no ticket choice
-- [ ] Tests: who can register (members, first-time, staff registering anyway); a fee for one and for a group; a member alone and in a group; paying at the door; a promo code on the event line; refunds; a repeating event's fee; publishing without a fee refused
-- [ ] Verify stage 4 live with the owner
+- [x] ✅ Migration 206: evt_events fee_cents (each paid event's fee from its lowest tier price, test data) and who_can_register (from its tiers' rule); mbr_plans includes_event_admission; evt_registrations member_enrollment_id; evt_ticket_tiers, the registrations' and waiting list's tier and evt_schedules tiers removed
+- [x] ✅ Server: the registration fee on an event (create, change, publish needs a fee above 0, repeating sessions copy it, "this and later" changes it); the tier routes and service removed
+- [x] ✅ Server: who can register (everyone, members, first-time) on the event: a customer who may not is told why; staff can still register them
+- [x] ✅ Server: registering costs the fee × the people, less the member's own fee when their plan includes event admission; one order line; paid online, at reception or at Checkout; refunds as today
+- [x] ✅ Server: checking in a registration with its fee unpaid opens Checkout; a member admitted by their membership is just checked in; promo codes on the event line
+- [x] ✅ Server: the word "ticket" removed from messages and emails; the event email templates' placeholder becomes fee
+- [x] ✅ Client: the event window's Registration fee field in place of ticket prices; who's coming shows paid, to pay or member
+- [x] ✅ Client: Who can register as the first field of section 3, renamed Who, when and where
+- [x] ✅ Client: the membership plan's "Includes event admission" checkbox
+- [x] ✅ Client: the customer's event pages show the fee per person; no ticket choice
+- [x] ✅ Tests: who can register (members, first-time, staff registering anyway); a fee for one and for a group; a member alone and in a group; paying at the door; a promo code on the event line; refunds; a repeating event's fee; publishing without a fee refused
+- [x] ✅ Verify stage 4 live with the owner
 ### 6.5 Stage 5: Running (criteria 17-20; design 6.10)
 - [ ] Server: today's registrations of events with check-in in the check-in screens, the kiosk and the customer's phone check-in, beside their appointments
 - [ ] Server: waiting list: when a place opens, the next person is offered it by email and in-app and their place held (a business setting, 4 hours by default); a job passes an offer not taken to the next person; the group size kept on the waiting-list entry
 - [ ] Server: a staff cancellation refunds through the same path as a customer's
 - [ ] Server: late-cancel and no-show rules for events (a fee, or keeping the pass or credit) as business settings beside the appointment ones; a job marks no-shows after an event with check-in ends, never for an event without check-in
 - [ ] Server: messages: confirmation on registering, reminders at the business's Appointment reminders times, and the change and cancellation notices, through the email queue with event email templates; the unfinished messages in event-communications.service.ts replaced
+- [ ] Server: the job that makes repeating events' sessions runs at each business's local night (its time zone), not once at 02:00 UTC; the event jobs of this stage follow the same timing
 - [ ] Client: check-in screens and kiosk list event places
 - [ ] Client: the waiting list in the event window shows offers and when they run out
 - [ ] Client: Business Settings: the event waiting-list hold and the late-cancel and no-show rules for events
 - [ ] Client: Business Setup → Templates: the event email templates (confirmation, reminder, change, cancellation, waiting-list offer)
-- [ ] Tests: check-in from each screen; an offer sent, held, passed on and taken; a staff cancellation refunded; late-cancel and no-show rules with a fee and with a pass; each message queued once, and never for an event without registration
+- [ ] Tests: check-in from each screen; an offer sent, held, passed on and taken; a staff cancellation refunded; late-cancel and no-show rules with a fee and with a pass; each message queued once, and never for an event without registration; the sessions job runs once per business at its local night, across time zones
 - [ ] Verify stage 5 live with the owner
 
 ### 6.6 Stage 6: Customers (criterion 21; design 6.11)

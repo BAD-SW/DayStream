@@ -29,12 +29,11 @@ export async function getEventReport(eventId: string) {
     [eventId],
   );
 
-  // Revenue (sum of tier prices for confirmed registrations)
+  // Revenue: what the registrations that hold or used a place have paid (design 6.9).
   const { rows: revenueRows } = await adminPool.query(
-    `SELECT COALESCE(SUM(tt.price * er.group_size), 0)::int AS total_revenue
+    `SELECT COALESCE(SUM(er.amount_paid), 0)::int AS total_revenue
      FROM evt_registrations er
-     JOIN evt_ticket_tiers tt ON tt.id = er.ticket_tier_id
-     WHERE er.event_id = $1 AND er.status = 'confirmed'`,
+     WHERE er.event_id = $1 AND er.status IN ('confirmed','no_show')`,
     [eventId],
   );
 
@@ -110,12 +109,11 @@ export async function getEventsSummary(tenantId: string, startDate: string, endD
   );
 
   const { rows: revenueRows } = await adminPool.query(
-    `SELECT COALESCE(SUM(tt.price * er.group_size), 0)::int AS total_revenue
+    `SELECT COALESCE(SUM(er.amount_paid), 0)::int AS total_revenue
      FROM evt_registrations er
      JOIN evt_events e ON e.id = er.event_id
-     JOIN evt_ticket_tiers tt ON tt.id = er.ticket_tier_id
      WHERE e.tenant_id = $1 AND e.start_time >= $2::timestamptz AND e.start_time <= $3::timestamptz
-       AND er.status = 'confirmed'`,
+       AND er.status IN ('confirmed','no_show')`,
     [tenantId, startDate, endDate],
   );
 
@@ -147,12 +145,9 @@ export async function exportAttendeeList(eventId: string) {
     `SELECT
        c.first_name, c.last_name, c.email, c.phone,
        er.reference_number, er.status, er.group_size,
-       er.checked_in_at,
-       tt.name AS ticket_tier,
-       tt.price AS ticket_price
+       er.checked_in_at, er.amount_paid, er.member_enrollment_id
      FROM evt_registrations er
      LEFT JOIN cus_customers c ON c.id = er.customer_id
-     LEFT JOIN evt_ticket_tiers tt ON tt.id = er.ticket_tier_id
      WHERE er.event_id = $1 AND er.status IN ('confirmed','no_show')
      ORDER BY c.last_name ASC, c.first_name ASC`,
     [eventId],
@@ -161,7 +156,7 @@ export async function exportAttendeeList(eventId: string) {
   const headers = [
     'First Name', 'Last Name', 'Email', 'Phone',
     'Reference', 'Status', 'Group Size', 'Checked In',
-    'Ticket Tier', 'Ticket Price',
+    'Paid', 'Membership',
   ];
 
   const csvRows = rows.map((r) => [
@@ -173,8 +168,8 @@ export async function exportAttendeeList(eventId: string) {
     r.status,
     r.group_size,
     r.checked_in_at ? new Date(r.checked_in_at).toISOString() : '',
-    r.ticket_tier || '',
-    r.ticket_price != null ? (r.ticket_price / 100).toFixed(2) : '',
+    r.amount_paid ? (r.amount_paid / 100).toFixed(2) : '',
+    r.member_enrollment_id ? 'Yes' : '',
   ]);
 
   return {

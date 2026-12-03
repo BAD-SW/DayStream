@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Schedule } from '../../api/events';
 import {
-  blankRepeat, repeatChanged, repeatFromSchedule, repeatProblem, repeatSummary, toRepeatInput, toScheduleTiers, weekdayOf,
+  blankRepeat, repeatChanged, repeatFromSchedule, repeatProblem, repeatSummary, toRepeatInput, weekdayOf,
 } from './repeatHelpers';
 
 const fmt = { days: (w: number[]) => w.join('+'), date: (d: string) => `<${d}>` };
@@ -77,17 +77,5 @@ describe('a schedule as the form', () => {
     expect(repeatChanged({ ...base, weekdays: [2] }, base)).toBe(true);
     expect(repeatChanged({ ...base, everyWeeks: '1' }, base)).toBe(true);
     expect(repeatChanged({ ...base, ends: 'never' }, base)).toBe(true);
-  });
-});
-
-describe('ticket prices for the sessions to come', () => {
-  it('sends names trimmed and quantities as a number or no limit', () => {
-    expect(toScheduleTiers([
-      { key: 'a', name: ' Standard ', price: 1500, quantity: '', unlimited: true, eligibility: 'all', sold: 0 },
-      { key: 'b', id: 'x', name: 'Members', price: 1000, quantity: '12', unlimited: false, eligibility: 'members_only', sold: 3 },
-    ])).toEqual([
-      { name: 'Standard', price: 1500, quantity_available: null, eligibility_type: 'all' },
-      { name: 'Members', price: 1000, quantity_available: 12, eligibility_type: 'members_only' },
-    ]);
   });
 });

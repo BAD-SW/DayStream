@@ -1,6 +1,4 @@
-import type { Ends, RepeatInput, Schedule, ScheduleTier } from '../../api/events';
-import { tierQuantity } from './eventHelpers';
-import type { TierRow } from './eventHelpers';
+import type { Ends, RepeatInput, Schedule } from '../../api/events';
 
 // Repeating events (spec 51, gap 6, stage 2; design 6.7): the form's repeat settings, what the server takes,
 // and the plain-words summary of a repeat.
@@ -85,9 +83,4 @@ export function repeatSummary(
     key: `repeat.summary.${weeks === 1 ? 'week' : 'weeks'}.${ends}`,
     values: { days: fmt.days(r.weekdays), weeks, count, date: r.ends === 'on' && r.ends_on ? fmt.date(r.ends_on) : '' },
   };
-}
-
-/** The ticket prices of the form as the server takes them for the sessions to come. */
-export function toScheduleTiers(rows: TierRow[]): ScheduleTier[] {
-  return rows.map((r) => ({ name: r.name.trim(), price: r.price, quantity_available: tierQuantity(r), eligibility_type: r.eligibility }));
 }

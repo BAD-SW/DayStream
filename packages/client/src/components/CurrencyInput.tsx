@@ -68,6 +68,8 @@ export function CurrencyInput({ value, onChange, style, placeholder, disabled, i
   return (
     <input
       id={id}
+      // An explicit type, so screens that style fields by type (input[type=text]) style this one too.
+      type="text"
       style={style}
       value={formatDisplay(value)}
       // Edits are driven by onKeyDown/onPaste (digit-shift formatting), not native typing, so

@@ -1,4 +1,4 @@
-import type { Clash, EventInput, TierEligibility } from '../../api/events';
+import type { Clash, EventInput } from '../../api/events';
 import { zonedParts, hhmm, toMin } from '../../utils/zonedTime';
 import { formatClockMinutes } from '../../utils/format';
 
@@ -107,17 +107,6 @@ export function diffInput(prev: EventInput, next: EventInput): EventInput {
   return out as EventInput;
 }
 
-export interface TierRow {
-  key: string; id?: string; name: string; price: number; quantity: string; unlimited: boolean;
-  eligibility: TierEligibility; sold: number;
-}
-
-/** A ticket quantity: null for "no limit", else a whole number of at least 1 (NaN-proof). */
-export function tierQuantity(row: Pick<TierRow, 'quantity' | 'unlimited'>): number | null {
-  if (row.unlimited) return null;
-  const n = Math.floor(Number(row.quantity));
-  return Number.isFinite(n) && n >= 1 ? n : null;
-}
 
 // ─── An event in a room takes at most what the room holds (owner, Dec 2026) ─────────────────
 

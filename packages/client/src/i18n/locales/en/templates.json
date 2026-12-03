@@ -382,9 +382,6 @@
   "placeholders.event_location.label": "Event Location",
   "placeholders.event_location.description": "Where the event is held.",
   "placeholders.event_location.sample": "Studio 2",
-  "placeholders.event_ticket.label": "Ticket",
-  "placeholders.event_ticket.description": "The ticket and how many people.",
-  "placeholders.event_ticket.sample": "Standard × 2",
   "types.event.registration_confirmed.placeholders.booking_reference.description": "The registration reference.",
   "types.event.registration_confirmed.placeholders.booking_reference.sample": "EVR-2026-0042",
   "types.event.registration_reserved.placeholders.booking_reference.description": "The registration reference.",
@@ -471,5 +468,8 @@
   "documents.sampleRow2": "Cold Plunge",
   "documents.colorPicker": "{{label}} picker",
   "documents.colorPresets": "{{label}} presets",
-  "documents.colorPlaceholder": "#RRGGBB (blank = default)"
+  "documents.colorPlaceholder": "#RRGGBB (blank = default)",
+  "placeholders.event_fee.label": "Registration Fee",
+  "placeholders.event_fee.description": "The registration fee and how many people it is paid for.",
+  "placeholders.event_fee.sample": "€20.00 × 2"
 }

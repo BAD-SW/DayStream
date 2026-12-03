@@ -5,7 +5,7 @@ import { msg } from '../i18n';
 /**
  * Add a customer to the waitlist for an event.
  */
-export async function addToWaitlist(eventId: string, customerId: string, ticketTierId?: string) {
+export async function addToWaitlist(eventId: string, customerId: string) {
   // Determine position (next in line)
   const { rows: posRows } = await adminPool.query(
     `SELECT COALESCE(MAX(position), 0) + 1 AS next_position
@@ -15,10 +15,10 @@ export async function addToWaitlist(eventId: string, customerId: string, ticketT
   const position = posRows[0].next_position;
 
   const { rows } = await adminPool.query(
-    `INSERT INTO evt_waitlist (event_id, customer_id, ticket_tier_id, position, status)
-     VALUES ($1, $2, $3, $4, 'waiting')
+    `INSERT INTO evt_waitlist (event_id, customer_id, position, status)
+     VALUES ($1, $2, $3, 'waiting')
      RETURNING *`,
-    [eventId, customerId, ticketTierId || null, position],
+    [eventId, customerId, position],
   );
 
   return rows[0];

@@ -21,11 +21,8 @@
 
 .dsa.evw .evw-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm) var(--space-md); align-items: start; }
 .dsa.evw .evw-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.dsa.evw .evw-grid-tier { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
 .dsa.evw .evw-narrow-field { max-width: 420px; }
 .dsa.evw .evw-narrow { max-width: 120px; }
-.dsa.evw .evw-tier { border: 1px solid var(--color-divider); border-radius: var(--radius-md); padding: var(--space-sm); }
-.dsa.evw .evw-tier-end { display: flex; gap: var(--space-sm); align-items: center; justify-content: flex-end; grid-column: 1 / -1; }
 
 .dsa.evw .evw-check { display: inline-flex; align-items: center; gap: var(--space-sm); min-height: 44px; font-size: var(--font-size-sm); cursor: pointer; }
 .dsa.evw .evw-check input { width: 20px; height: 20px; accent-color: var(--color-primary); flex-shrink: 0; }
@@ -100,7 +97,7 @@
 }
 
 @media (max-width: 860px) {
-  .dsa.evw .evw-grid, .dsa.evw .evw-grid2, .dsa.evw .evw-grid-tier { grid-template-columns: 1fr; }
+  .dsa.evw .evw-grid, .dsa.evw .evw-grid2 { grid-template-columns: 1fr; }
   .dsa.evw .evw-staffrow { grid-template-columns: 1fr; }
   .dsa.evw .evw-bar { grid-template-columns: 1fr; }
   .dsa.evw .evw-item { grid-template-columns: 1fr; }

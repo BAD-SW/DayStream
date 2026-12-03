@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { adminPool } from '../db/pool';
 import { promoteFromWaitlist } from './event-waitlist.service';
 import { logAudit } from './audit.service';
@@ -6,11 +7,10 @@ import { msg } from '../i18n';
 
 interface RegisterInput {
   customerId: string;
-  ticketTierId?: string;
-  attendeeInfo?: Record<string, any>;
+  attendeeInfo?: Record<string, unknown>;
   groupSize?: number;
   /**
-   * How a paid ticket is paid (THE-20): 'online' holds the place for a few minutes while the
+   * How a registration fee is paid (THE-20): 'online' holds the place for a few minutes while the
    * card is confirmed; 'reception' holds it until the event starts. Default 'reception'.
    */
   payAt?: 'online' | 'reception';
@@ -41,8 +41,29 @@ export function generateReferenceNumber(): string {
   return `EVT-${timestamp}-${random}`;
 }
 
+/** People a registration pays for: all of them, less the member admitted by their membership. */
+export function chargedPeople(groupSize: number, memberEnrollmentId: string | null | undefined): number {
+  return Math.max(groupSize - (memberEnrollmentId ? 1 : 0), 0);
+}
+
 /**
- * Register for an event. A free ticket is confirmed at once. A paid ticket is 'pending'
+ * The customer's active enrollment, at the event's business, in a plan that includes event
+ * admission (design 6.9); null when they have none.
+ */
+export async function admissionEnrollment(
+  db: Pick<PoolClient, 'query'>, customerId: string, businessId: string,
+): Promise<string | null> {
+  const { rows } = await db.query(
+    `SELECT en.id FROM mbr_enrollments en JOIN mbr_plans p ON p.id = en.plan_id
+      WHERE en.customer_id = $1 AND en.business_id = $2 AND en.status = 'active' AND p.includes_event_admission = true
+      ORDER BY en.created_at ASC LIMIT 1`,
+    [customerId, businessId],
+  );
+  return (rows[0]?.id as string | undefined) ?? null;
+}
+
+/**
+ * Register for an event. A free registration is confirmed at once. One with a fee to pay is 'pending'
  * until it is paid: paying online holds the place for 10 minutes, paying at reception
  * holds it until the event starts. Places are counted by group size.
  */
@@ -77,37 +98,11 @@ export async function registerForEvent(
       throw new Error(msg('errors:eventRegistration.eventIsAtCapacity'));
     }
 
-    // A paid event is registered for with one of its prices (criterion 9).
-    if (!event.is_free && !input.ticketTierId) {
-      await client.query('ROLLBACK');
-      throw new Error(msg('errors:eventRegistration.chooseAPrice'));
-    }
-
-    // Check ticket tier availability if specified
-    let isFree = true;
-    if (input.ticketTierId) {
-      const { rows: tierRows } = await client.query(
-        `SELECT * FROM evt_ticket_tiers WHERE id = $1 AND event_id = $2 FOR UPDATE`,
-        [input.ticketTierId, eventId],
-      );
-      if (tierRows.length === 0) {
-        await client.query('ROLLBACK');
-        throw new Error(msg('errors:eventRegistration.ticketTierNotFound'));
-      }
-
-      const tier = tierRows[0];
-      isFree = tier.price === 0;
-
-      const { rows: soldRows } = await client.query(
-        `SELECT COALESCE(SUM(group_size), 0)::int AS sold FROM evt_registrations
-         WHERE ticket_tier_id = $1 AND ${HOLDS_PLACE}`,
-        [input.ticketTierId],
-      );
-      if (tier.quantity_available && soldRows[0].sold + groupSize > tier.quantity_available) {
-        await client.query('ROLLBACK');
-        throw new Error(msg('errors:eventRegistration.ticketTierSoldOut'));
-      }
-    }
+    // A paid event costs its registration fee per person (criterion 9; design 6.9). A member whose
+    // plan includes event admission does not pay for themselves; the people they bring do.
+    const paidEvent = !event.is_free && Number(event.fee_cents) > 0;
+    const memberEnrollmentId = paidEvent ? await admissionEnrollment(client, input.customerId, event.business_id) : null;
+    const isFree = !paidEvent || chargedPeople(groupSize, memberEnrollmentId) === 0;
 
     const referenceNumber = generateReferenceNumber();
     const status = isFree ? 'confirmed' : 'pending';
@@ -120,14 +115,14 @@ export async function registerForEvent(
     const checkedInNow = source === 'door' && event.check_in_required;
     const { rows } = await client.query(
       `INSERT INTO evt_registrations (
-         event_id, customer_id, ticket_tier_id, reference_number,
+         event_id, customer_id, member_enrollment_id, reference_number,
          status, group_size, attendee_info, hold_expires_at, pay_at, source, checked_in_at, check_in_method
        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        RETURNING *`,
       [
         eventId,
         input.customerId,
-        input.ticketTierId || null,
+        memberEnrollmentId,
         referenceNumber,
         status,
         groupSize,
@@ -253,10 +248,11 @@ export async function getRegistrations(eventId: string, filters: RegistrationFil
   const { rows } = await adminPool.query(
     `SELECT er.*,
             c.first_name, c.last_name, c.email,
-            tt.name AS tier_name, tt.price AS tier_price
+            e.fee_cents, o.status AS order_status
      FROM evt_registrations er
+     JOIN evt_events e ON e.id = er.event_id
      LEFT JOIN cus_customers c ON c.id = er.customer_id
-     LEFT JOIN evt_ticket_tiers tt ON tt.id = er.ticket_tier_id
+     LEFT JOIN fin_orders o ON o.id = er.order_id
      WHERE ${where}
      ORDER BY er.created_at DESC
      LIMIT $${idx++} OFFSET $${idx++}`,

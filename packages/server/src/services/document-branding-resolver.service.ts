@@ -251,7 +251,7 @@ export function buildTokenMap(
     event_name: str(data.event_title),
     event_when: str(data.when_text),
     event_location: str(data.location),
-    event_ticket: str(data.ticket_text),
+    event_fee: str(data.fee_text),
     event_payment_note: str(data.amount_text),
     event_refund_note: str(data.refund_text),
     // Task reminder.

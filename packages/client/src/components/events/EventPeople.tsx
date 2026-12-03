@@ -4,21 +4,24 @@ import { useTranslation } from 'react-i18next';
 import { askConfirm, showMessage } from '../../design-system/components/feedback/dialogs';
 import { Badge } from '../../design-system/components/data/Badge';
 import * as eventsApi from '../../api/events';
-import type { Event, Registration, TicketTier, WaitlistEntry } from '../../api/events';
+import type { Event, Registration, WaitlistEntry } from '../../api/events';
 import type { Customer } from '../../api/customers';
 import { formatCurrency } from '../../utils/currency';
 import { CustomerSearch, customerName } from './CustomerSearch';
 import { errorText } from './eventHelpers';
 
+/** People a registration pays for: all of them, less the member admitted by their membership (design 6.9). */
+const chargedPeople = (r: Registration) => Math.max(r.group_size - (r.member_enrollment_id ? 1 : 0), 0);
+
 const regName = (r: Registration) => `${r.first_name || ''} ${r.last_name || ''}`.trim() || r.email || '';
 
 /**
  * Who's coming (design 6.6): the registrations with their status, paid or not and check-in, registering a
- * customer, check-in (also by reference), taking payment, cancelling, transferring and exporting; for an event
+ * customer, check-in (also by reference; with the registration fee unpaid it opens Checkout), taking payment, cancelling, transferring and exporting; for an event
  * without registration a headcount and "Add a person"; and the waiting list.
  */
-export function EventPeople({ event, tiers, businessId, canAct, onChanged }: {
-  event: Event; tiers: TicketTier[]; businessId: string; canAct: boolean; onChanged: () => void;
+export function EventPeople({ event, businessId, canAct, onChanged }: {
+  event: Event; businessId: string; canAct: boolean; onChanged: () => void;
 }) {
   const { t } = useTranslation('events');
   const navigate = useNavigate();
@@ -85,7 +88,9 @@ export function EventPeople({ event, tiers, businessId, canAct, onChanged }: {
   const confirmWaiting = (w: WaitlistEntry) => run(async () => { await eventsApi.confirmWaitlist(w.id); }, t('people.confirmFailed'));
 
   const live = regs.filter((r) => r.status !== 'cancelled');
-  const priceOf = (r: Registration) => tiers.find((x) => x.id === r.ticket_tier_id)?.price ?? 0;
+  const paidEvent = !event.is_free && (event.fee_cents ?? 0) > 0;
+  /** What the registration costs: the fee for each person it pays for. */
+  const costOf = (r: Registration) => (event.fee_cents ?? 0) * chargedPeople(r);
 
   return (
     <div className="q-sec" id="event-people">
@@ -112,7 +117,7 @@ export function EventPeople({ event, tiers, businessId, canAct, onChanged }: {
         )}
 
         {adding && canAct && (
-          <AddPerson event={event} tiers={tiers} businessId={businessId} door={door}
+          <AddPerson event={event} businessId={businessId} door={door}
             onClose={() => setAdding(false)}
             onDone={async (text) => { setAdding(false); setMessage({ ok: true, text }); await changed(); }} />
         )}
@@ -136,19 +141,22 @@ export function EventPeople({ event, tiers, businessId, canAct, onChanged }: {
                 <li key={r.id} className="evw-item">
                   <div className="evw-item-main">
                     <b>{r.customer_id ? <Link to={`/customers/${r.customer_id}`}>{regName(r)}</Link> : regName(r)}</b>
-                    <small>{[r.reference_number, r.tier_name, r.group_size > 1 ? `× ${r.group_size}` : '', r.source === 'door' ? t('people.atDoor') : ''].filter(Boolean).join(' · ')}</small>
+                    <small>{[r.reference_number, r.group_size > 1 ? `× ${r.group_size}` : '', paidEvent && costOf(r) > 0 ? formatCurrency(costOf(r)) : '', r.source === 'door' ? t('people.atDoor') : ''].filter(Boolean).join(' · ')}</small>
                   </div>
                   <div className="evw-item-status">
                     <Badge variant={r.status === 'confirmed' || r.status === 'attended' ? 'success' : r.status === 'cancelled' ? 'error' : 'warning'}>
                       {t(`people.status.${r.status}`, { defaultValue: r.status.replace('_', ' ') })}
                     </Badge>
-                    {!event.is_free && r.status === 'confirmed' && <Badge variant="success">{priceOf(r) > 0 ? t('people.paid') : t('people.noCharge')}</Badge>}
-                    {!event.is_free && r.status === 'pending' && <Badge variant="warning">{r.pay_at === 'online' ? t('people.payingOnline') : t('people.payAtReception')}</Badge>}
+                    {paidEvent && r.member_enrollment_id && <Badge variant="info">{t('people.member')}</Badge>}
+                    {paidEvent && r.status === 'confirmed' && costOf(r) > 0 && <Badge variant="success">{t('people.paid')}</Badge>}
+                    {paidEvent && r.status === 'pending' && <Badge variant="warning">{r.pay_at === 'online' ? t('people.payingOnline') : t('people.toPay')}</Badge>}
                     {r.checked_in_at && <Badge variant="success">{t('people.checkedIn')}</Badge>}
                   </div>
                   {canAct && open && (
                     <div className="evw-item-actions">
                       {event.check_in_required && r.status === 'confirmed' && !r.checked_in_at && <button type="button" className="btn" onClick={() => checkIn(r)}>{t('people.checkIn')}</button>}
+                      {/* The registration fee is still to pay: checking in opens Checkout first (design 6.9). */}
+                      {event.check_in_required && r.status === 'pending' && r.pay_at !== 'online' && !r.checked_in_at && <button type="button" className="btn" onClick={() => takePayment(r)} title={t('people.checkInPayFirst')}>{t('people.checkIn')}</button>}
                       {r.status === 'pending' && r.pay_at !== 'online' && <button type="button" className="btn" onClick={() => takePayment(r)}>{t('people.takePayment')}</button>}
                       <button type="button" className="btn sec" onClick={() => { setTransferFor(transferFor === r.id ? null : r.id); setTransferTo(null); }} aria-expanded={transferFor === r.id}>{t('people.transfer')}</button>
                       <button type="button" className="btn sec danger" onClick={() => cancel(r)}>{t('people.cancelRegistration')}</button>
@@ -189,26 +197,24 @@ export function EventPeople({ event, tiers, businessId, canAct, onChanged }: {
   );
 }
 
-/** Register a customer (or add a person at the door): who, the ticket price when the event is paid, and how many. */
-function AddPerson({ event, tiers, businessId, door, onClose, onDone }: {
-  event: Event; tiers: TicketTier[]; businessId: string; door: boolean; onClose: () => void; onDone: (text: string) => Promise<void>;
+/** Register a customer (or add a person at the door): who and how many; a paid event shows its registration fee. */
+function AddPerson({ event, businessId, door, onClose, onDone }: {
+  event: Event; businessId: string; door: boolean; onClose: () => void; onDone: (text: string) => Promise<void>;
 }) {
   const { t } = useTranslation('events');
   const [customer, setCustomer] = useState<Customer | null>(null);
-  const [tierId, setTierId] = useState(tiers[0]?.id || '');
   const [size, setSize] = useState('1');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const paid = !event.is_free;
-  useEffect(() => { if (!tierId && tiers[0]) setTierId(tiers[0].id); }, [tiers, tierId]);
+  const paid = !event.is_free && (event.fee_cents ?? 0) > 0;
   const groupSize = Math.max(1, Math.floor(Number(size)) || 1);
-  const ready = !!customer && (!paid || !!tierId);
+  const ready = !!customer;
   const submit = async () => {
     if (!customer) return;
     setBusy(true); setError('');
     try {
       const out = await eventsApi.registerForEvent(event.id, {
-        customer_id: customer.id, ticket_tier_id: paid ? tierId : undefined, group_size: groupSize, ...(door ? { source: 'door' as const } : {}),
+        customer_id: customer.id, group_size: groupSize, ...(door ? { source: 'door' as const } : {}),
       });
       await onDone(out.waitlisted ? t('people.addedToWaitlist', { name: customerName(customer) }) : t(door ? 'people.addedDoor' : 'people.registeredName', { name: customerName(customer) }));
     } catch (err: unknown) { setError(errorText(err, t('people.registerFailed'))); }
@@ -224,16 +230,7 @@ function AddPerson({ event, tiers, businessId, door, onClose, onDone }: {
           <button type="button" className="mk-x" onClick={() => setCustomer(null)} aria-label={t('people.changeCustomer')}>×</button>
         </div>
       ) : <CustomerSearch businessId={businessId} label={t('people.customer')} onPick={setCustomer} autoFocus />}
-      {paid && (
-        <div className="mk-f">
-          <div className="mk-l">{t('people.ticketPrice')}</div>
-          {tiers.length === 0 ? <p className="mk-warn">{t('people.noTiers')}</p> : (
-            <select value={tierId} onChange={(e) => setTierId(e.target.value)} aria-label={t('people.ticketPrice')}>
-              {tiers.map((x) => <option key={x.id} value={x.id}>{x.name} · {formatCurrency(x.price)}</option>)}
-            </select>
-          )}
-        </div>
-      )}
+      {paid && <p className="mk-hint">{t('people.feeEach', { amount: formatCurrency(event.fee_cents ?? 0), total: formatCurrency((event.fee_cents ?? 0) * groupSize) })} {t('people.memberAdmissionHint')}</p>}
       <div className="mk-f">
         <div className="mk-l">{t('people.groupSize')}</div>
         <input type="number" min={1} value={size} onChange={(e) => setSize(e.target.value)} aria-label={t('people.groupSize')} className="evw-narrow" />

@@ -39,7 +39,7 @@ const DEFERRED_ITEM_TYPES = ['membership', 'package'];
  * Which line types can be refunded through the order-refund flow.
  *   - product     : a returnable good.
  *   - no_show_fee : a penalty that may be waived for extenuating circumstances.
- *   - event       : an event ticket, refunded when the registration is cancelled (THE-20).
+ *   - event       : an event registration fee, refunded when the registration is cancelled (THE-20).
  * Everything else is deliberately NOT refundable here:
  *   - service     : once delivered it's not returned — dissatisfaction is handled
  *                   with a discount, not a refund.

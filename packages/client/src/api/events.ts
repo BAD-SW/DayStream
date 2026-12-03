@@ -20,6 +20,9 @@ export interface Event {
   /** null: no limit on the number of people. */
   capacity: number | null;
   registration_required: boolean; check_in_required: boolean; is_free: boolean;
+  /** The registration fee per person, in cents; null for a free event. */
+  fee_cents: number | null;
+  who_can_register: WhoCanRegister;
   /** People counted at an event without registration. */
   headcount: number | null;
   status: EventStatus;
@@ -36,6 +39,9 @@ export interface Event {
   /** Changed, cancelled or deleted on its own: later schedule changes leave it. */
   changed_from_schedule: boolean;
 }
+
+/** Who may register themselves: everyone, members (an active membership at the business), or first-time customers. */
+export type WhoCanRegister = 'everyone' | 'members' | 'first_time';
 
 /** What an event clashes with (a warning; the event is saved anyway). */
 export interface Clash {
@@ -56,6 +62,7 @@ export interface EventInput {
   start_time?: string; end_time?: string;
   place_kind?: PlaceKind; location_id?: string | null; place_name?: string | null; place_address?: string | null;
   capacity?: number | null; registration_required?: boolean; check_in_required?: boolean; is_free?: boolean;
+  fee_cents?: number | null; who_can_register?: WhoCanRegister;
   tax_category_id?: string | null; cover_image_path?: string | null; tags?: string[] | null; cancellation_policy?: string | null;
   staff?: Array<{ user_id: string; role?: 'lead' | 'assistant' }>;
   resource_ids?: string[];
@@ -95,7 +102,6 @@ export interface RepeatInput {
   ends_on?: string | null;
   ends_after?: number | null;
 }
-export interface ScheduleTier { name: string; description?: string | null; price: number; quantity_available?: number | null; eligibility_type?: TierEligibility }
 export interface ScheduleSession {
   id: string; occurs_on: string; start_time: string; end_time: string; status: EventStatus;
   changed_from_schedule: boolean; deleted: boolean; registered: number;
@@ -106,7 +112,6 @@ export interface Schedule {
   /** "HH:MM" in the business's time zone */
   start_time: string; duration_minutes: number;
   made_until: string | null; publish: boolean; status: 'active' | 'ended' | 'cancelled';
-  tiers: ScheduleTier[];
   sessions: ScheduleSession[];
 }
 export interface SessionClashes { event_id: string; occurs_on: string; clashes: Clash[] }
@@ -119,8 +124,8 @@ export async function previewSchedule(data: {
 }): Promise<{ sessions: SessionPreview[]; more: boolean }> {
   const res = await apiClient.post('/v1/events/schedules/preview', data); return res.data.data;
 }
-/** Make a saved event repeat (it becomes the first session; its ticket prices are copied), or repeat the details given. */
-export async function createSchedule(data: { from_event_id: string; repeat: RepeatInput } | { event: EventInput; repeat: RepeatInput; tiers?: ScheduleTier[] }): Promise<{
+/** Make a saved event repeat (it becomes the first session; its registration fee is copied), or repeat the details given. */
+export async function createSchedule(data: { from_event_id: string; repeat: RepeatInput } | { event: EventInput; repeat: RepeatInput }): Promise<{
   schedule: Schedule; first_event_id: string | null; clashes: SessionClashes[];
 }> {
   const res = await apiClient.post('/v1/events/schedules', data); return res.data.data;
@@ -137,8 +142,8 @@ export interface LaterChange {
   material_changes: SessionMaterialChange[];
   clashes: SessionClashes[];
 }
-/** Change this session and every later one; epeat changes the days, 	iers the ticket prices of the sessions to come. */
-export async function updateLaterSessions(id: string, data: EventInput & { repeat?: RepeatInput; tiers?: ScheduleTier[] }): Promise<LaterChange> {
+/** Change this session and every later one; `repeat` changes the days of the sessions to come. */
+export async function updateLaterSessions(id: string, data: EventInput & { repeat?: RepeatInput }): Promise<LaterChange> {
   const res = await apiClient.put(`/v1/events/${id}`, { ...data, scope: 'later' }); return res.data.data;
 }
 /** What an event at this time would clash with, before it is saved; `event_id` leaves the event itself out. */
@@ -162,8 +167,8 @@ export async function unpublishEvent(id: string, scope: Scope = 'this'): Promise
 export async function cancelEvent(id: string, scope: Scope = 'this'): Promise<Event & { cancelled?: number }> {
   const res = await apiClient.put(`/v1/events/${id}/cancel`, { scope }); return res.data.data;
 }
-/** What cancelling the event will do: registrations cancelled, paid tickets refunded (and where to). */
-export interface CancelPreview { status: string; registrations: number; waiting: number; paid_tickets: number; refund_amount: number; currency: string; refund_to: 'card' | 'credit'; /** Sessions cancelled (repeating events) */ sessions?: number }
+/** What cancelling the event will do: registrations cancelled, paid registrations refunded (and where to). */
+export interface CancelPreview { status: string; registrations: number; waiting: number; paid_registrations: number; refund_amount: number; currency: string; refund_to: 'card' | 'credit'; /** Sessions cancelled (repeating events) */ sessions?: number }
 export async function getCancelPreview(id: string, scope: Scope = 'this'): Promise<CancelPreview> {
   const res = await apiClient.get(`/v1/events/${id}/cancel-preview`, { params: { scope } }); return res.data.data;
 }
@@ -209,31 +214,14 @@ export async function updateEventCategory(id: string, data: { name?: string; des
   const res = await apiClient.put(`/v1/events/categories/${id}`, data); return res.data.data;
 }
 
-// ── Ticket prices ────────────────────────────────────────────────────────────
-
-export type TierEligibility = 'all' | 'members_only' | 'first_time';
-export interface TicketTier {
-  id: string; event_id: string; name: string; description: string | null;
-  /** cents */
-  price: number; quantity_available: number | null; sold_count: number; eligibility_type: TierEligibility;
-}
-export async function getTiers(eventId: string): Promise<TicketTier[]> {
-  const res = await apiClient.get(`/v1/events/${eventId}/tickets`); return res.data.data;
-}
-export async function createTier(eventId: string, data: { name: string; price: number; quantity_available?: number | null; eligibility_type?: TierEligibility }): Promise<TicketTier> {
-  const res = await apiClient.post(`/v1/events/${eventId}/tickets`, data); return res.data.data;
-}
-export async function updateTier(eventId: string, tierId: string, data: { name?: string; price?: number; quantity_available?: number | null }): Promise<TicketTier> {
-  const res = await apiClient.put(`/v1/events/${eventId}/tickets/${tierId}`, data); return res.data.data;
-}
-export async function deleteTier(eventId: string, tierId: string): Promise<void> {
-  await apiClient.delete(`/v1/events/${eventId}/tickets/${tierId}`);
-}
-
 // ── Who's coming ─────────────────────────────────────────────────────────────
 
 export interface Registration {
-  id: string; event_id: string; customer_id: string; ticket_tier_id: string | null; tier_name: string | null;
+  id: string; event_id: string; customer_id: string;
+  /** The membership that admits the customer (a plan that includes event admission); they do not pay for themselves. */
+  member_enrollment_id: string | null;
+  /** The event's registration fee per person (cents), the fee's order status and what was paid. */
+  fee_cents: number | null; order_status: string | null; amount_paid: number;
   status: 'pending' | 'confirmed' | 'cancelled' | 'attended' | 'no_show' | string;
   reference_number: string; group_size: number; pay_at: 'online' | 'reception' | null;
   /** 'door': recorded at the door of an event without registration. */
@@ -246,7 +234,7 @@ export async function getRegistrations(eventId: string, params?: { status?: stri
 }
 /** Staff register a customer of the event's business; 202 with `waitlisted` when the event is full. */
 export async function registerForEvent(eventId: string, data: {
-  customer_id: string; ticket_tier_id?: string | null; group_size?: number; pay_at?: 'online' | 'reception'; source?: 'registered' | 'door';
+  customer_id: string; group_size?: number; pay_at?: 'online' | 'reception'; source?: 'registered' | 'door';
 }): Promise<Registration & { waitlisted?: boolean; position?: number; payment?: OnlinePayment }> {
   const res = await apiClient.post(`/v1/events/${eventId}/register`, data); return res.data.data;
 }
@@ -268,7 +256,7 @@ export async function exportAttendees(eventId: string): Promise<Blob> {
   const res = await apiClient.get(`/v1/events/${eventId}/attendees/export`, { responseType: 'blob' });
   return res.data;
 }
-/** Reception: open the ticket's order so it can be paid through checkout. */
+/** Reception: open the registration fee's order so it can be paid through Checkout. */
 export async function openRegistrationCheckout(registrationId: string): Promise<{ order_id: string; business_id: string }> {
   const res = await apiClient.post(`/v1/events/registrations/${registrationId}/checkout`);
   return res.data.data;
@@ -306,10 +294,6 @@ export async function getEventReport(eventId: string): Promise<EventReport> {
 
 // ── Events for customers (THE-20) ────────────────────────────────────────────
 
-export interface CustomerTier {
-  id: string; name: string; description: string | null; price: number; eligibility: string;
-  places_left: number | null; available: boolean; unavailable_reason: string | null;
-}
 export interface CustomerEventSummary {
   id: string; slug: string; title: string; description: string | null;
   start_time: string; end_time: string;
@@ -320,11 +304,19 @@ export interface CustomerEventSummary {
   /** null: no limit. */
   capacity: number | null; places_left: number | null;
   is_free: boolean; registration_required: boolean;
-  from_price: number | null; tiers: CustomerTier[];
+  /** The registration fee per person (cents); null for a free event. */
+  fee_cents: number | null;
+  who_can_register: WhoCanRegister;
+  /** Whether this customer may register themselves, and why not. */
+  can_register: boolean; cannot_register_reason: string | null;
+  /** Their membership includes event admission: they do not pay for themselves. */
+  member_admission: boolean;
   my_status?: 'registered' | 'awaiting_payment' | 'waitlisted' | null;
 }
 export interface CustomerRegistration {
-  id: string; status: string; pay_at: 'online' | 'reception' | null; group_size: number; tier_name: string | null;
+  id: string; status: string; pay_at: 'online' | 'reception' | null; group_size: number;
+  /** Admitted by their membership: they do not pay for themselves. */
+  member_admitted: boolean;
   reference_number: string; order_number: string | null; paid: boolean; amount: number;
   awaiting_payment: 'online' | 'reception' | null; hold_expires_at: string | null;
   can_cancel: boolean; cancel_until: string | null; cancel_blocked_reason: string | null; refund_to: 'card' | 'credit' | null;

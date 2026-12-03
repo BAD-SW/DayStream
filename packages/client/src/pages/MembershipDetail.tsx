@@ -32,6 +32,8 @@ interface MembershipPlan {
   discount_services_pct: number;
   discount_merchandise_pct: number;
   display_order: number;
+  /** Members register for the business's paid events without paying for themselves. */
+  includes_event_admission?: boolean;
   active_enrollments: number;
   created_at: string;
 }
@@ -144,6 +146,7 @@ function PlanForm({ plan, businessId, onUpdate }: { plan: MembershipPlan; busine
     discount_merchandise_pct: p.discount_merchandise_pct,
     is_taxable: (p as any).is_taxable || false,
     tax_category_id: (p as any).tax_category_id || '',
+    includes_event_admission: p.includes_event_admission === true,
   });
   const draft = useDraft('plan-details', t('membershipDetail.draftName'), fromPlan(plan), async (form) => {
     const res = await apiClient.put(`/v1/memberships/plans/${plan.id}?business_id=${businessId}`, form);
@@ -227,6 +230,14 @@ function PlanForm({ plan, businessId, onUpdate }: { plan: MembershipPlan; busine
               <option value="">{t('serviceDetail.noTax')}</option>
               {taxCategories.map((tc: any) => <option key={tc.id} value={tc.id}>{tc.name} ({formatNumber(tc.rate / 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%)</option>)}
             </select>
+          </div>
+          {/* Spec 51, gap 6, stage 4: members of this plan register for the business's paid events without paying for themselves. */}
+          <div style={{ ...styles.formGroup, gridColumn: '1 / -1' }}>
+            <label style={{ display: 'flex', gap: 'var(--space-sm)', alignItems: 'center', cursor: 'pointer', ...mark('includes_event_admission') }}>
+              <input type="checkbox" checked={form.includes_event_admission} onChange={(e) => setForm({ ...form, includes_event_admission: e.target.checked })} aria-describedby="plan-event-admission-hint" />
+              <span>{t('membershipDetail.includesEventAdmission')}</span>
+            </label>
+            <span id="plan-event-admission-hint" style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-secondary)' }}>{t('membershipDetail.includesEventAdmissionHint')}</span>
           </div>
           <div style={{ ...styles.formGroup, gridColumn: '1 / -1' }}>
             <label style={styles.label}>{t('shared.shortDescription')}</label>

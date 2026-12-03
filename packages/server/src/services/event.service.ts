@@ -24,6 +24,8 @@ export class EventChangeError extends Error {
 }
 
 export type PlaceKind = 'location' | 'outside';
+export type WhoCanRegister = 'everyone' | 'members' | 'first_time';
+const WHO_CAN_REGISTER: WhoCanRegister[] = ['everyone', 'members', 'first_time'];
 export interface EventStaffInput { user_id: string; role?: 'lead' | 'assistant' }
 
 export interface EventInput {
@@ -42,6 +44,10 @@ export interface EventInput {
   /** Left out: on when registration or payment is required (criterion 8). */
   check_in_required?: boolean;
   is_free?: boolean;
+  /** The registration fee per person, in cents (a paid event; stage 4). */
+  fee_cents?: number | null;
+  /** Who can register: everyone, members (an active membership at the business) or first-time customers. */
+  who_can_register?: WhoCanRegister;
   tax_category_id?: string | null;
   cover_image_path?: string | null;
   tags?: string[] | null;
@@ -99,7 +105,14 @@ export async function resolveSettings(businessId: string, input: EventInput, cur
     registration_required: pick('registration_required', current?.registration_required ?? true) as boolean,
     is_free: pick('is_free', current?.is_free ?? true) as boolean,
     check_in_required: input.check_in_required as boolean | undefined,
+    fee_cents: pick('fee_cents', current?.fee_cents ?? null) as number | null,
+    who_can_register: pick('who_can_register', current?.who_can_register ?? 'everyone') as WhoCanRegister,
   };
+  // A paid event charges one registration fee per person (stage 4); a free one has none. A paid draft may
+  // be saved without its fee, but cannot be published without it.
+  if (s.is_free) s.fee_cents = null;
+  else if (s.fee_cents !== null && s.fee_cents !== undefined && (!Number.isInteger(Number(s.fee_cents)) || Number(s.fee_cents) < 1)) throw new EventChangeError(msg('errors:event.feeInvalid'));
+  if (!WHO_CAN_REGISTER.includes(s.who_can_register)) throw new EventChangeError(msg('errors:event.whoCanRegisterInvalid'));
   if (!s.title) throw new EventChangeError(msg('errors:event.titleRequired'));
   if (!s.start_time || !s.end_time) throw new EventChangeError(msg('errors:event.timesRequired'));
   if (!(new Date(s.end_time) > new Date(s.start_time))) throw new EventChangeError(msg('errors:event.theEventMustEndAfterIt'));
@@ -196,13 +209,13 @@ export async function insertEvent(
        tenant_id, business_id, category_id, title, slug, description, start_time, end_time,
        place_kind, location_id, place_name, place_address, capacity,
        registration_required, check_in_required, is_free, tax_category_id, cover_image_path, tags,
-       cancellation_policy, created_by, status, schedule_id, occurs_on
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24) RETURNING id`,
+       cancellation_policy, created_by, status, schedule_id, occurs_on, fee_cents, who_can_register
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING id`,
     [tenantId, businessId, input.category_id || null, s.title, `${generateSlug(s.title)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
       input.description || null, s.start_time, s.end_time, s.place_kind, s.location_id, s.place_name, s.place_address,
       s.capacity, s.registration_required, s.check_in_required, s.is_free, input.tax_category_id || null,
       input.cover_image_path || null, input.tags || null, input.cancellation_policy || null, userId,
-      session?.status ?? 'draft', session?.scheduleId ?? null, session?.occursOn ?? null]);
+      session?.status ?? 'draft', session?.scheduleId ?? null, session?.occursOn ?? null, s.fee_cents ?? null, s.who_can_register]);
   const id = rows[0].id as string;
   if (input.staff?.length) await writeStaff(client, tenantId, businessId, id, input.staff);
   if (s.place_kind === 'location' && input.resource_ids?.length) await writeResources(client, tenantId, businessId, id, input.resource_ids);
@@ -309,6 +322,7 @@ export async function updateEvent(id: string, tenantId: string, businessId: stri
     title: s.title, start_time: s.start_time, end_time: s.end_time, place_kind: s.place_kind, location_id: s.location_id,
     place_name: s.place_name, place_address: s.place_address, capacity: s.capacity,
     registration_required: s.registration_required, check_in_required: s.check_in_required, is_free: s.is_free,
+    fee_cents: s.fee_cents ?? null, who_can_register: s.who_can_register,
   };
   for (const k of ['description', 'category_id', 'tax_category_id', 'cover_image_path', 'tags', 'cancellation_policy'] as const) {
     if (input[k] !== undefined) columns[k] = input[k] === '' ? null : input[k];
@@ -360,14 +374,12 @@ export async function unpublishEvent(id: string, tenantId: string, businessId: s
   return getEventById(id, businessId);
 }
 
-/** Publish an event: customers can see it (and register, when it takes registrations). A paid event needs a price. */
+/** Publish an event: customers can see it (and register, when it takes registrations). A paid event needs its registration fee. */
 export async function publishEvent(id: string, tenantId: string, businessId: string, userId?: string) {
   const ev = await getEventById(id, businessId);
   if (!ev) throw new EventChangeError(msg('errors:event.eventNotFound'), 404, 'NOT_FOUND');
-  if (!ev.is_free) {
-    const { rows: tiers } = await adminPool.query('SELECT 1 FROM evt_ticket_tiers WHERE event_id = $1 LIMIT 1', [id]);
-    if (tiers.length === 0) throw new EventChangeError(msg('errors:event.addAtLeastOneTicketIt'));
-  }
+  // A paid event needs its registration fee before customers can see it (stage 4).
+  if (!ev.is_free && !(Number(ev.fee_cents) > 0)) throw new EventChangeError(msg('errors:event.addTheRegistrationFee'));
   const { rows } = await adminPool.query(
     `UPDATE evt_events SET status = 'published', updated_at = NOW() WHERE id = $1 AND business_id = $2 AND status = 'draft' RETURNING id`, [id, businessId]);
   if (!rows[0]) throw new EventChangeError(msg('errors:event.eventNotFoundOrNotIn'));
@@ -377,7 +389,7 @@ export async function publishEvent(id: string, tenantId: string, businessId: str
 
 /**
  * What cancelling an event will do (David, 2026-10-29), shown before the person confirms: how many
- * registrations are cancelled, how many paid tickets are refunded and for how much, where the money
+ * registrations are cancelled, how many paid registrations are refunded and for how much, where the money
  * goes (the business's event setting: card or account credit), and how many leave the waiting list.
  */
 export async function cancelPreview(id: string, businessId: string) {
@@ -386,9 +398,9 @@ export async function cancelPreview(id: string, businessId: string) {
   const { rows: [counts] } = await adminPool.query(
     `SELECT (SELECT COUNT(*)::int FROM evt_registrations WHERE event_id = $1 AND status IN ('confirmed', 'pending')) AS registrations,
             (SELECT COUNT(*)::int FROM evt_waitlist WHERE event_id = $1 AND status IN ('waiting', 'notified')) AS waiting`, [id]);
-  // Paid = the ticket's order is completed (or partly refunded) and still has event lines to refund.
+  // Paid = the registration fee's order is completed (or partly refunded) and still has event lines to refund.
   const { rows: paid } = await adminPool.query(
-    `SELECT COUNT(DISTINCT r.id)::int AS tickets, COALESCE(SUM(oi.line_left), 0)::int AS amount, MAX(b.currency) AS currency
+    `SELECT COUNT(DISTINCT r.id)::int AS paid, COALESCE(SUM(oi.line_left), 0)::int AS amount, MAX(b.currency) AS currency
        FROM evt_registrations r
        JOIN fin_orders o ON o.id = r.order_id AND o.status IN ('completed', 'partially_refunded')
        LEFT JOIN sys_businesses b ON b.id = o.business_id
@@ -401,7 +413,7 @@ export async function cancelPreview(id: string, businessId: string) {
   const settings = await getCancelSettings(businessId, 'events');
   return {
     status: ev[0].status, registrations: counts.registrations, waiting: counts.waiting,
-    paid_tickets: paid[0]?.tickets || 0, refund_amount: paid[0]?.amount || 0, currency: paid[0]?.currency || 'EUR',
+    paid_registrations: paid[0]?.paid || 0, refund_amount: paid[0]?.amount || 0, currency: paid[0]?.currency || 'EUR',
     refund_to: settings?.cancel_refund_to === 'credit' ? 'credit' : 'card',
   };
 }

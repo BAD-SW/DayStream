@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { applyDisplayFormats } from '../../utils/displayFormats';
 import type { Clash } from '../../api/events';
 import {
-  changedGroups, checkInState, clashMessage, diffInput, errorText, fitToRoom, fromWallMinutes, roomLimit, shiftEnd, tierQuantity, wallMinutes,
+  changedGroups, checkInState, clashMessage, diffInput, errorText, fitToRoom, fromWallMinutes, roomLimit, shiftEnd, wallMinutes,
 } from './eventHelpers';
 
 describe('check-in rule (criterion 8)', () => {
@@ -67,11 +67,6 @@ describe('saving', () => {
   it('sends only the fields that changed', () => {
     expect(diffInput({ title: 'A', capacity: 10, staff: [{ user_id: 'u1' }] }, { title: 'B', capacity: 10, staff: [{ user_id: 'u1' }] })).toEqual({ title: 'B' });
     expect(diffInput({ capacity: 10 }, { capacity: null })).toEqual({ capacity: null });
-  });
-  it('turns a ticket quantity into a number or no limit', () => {
-    expect(tierQuantity({ quantity: '12', unlimited: false })).toBe(12);
-    expect(tierQuantity({ quantity: '12', unlimited: true })).toBeNull();
-    expect(tierQuantity({ quantity: 'abc', unlimited: false })).toBeNull();
   });
   it('reads the server message out of an error, else the fallback', () => {
     expect(errorText({ response: { data: { error: 'Nope' } } }, 'fallback')).toBe('Nope');

@@ -30,7 +30,6 @@ export function CustomerEventDetail() {
   const [ev, setEv] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tierId, setTierId] = useState('');
   const [people, setPeople] = useState(1);
   const [payAt, setPayAt] = useState<'online' | 'reception'>('online');
   const [busy, setBusy] = useState(false);
@@ -44,8 +43,6 @@ export function CustomerEventDetail() {
     try {
       const data = await eventsApi.getCustomerEvent(id);
       setEv(data);
-      const first = data.tiers.find((x) => x.available);
-      setTierId((cur) => (cur && data.tiers.some((x) => x.id === cur && x.available) ? cur : first?.id || ''));
       if (!data.pay_options.online) setPayAt('reception');
     } catch (e: unknown) { setError(errorText(e, t('eventDetail.loadFailed'))); }
     finally { setLoading(false); }
@@ -58,27 +55,27 @@ export function CustomerEventDetail() {
   const tz = ev.timezone;
   const s = eventDateParts(ev.start_time, tz);
   const e = eventDateParts(ev.end_time, tz);
-  const tier = ev.tiers.find((x) => x.id === tierId);
-  const paid = !ev.is_free && !!tier && tier.price > 0;
-  const subtotal = (tier?.price || 0) * people;
+  // The registration fee for each person (design 6.9); a member whose plan includes event admission does not pay for themselves.
+  const fee = !ev.is_free && ev.fee_cents ? ev.fee_cents : 0;
+  const charged = Math.max(people - (ev.member_admission ? 1 : 0), 0);
+  const subtotal = fee * charged;
+  const paid = subtotal > 0;
   const tax = paid ? Math.round(subtotal * ev.tax_rate / 10000) : 0;
   const full = ev.places_left !== null && ev.places_left <= 0;
-  const maxPeople = Math.max(1, Math.min(10, full || ev.places_left === null ? 10 : ev.places_left, tier?.places_left ?? 10));
+  const maxPeople = Math.max(1, Math.min(10, full || ev.places_left === null ? 10 : ev.places_left));
   const active = ev.my_registrations.filter((r) => r.status === 'confirmed' || r.status === 'pending');
   const waiting = ev.my_waitlist[0];
 
   // My own customer record for registering: the API resolves the person's record at the
   // hosting business; the one sent is the person's record at their own business.
-  // A free event has no tickets: it registers without a ticket_tier_id.
-  const needsTier = !(ev.is_free && ev.tiers.length === 0);
   const register = async () => {
-    if (needsTier && !tier) return;
+    if (!ev.can_register) return;
     setBusy(true); setError('');
     try {
       const me = await apiClient.get('/v1/profile/customer');
       const customerId = me.data.data?.id;
       const out = await eventsApi.registerForEvent(ev.id, {
-        customer_id: customerId, ticket_tier_id: needsTier ? tier?.id : undefined, group_size: people, pay_at: paid ? payAt : undefined,
+        customer_id: customerId, group_size: people, pay_at: paid ? payAt : undefined,
       });
       if (out.waitlisted) {
         setDone({ title: t('eventDetail.waitlistTitle'), text: t('eventDetail.waitlistText', { title: ev.title, position: out.position }) });
@@ -180,7 +177,7 @@ export function CustomerEventDetail() {
               {active.map((r) => (
                 <div key={r.id} className="cev-reg">
                   <div className="cev-row">
-                    <span>{r.tier_name || t('eventDetail.ticket')}{r.group_size > 1 ? ` × ${r.group_size}` : ''}</span>
+                    <span>{r.group_size > 1 ? t('eventDetail.peopleCount', { count: r.group_size }) : t('eventDetail.justMe')}{r.member_admitted ? ` · ${t('eventDetail.memberAdmitted')}` : ''}</span>
                     <Badge variant={r.status === 'confirmed' ? 'success' : 'warning'}>
                       {r.status === 'confirmed' ? t('events.registered') : r.awaiting_payment === 'online' ? t('events.my.paymentNotFinished') : t('events.my.payAtReception')}
                     </Badge>
@@ -209,26 +206,16 @@ export function CustomerEventDetail() {
                 <h2 className="cev-h" style={{ margin: 0 }}>{t('eventDetail.register')}</h2>
                 <span className={full || (ev.places_left !== null && ev.places_left <= 5) ? 'cev-spots cev-spots--low' : 'cev-spots'}>{full ? t('events.fullWaitlist') : ev.places_left === null ? t('events:customer.noLimit') : t('events.spotsLeft', { count: ev.places_left })}</span>
               </div>
-              {needsTier && <span className="cev-label">{t('eventDetail.ticket')}</span>}
-              {needsTier && <div className="cev-tiers" role="radiogroup" aria-label={t('eventDetail.ticket')}>
-                {ev.tiers.length === 0 && <p className="cev-small">{t('eventDetail.noTickets')}</p>}
-                {ev.tiers.map((tr) => (
-                  <label key={tr.id} className={`cev-tier${tr.id === tierId ? ' cev-tier--on' : ''}${tr.available ? '' : ' cev-tier--off'}`}>
-                    <input type="radio" name="tier" checked={tr.id === tierId} disabled={!tr.available} onChange={() => setTierId(tr.id)} />
-                    <span className="cev-tier__name">{tr.name}
-                      <span className="cev-tier__note">{tr.available ? (tr.eligibility === 'members_only' ? t('eventDetail.members') : tr.eligibility === 'first_time' ? t('eventDetail.firstTime') : (tr.description || t('eventDetail.anyone'))) : tr.unavailable_reason}</span>
-                    </span>
-                    <span>{tr.price > 0 ? formatCurrency(tr.price, ev.currency) : t('events.free')}</span>
-                  </label>
-                ))}
-              </div>}
+              {fee > 0 && <div className="cev-row"><span>{t('eventDetail.fee')}</span><span>{t('eventDetail.feePerPerson', { amount: formatCurrency(fee, ev.currency) })}</span></div>}
+              {fee > 0 && ev.member_admission && <p className="cev-small">{t('eventDetail.memberAdmission')}</p>}
+              {!ev.can_register && ev.cannot_register_reason && <Alert variant="info">{ev.cannot_register_reason}</Alert>}
               <label className="cev-label" htmlFor="cev-people">{t('eventDetail.people')}</label>
               <select id="cev-people" className="cev-select" style={{ width: '100%' }} value={people} onChange={(x) => setPeople(Number(x.target.value))}>
                 {Array.from({ length: maxPeople }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n === 1 ? t('eventDetail.justMe') : n}</option>)}
               </select>
               {paid && (
                 <>
-                  <div className="cev-row"><span>{t('eventDetail.tickets')}</span><span>{formatCurrency(subtotal, ev.currency)}</span></div>
+                  <div className="cev-row"><span>{charged > 1 ? t('eventDetail.feeTimes', { amount: formatCurrency(fee, ev.currency), count: charged }) : t('eventDetail.fee')}</span><span>{formatCurrency(subtotal, ev.currency)}</span></div>
                   {tax > 0 && <div className="cev-row"><span>{t('eventDetail.tax', { rate: formatNumber(ev.tax_rate / 100, { maximumFractionDigits: 2 }) })}</span><span>{formatCurrency(tax, ev.currency)}</span></div>}
                 </>
               )}
@@ -246,7 +233,7 @@ export function CustomerEventDetail() {
                   </label>
                 </div>
               )}
-              <Button onClick={register} loading={busy} disabled={needsTier && !tier} style={{ width: '100%' }}>
+              <Button onClick={register} loading={busy} disabled={!ev.can_register} style={{ width: '100%' }}>
                 {full ? t('events.joinWaitlist') : paid && payAt === 'online' ? t('eventDetail.continueToPayment') : t('eventDetail.register')}
               </Button>
               <p className="cev-small">{t('eventDetail.fullNote')}</p>

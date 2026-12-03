@@ -184,7 +184,7 @@ const EVENT_PLACEHOLDERS: DocumentPlaceholder[] = [
   { token: 'event_name', label: 'Event', description: 'The event the customer registered for.', sample: 'Breathwork Workshop' },
   { token: 'event_when', label: 'Event Date and Time', description: 'When the event is, in the business\'s time zone.', sample: 'Thursday 12 March 2026, 18:00–20:00' },
   { token: 'event_location', label: 'Event Location', description: 'Where the event is held.', sample: 'Studio 2' },
-  { token: 'event_ticket', label: 'Ticket', description: 'The ticket and how many people.', sample: 'Standard × 2' },
+  { token: 'event_fee', label: 'Registration Fee', description: 'The registration fee and how many people it is paid for.', sample: '€20.00 × 2' },
   { token: 'booking_reference', label: 'Booking Reference', description: 'The registration reference.', sample: 'EVR-2026-0042' },
 ];
 

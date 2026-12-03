@@ -93,7 +93,7 @@ describe('Deleting and restoring an event', () => {
 
   it('refuses an event with registrations until it is cancelled', async () => {
     const id = await makeEvent('Archive Me Busy');
-    // A free event: the registration has no ticket tier.
+    // A free event: the registration has no fee.
     await adminPool.query(
       `INSERT INTO evt_registrations (event_id, customer_id, status, reference_number) VALUES ($1, $2, 'confirmed', $3)`,
       [id, customerId, `ARC-${Date.now().toString(36)}`]);
