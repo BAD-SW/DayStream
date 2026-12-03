@@ -149,13 +149,13 @@ The acceptance criteria below set the capability each gap must reach. They are r
 
 **Appointment or event (owner, 3 Dec 2026)**: an appointment is something a customer asks for: the customer (or staff on their behalf) requests a service at a time that suits them. An event is something the business starts: it sets the time and place and invites customers to take part. That is the difference between them; everything else (staff, resources, capacity, price, repeating) can apply to either.
 
-**Transition**: everything that exists today is test data (owner, 3 Dec 2026), so nothing is converted: existing events, Group services and their bookings may be removed or recreated as the new feature needs.
+**Transition**: everything that exists today is test data (owner, 3 Dec 2026), so nothing is converted: existing events and their registrations may be removed or recreated as the new feature needs. Services keep their Booking Types, Group included (owner, Dec 2026).
 
 ##### Acceptance Criteria
 
 Services (appointments)
 
-1. THE system SHALL describe a service by whether it needs a staff member, which resources from Business Setup it needs, and how many people can be booked at the same time (one unless set), in place of the Booking Type.
+1. THE system SHALL keep a service's Booking Type (Individual, Shared, Group, Resource) and SHALL show a short definition of each type in a help option next to the Booking Type label where it is chosen. THE system SHALL need a staff member for a service only when Requires Dedicated Staff is ticked (unticked: no staff member), whatever its type. THE system SHALL limit the people booked at the same time both by the service's Max Capacity and by the capacity of the resource named in its availability rules, across every service using that resource.
 2. THE system SHALL treat an appointment as requested by a customer (or by staff on their behalf) at a time that suits them, and an event as started by the business at a time and place it sets, to which it invites customers.
 
 An event, defined event by event when staff create it
@@ -196,6 +196,8 @@ Customers
 **Owner's direction (3 Dec 2026)**: classes and events are one feature, not two. Any event can recur, appear in the same calendar as appointments, and be paid for in any of the ways a business offers (ticket, drop-in, class pass or package, membership credit). No separate Events page (/events) for staff: appointments and events or classes are on the same calendar, so any staff member sees both without changing screen, and a New Event button on the Bookings page (/bookings) creates one.
 
 **Owner's direction (3 Dec 2026, after the code was checked)**: an event is something the business schedules. It can be inside the business, needing a resource such as a room, or outside at a place that is only named (for example a park). A staff member is assigned to it, so it is on their calendar. There is no difference between a class and a workshop: the event type becomes a category for reporting, like a service's category. The Booking Type options on a service (individual, shared, group, resource) were made before events existed and are questioned, the resource type included, since resources are already set up in Business Setup. The current Events pages and functions were built without much regard for the rest of the application: the good parts are kept and the feature is cleaned up and brought into it. Customers keep their own event pages until sessions are in the booking widget.
+
+**Owner's direction (Dec 2026, stage 3)**: the Booking Types stay; each matters, and each needs a short definition so businesses choose the right one. Group is one booking for a party of several people (for example 5), which events do not replace. Requires Dedicated Staff ticked means a staff member is needed and is busy for the whole appointment; unticked means no staff member is needed. A service's rooms and equipment are set in its availability rules. Example: the Gym holds 10 people whatever service they come through; Personal Training (Shared, 3) needs a trainer and the Gym, and the trainer takes up to 3 people at the same time; Private Gym Access (Resource, 1) uses the Gym. The existing settings are enough for now: a service that takes the whole resource (Private Gym Access keeping everyone else out of the Gym) is not part of stage 3.
 
 #### Requirement 7: Retail Inventory
 

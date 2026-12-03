@@ -113,40 +113,39 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 ### 6.1 Stage 1: Foundation (criteria 3-9 and 11-17; design 6.2-6.6)
 - [x] ✅ Migration 203: evt_events business, category, place, capacity (no limit), registration, check-in, free, headcount; evt_categories; evt_event_staff; evt_event_resources; old columns and tables removed; test data cleared
 - [x] ✅ Server: every event route and query by business, under the Bookings permissions; categories in place of types; staff and resources on the event; headcount and people at the door; types, recurring templates, series, facilitators, the public calendar and the summary report removed; check-in by reference tied to its event, a transfer only to a customer of the business; tests/events-workshops, event-archive, event-change and customer-events rewritten (77 tests)
-- [x] Server: busy times (appointments and events) used by availability, the booking checks and event saving; clash warnings
-- [x] Server: the calendar returns events
-- [x] Client: the calendar draws events (staff columns, Events column, strip for events without staff, Week and Month chips, filter pills, "+" offers New Event)
-- [x] Client: New Event and the event window (details, who's coming, waiting list, messages, history, actions)
-- [x] Client: event categories in Business Setup; the staff Events pages, route and menu entry removed
-- [x] Client: events in the Bookings list beside appointments (Both / Appointments / Events; date and staff filters; no buttons on an event line; a click opens the event) (criterion 22)
-- [x] Tests: business scope, clash checks both ways, the calendar's events, registration and check-in settings
+- [x] ✅ Server: busy times (appointments and events) used by availability, the booking checks and event saving; clash warnings
+- [x] ✅ Server: the calendar returns events
+- [x] ✅ Client: the calendar draws events (staff columns, Events column, strip for events without staff, Week and Month chips, filter pills, "+" offers New Event)
+- [x] ✅ Client: New Event and the event window (details, who's coming, waiting list, messages, history, actions)
+- [x] ✅ Client: event categories in Business Setup; the staff Events pages, route and menu entry removed
+- [x] ✅ Client: events in the Bookings list beside appointments (Both / Appointments / Events; date and staff filters; no buttons on an event line; a click opens the event) (criterion 22)
+- [x] ✅ Tests: business scope, clash checks both ways, the calendar's events, registration and check-in settings
 - [x] ✅ Verify stage 1 live with the owner (Dec 2026: event created, published, seen on the calendar and in the list)
 
 ### 6.2 Stage 2: Repeating (criterion 10; design 6.7)
-- [x] Migration: evt_schedules (business, the event settings to copy, staff, resources and ticket prices, weekdays, every N weeks, start time, length, starts on, ends never / on a date / after N sessions, made until, status) with RLS; evt_events schedule_id, occurs_on and changed_from_schedule
-- [x] Server: create, read, change and end a schedule (Bookings permissions, by business); its settings checked as an event's are
-- [x] Server: make a schedule's sessions in the business's time zone, copying its settings, staff, resources and ticket prices; saving a schedule makes its first sessions at once
-- [x] Server: a daily job (event_schedules) makes sessions up to 12 weeks ahead and moves made until forward
-- [x] Server: change or cancel this session only (marked as changed from the schedule, so later schedule changes leave it)
-- [x] Server: change this and later sessions (the schedule changes from that date, split in two when earlier sessions differ; later sessions without registrations are made again; sessions with registrations are changed in place and their people told)
-- [x] Server: cancel a schedule from a date, cancelling its later sessions with the refunds of a cancelled event
-- [x] Server: clash warnings for a schedule's sessions (staff and resources), listed before it is saved
-- [x] Client: Repeat in the event window (weekdays, every N weeks, ends never / on / after), with the sessions it will make
-- [x] Client: changing or cancelling a repeating session asks "this session" or "this and later sessions"
-- [x] Client: repeating sessions marked on the calendar
-- [x] Tests: weekdays and every N weeks, the three endings, the 12-week horizon and the job, time zone, this session, this and later (with and without registrations), cancelling from a date
+- [x] ✅ Migration: evt_schedules (business, the event settings to copy, staff, resources and ticket prices, weekdays, every N weeks, start time, length, starts on, ends never / on a date / after N sessions, made until, status) with RLS; evt_events schedule_id, occurs_on and changed_from_schedule
+- [x] ✅ Server: create, read, change and end a schedule (Bookings permissions, by business); its settings checked as an event's are
+- [x] ✅ Server: make a schedule's sessions in the business's time zone, copying its settings, staff, resources and ticket prices; saving a schedule makes its first sessions at once
+- [x] ✅ Server: a daily job (event_schedules) makes sessions up to 12 weeks ahead and moves made until forward
+- [x] ✅ Server: change or cancel this session only (marked as changed from the schedule, so later schedule changes leave it)
+- [x] ✅ Server: change this and later sessions (the schedule changes from that date, split in two when earlier sessions differ; later sessions without registrations are made again; sessions with registrations are changed in place and their people told)
+- [x] ✅ Server: cancel a schedule from a date, cancelling its later sessions with the refunds of a cancelled event
+- [x] ✅ Server: clash warnings for a schedule's sessions (staff and resources), listed before it is saved
+- [x] ✅ Client: Repeat in the event window (weekdays, every N weeks, ends never / on / after), with the sessions it will make
+- [x] ✅ Client: changing or cancelling a repeating session asks "this session" or "this and later sessions"
+- [x] ✅ Client: repeating sessions marked on the calendar
+- [x] ✅ Tests: weekdays and every N weeks, the three endings, the 12-week horizon and the job, time zone, this session, this and later (with and without registrations), cancelling from a date
 - [x] ✅ Verify stage 2 live with the owner (Dec 2026: repeating patterns, one session and this-and-later changes and cancels tested)
 
 ### 6.3 Stage 3: Services (criteria 1 and 2; design 6.8)
-- [ ] Migration: svc_services needs_staff (resource services set to no staff); max_capacity read as people at the same time; existing Group services removed (test data)
-- [ ] Server: availability and the booking checks use needs staff, the required resources and people at the same time; the Group sessions logic removed
-- [ ] Server: booking_type removed from the service API, the calendar, the booking widget, service templates, the catalogue, imports and export (71 uses)
-- [ ] Migration: booking_type dropped once nothing reads it
-- [ ] Client: Service Details shows Needs a staff member, Resources and People at the same time in place of the Booking Type; the Add service window the same
-- [ ] Client: New Appointment, the calendar, the booking widget and the package steps read the new settings (24 uses)
-- [ ] Tests: a service without staff booked on its resource; a service for several people at the same time; a service with staff and a resource; every existing booking test still passing
+- [ ] Tests first: today's availability and booking checks for Individual, Shared, Group and Resource services, with and without a room, pinned before anything changes
+- [ ] Migration 205: Resource services' Max Capacity set to what is bookable today (Float Therapy 3, Fire & Ice 1); open appointments of a service whose availability rules name one resource get that resource
+- [ ] Server: availability and the booking checks need a staff member only when Requires Dedicated Staff is ticked, whatever the Booking Type
+- [ ] Server: a Resource service's Max Capacity limits its people at the same time, beside its resource's capacity
+- [ ] Server and client: the calendar's staff columns and counts, the staff working list and New Appointment follow Requires Dedicated Staff
+- [ ] Client: a help button (?) next to the Booking Type label with a short definition of each type (Service Details, Add service), in English and Spanish
+- [ ] Tests: the Gym example (the Gym holds 10 across Personal Training and Private Gym Access; a trainer takes up to 3 at the same time; one Private Gym Access booking at a time); a service of each type without staff; every existing booking test still passing
 - [ ] Verify stage 3 live with the owner
-
 ### 6.4 Stage 4: Paying (criterion 9; design 6.9)
 - [ ] Migration: a package item and a membership plan item can name an event category; evt_registrations benefit_use_id
 - [ ] Server: a package or membership covers an event of its category: held when the customer registers, used when the event takes place or the place is paid, released by a cancellation within the rules

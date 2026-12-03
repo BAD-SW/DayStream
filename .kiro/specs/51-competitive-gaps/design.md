@@ -517,7 +517,7 @@ Each stage is usable on its own and is verified with the owner before the next.
 |-------|----------|----------|
 | 1. Foundation | Events belong to a business; categories; per-event settings (staff, place and resources, capacity, registration, check-in, free or ticket price); events on the Bookings calendar; staff and resource time taken, with clash checks; New Event and the event window; the staff Events pages removed | 3-9, 11-17 (ticket price only) |
 | 2. Repeating | Schedules with several weekdays, sessions made ahead automatically, change or cancel one or later sessions | 10 |
-| 3. Services | The Booking Type replaced by "needs a staff member", resources and "people at the same time"; Group services removed | 1, 2 |
+| 3. Services | Booking Types kept, each with a short definition; staff needed only when Requires Dedicated Staff is ticked; Max Capacity and the resource's capacity both limit the people booked; open appointments get the room their service uses | 1, 2 |
 | 4. Paying | Class passes and packages, membership credits, drop-in at check-in, promo codes | 9 (all ways) |
 | 5. Running | Event places in the check-in screens and kiosk; waiting-list offers sent, held and passed on; staff cancellations refunded; late-cancel and no-show rules; confirmations, reminders and change notices | 18-20 |
 | 6. Customers | Events in the booking widget and on the business's website | 21 |
@@ -615,8 +615,18 @@ One helper, `busyTimes(businessId, from, to)` in a new `services/busy-times.serv
 
 ### 6.8 Services (stage 3)
 
-- `svc_services` gains `needs_staff BOOLEAN NOT NULL DEFAULT true`; `max_capacity` becomes "people at the same time" (default 1); the resources a service needs stay in `svc_resource_requirements` (criterion 1).
-- `booking_type` is removed with its 71 uses on the server and 24 in the client (availability, booking, calendar, widget, catalogue, templates, imports): `resource` is `needs_staff = false` with a required resource; `shared` is a capacity above 1; `group` (a time the business sets) is now an event, so the Group sessions logic in availability goes.
+Owner's direction (Dec 2026, stage 3): the four Booking Types stay, Group included; nothing is replaced. Stage 3 makes the existing settings work as the owner reads them and explains each type.
+
+- **Definitions**, in a help button (?) next to the Booking Type label where it is chosen (Service Details, Add service), in English and Spanish:
+  - **Individual**: one customer at a time with a staff member, for example a massage.
+  - **Shared**: several customers, each with their own booking, at the same time, up to Max Capacity, for example a trainer with up to 3 people.
+  - **Group**: one booking for a party of several people, up to Max Capacity, for example a family lesson.
+  - **Resource**: a room or piece of equipment booked on its own, for example a float tank or gym access; set the resource in the service's availability rules.
+- **Staff**: Requires Dedicated Staff ticked means a staff member is needed and is busy for the whole appointment; unticked means no staff member is needed, whatever the type. Availability, the booking checks, the calendar's staff columns and counts, the staff working list and New Appointment decide this from the checkbox instead of from the Resource type (every existing service already matches: Resource services are unticked, the others ticked).
+- **Resources**: the rooms and equipment named in a service's availability rules, where the owner sets them; the Resources page requirements keep working as they do. Each person takes one place, and a resource's capacity limits every service using it (the Gym holds 10 across Personal Training and Private Gym Access).
+- **People**: Max Capacity limits a service's people at the same time beside its resource's capacity. Today a Resource service's Max Capacity is ignored and only the room counts; it now applies.
+- **Migration 205**: Resource services' Max Capacity set to what is bookable today (Float Therapy 1 → 3, its Float Tank holding 3; Fire & Ice 4 → 1, its room holding 1); open appointments of a service whose availability rules name one resource, with no resource recorded, get that resource (Personal Training and Private Gym Access appointments booked before the Gym was added).
+- **Not in stage 3**: a service that takes the whole resource (Private Gym Access keeping everyone else out of the Gym); with the existing settings, Private Gym Access takes one Gym place and one booking of it at a time (owner: the existing settings are enough for now). Group issues in the appointment process, to be raised by the owner.
 
 ### 6.9 Paying (stage 4)
 
