@@ -204,12 +204,12 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Verify part 5c live with the owner
 
 #### 6.5.4 Part 5d: Messages and job timing
-- [ ] Server: the check-in link in the confirmation and place-reserved emails of events with check-in, and a Check-in Link placeholder in those event templates and their starters
-- [ ] Server: messages: confirmation on registering, reminders at the business's Appointment reminders times, and the change and cancellation notices, through the email queue with event email templates; the unfinished messages in event-communications.service.ts replaced; nothing sent for an event without registration
-- [ ] Server: the job that makes repeating events' sessions runs at each business's local night (its time zone), not once at 02:00 UTC; the event jobs of this stage follow the same timing
-- [ ] Client: Business Setup → Templates: the event email templates (confirmation, reminder, change, cancellation, waiting-list offer)
-- [ ] Tests: each message queued once, and never for an event without registration; the sessions job runs once per business at its local night, across time zones
-- [ ] Verify part 5d live with the owner and close stage 5
+- [x] ✅ Server: the check-in link in the confirmation, place-reserved and reminder emails of events with check-in, and a Check-in Link placeholder in those event templates and their starters (migration 216); the line is left out when the event has no check-in
+- [x] ✅ Server: messages: confirmation on registering, reminders at the business's Appointment reminders times (`event_reminders` job every 15 minutes, each time sent once, reminders switch respected), and the change and cancellation notices, through the email queue with event email templates (Event Reminder, Event Message); the unfinished messages in event-communications.service.ts replaced; nothing sent for an event without registration
+- [x] ✅ Server: the job that makes repeating events' sessions runs hourly and does each business's schedules once a night, from 02:00 in its time zone (`evt_schedules.nightly_run_on`), not once at 02:00 UTC; the waiting-list and reminder jobs run every 15 minutes
+- [x] ✅ Client: Business Setup → Templates: the event email templates (confirmation, reminder, message for changes, cancellation, waiting-list offer), English and Spanish
+- [x] ✅ Tests: each message queued once, and never for an event without registration; the sessions job runs once per business at its local night, across time zones (event-messages.test.ts)
+- [x] ✅ Verify part 5d live with the owner and close stage 5
 
 ### 6.6 Stage 6: Customers (criterion 21; design 6.11)
 - [ ] Client: the customer's event pages read events by business, with the new place, capacity, free or paid, and registration settings; an event without registration shows "just come"
