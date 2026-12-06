@@ -8,11 +8,13 @@ interface ModalProps {
   size?: 'sm' | 'md' | 'lg' | 'full';
   children: ReactNode;
   footer?: ReactNode;
+  /** 'dialog': the app's questions and messages, shown above every other window. Default: a window. */
+  layer?: 'modal' | 'dialog';
 }
 
 const sizeMap = { sm: '400px', md: '560px', lg: '720px', full: '95vw' };
 
-export function Modal({ open, onClose, title, size = 'md', children, footer }: ModalProps) {
+export function Modal({ open, onClose, title, size = 'md', children, footer, layer = 'modal' }: ModalProps) {
   const { t } = useTranslation('common');
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -44,7 +46,7 @@ export function Modal({ open, onClose, title, size = 'md', children, footer }: M
   const dialogHeight = isMobile ? '100vh' : 'auto';
 
   return (
-    <div style={styles.overlay}>
+    <div style={layer === 'dialog' ? { ...styles.overlay, zIndex: 'var(--z-dialog)' as any } : styles.overlay}>
       <div
         ref={dialogRef}
         style={{ ...styles.dialog, maxWidth: dialogMaxWidth, borderRadius: dialogBorderRadius, height: dialogHeight }}
