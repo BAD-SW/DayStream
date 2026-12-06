@@ -570,6 +570,37 @@ export const DOCUMENT_ARTIFACT_TYPES: DocumentArtifactType[] = [
       { token: 'event_refund_note', label: 'Refund', description: 'What is refunded and how, as a sentence (empty when nothing is refunded).', sample: '€30.00 will be refunded to your card' },
     ],
   },
+  // The waiting list of an event (spec 51, gap 6, part 5b-2).
+  {
+    key: 'event.waitlist_joined',
+    label: 'Event Waiting List Joined',
+    description: 'Sent when a customer is put on the waiting list of a full event: they are waiting, not registered.',
+    placeholders: [
+      ...COMMON_PLACEHOLDERS,
+      ...EVENT_PLACEHOLDERS.filter((p) => p.token !== 'booking_reference' && p.token !== 'event_fee'),
+      { token: 'waitlist_position', label: 'Place in Line', description: 'Their place on the waiting list.', sample: '3' },
+    ],
+  },
+  {
+    key: 'event.waitlist_offer',
+    label: 'Event Waiting-List Offer',
+    description: 'Sent when a place comes free on a paid event and is held for the next person on the waiting list.',
+    placeholders: [
+      ...COMMON_PLACEHOLDERS,
+      ...EVENT_PLACEHOLDERS.filter((p) => p.token !== 'booking_reference'),
+      { token: 'offer_held_until', label: 'Held Until', description: 'Until when the place is held for them.', sample: 'Thursday 12 March, 14:00' },
+      { token: 'offer_link', label: 'Accept Link', description: 'Personal page where they accept the place (or give it to the next person), without logging in.', sample: 'https://app.daystream.app/event-offer/DSCI-4f9a7c21e0b3d58a6c91f02e' },
+    ],
+  },
+  {
+    key: 'event.waitlist_closed',
+    label: 'Event Waiting List Closed',
+    description: 'Sent when an event starts to the people still on its waiting list: no place came free.',
+    placeholders: [
+      ...COMMON_PLACEHOLDERS,
+      ...EVENT_PLACEHOLDERS.filter((p) => p.token !== 'booking_reference' && p.token !== 'event_fee'),
+    ],
+  },
   {
     key: 'customer.task_reminder',
     label: 'Task Reminder',

@@ -16,6 +16,7 @@ import * as checkinService from '../services/event-checkin.service';
 import * as commsService from '../services/event-communications.service';
 import * as reportsService from '../services/event-reports.service';
 import * as customerEvents from '../services/customer-events.service';
+import { EventFeeError } from '../services/event-fees.service';
 import { msg, isMessage, messageHas } from '../i18n';
 
 export const eventsRouter = Router();
@@ -67,6 +68,7 @@ const canManageEvents = (req: Request): boolean =>
 
 function customerEventError(res: Response, err: any, fallback: string): void {
   if (err instanceof customerEvents.CustomerEventError) { error(res, err.message, err.code, err.status); return; }
+  if (err instanceof EventFeeError) { error(res, err.message, err.code, err.status); return; }
   console.error(fallback, err?.message || err);
   error(res, err?.message || fallback, 'INTERNAL_ERROR', 500);
 }
@@ -113,37 +115,7 @@ eventsRouter.post('/customer/registrations/:rid/pay', async (req: Request, res: 
     const authReq = req as AuthenticatedRequest;
     const reg = await ownRegistration(req, req.params.rid);
     if (!reg) { error(res, msg('errors:events.registrationNotFound'), 'NOT_FOUND', 404); return; }
-    const ref = req.body.provider_reference as string;
-    if (!ref) { error(res, msg('errors:events.providerReferenceRequired'), 'VALIDATION_ERROR', 400); return; }
-    if (!reg.order_id) { error(res, msg('errors:events.thisRegistrationHasNoOnlinePayment'), 'CONFLICT', 409); return; }
-    const { rows: o } = await adminPool.query('SELECT business_id, status FROM fin_orders WHERE id = $1', [reg.order_id]);
-    const checkout = await import('../services/checkout.service');
-    // A place released while the card was being confirmed: the order is open again so the
-    // money taken is recorded, then the place is given back if one is free, or refunded.
-    const released = reg.status === 'cancelled';
-    if (o[0]?.status === 'voided' && released) await adminPool.query(`UPDATE fin_orders SET status = 'open' WHERE id = $1`, [reg.order_id]);
-    if (o[0]?.status !== 'completed') {
-      try {
-        await checkout.completeOrder(reg.order_id, o[0].business_id, { paymentMethod: 'card', oneTimeChargeRef: ref, checkedOutBy: authReq.user.sub });
-      } catch (e: any) { error(res, e.message || 'The payment was not completed', e.code || 'PAYMENT_DECLINED', 402); return; }
-    }
-    if (released) {
-      const { rows: ev } = await adminPool.query(
-        `SELECT e.capacity, (SELECT COALESCE(SUM(r.group_size), 0)::int FROM evt_registrations r WHERE r.event_id = e.id AND ${customerEvents.HOLDS_PLACE}) AS taken,
-                (SELECT group_size FROM evt_registrations WHERE id = $2) AS size
-           FROM evt_events e WHERE e.id = $1`, [reg.event_id, reg.id]);
-      if (ev[0] && ev[0].taken + ev[0].size <= ev[0].capacity) {
-        await adminPool.query(`UPDATE evt_registrations SET status = 'confirmed', cancelled_at = NULL, hold_expires_at = NULL WHERE id = $1`, [reg.id]);
-      } else {
-        await adminPool.query(`UPDATE evt_registrations SET status = 'pending' WHERE id = $1`, [reg.id]);
-        const out = await customerEvents.cancelOwnRegistration({ registrationId: reg.id, tenantId: authReq.tenantId, userId: authReq.user.sub, byCustomer: false });
-        error(res, msg('errors:events.thePlaceWasReleasedBeforeThe'), 'PLACE_RELEASED', 409);
-        void out; return;
-      }
-    }
-    const paidReg = await customerEvents.markRegistrationPaid(reg.id);
-    await customerEvents.queueEventEmail(reg.id, 'confirmed');
-    success(res, paidReg);
+    success(res, await customerEvents.finishRegistrationPayment(reg.id, String(req.body.provider_reference || ''), authReq.user.sub, authReq.tenantId));
   } catch (err: any) { customerEventError(res, err, 'Failed to finish the payment'); }
 });
 
@@ -173,6 +145,8 @@ eventsRouter.delete('/customer/waitlist/:wid', async (req: Request, res: Respons
     const { rows: done } = await adminPool.query(
       `UPDATE evt_waitlist SET status = 'cancelled' WHERE id = $1 AND status IN ('waiting', 'notified') RETURNING *`, [req.params.wid]);
     if (!done[0]) { error(res, msg('errors:events.youAreNoLongerOnThis'), 'CONFLICT', 409); return; }
+    // An offer given back: the places go to the next people in line.
+    await waitlistService.promoteFromWaitlist(done[0].event_id).catch(() => undefined);
     success(res, done[0]);
   } catch (err: any) { customerEventError(res, err, 'Failed to leave the waitlist'); }
 });
@@ -185,6 +159,8 @@ eventsRouter.post('/registrations/:rid/checkout', requirePermission('bookings:*'
     const authReq = req as AuthenticatedRequest;
     const { rows } = await adminPool.query('SELECT status FROM evt_registrations WHERE id = $1', [req.params.rid]);
     if (rows[0]?.status !== 'pending') { error(res, msg('errors:events.onlyAPlaceWaitingForPayment'), 'CONFLICT', 409); return; }
+    // Opened from Check in: once the fee is paid the person is checked in too (part 5b-2). Pay now: paid only.
+    await adminPool.query('UPDATE evt_registrations SET check_in_on_payment = $2 WHERE id = $1', [req.params.rid, req.body?.check_in === true]);
     const { orderId, hostId } = await customerEvents.createRegistrationOrder(req.params.rid, authReq.user.sub);
     success(res, { order_id: orderId, business_id: hostId });
   } catch (err: any) { customerEventError(res, err, 'Failed to open the payment'); }
@@ -227,21 +203,39 @@ eventsRouter.put('/categories/:cid', requirePermission('bookings:*'), async (req
 // Registration management (before /:id to avoid conflict)
 // ============================================================
 
+// Staff cancelling a place refund it through the same path as a customer cancelling (design 6.10):
+// what was paid goes back as the business set it (card or account credit), the open order is voided,
+// the waiting list is offered the place and the customer is told. Staff are not held to the
+// customers' cancellation limits.
 eventsRouter.put('/registrations/:rid/cancel', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
     const authReq = req as AuthenticatedRequest;
-    const reg = await registrationService.cancelRegistration(req.params.rid, authReq.tenantId);
-    await customerEvents.queueEventEmail(reg.id, 'cancelled');
-    success(res, reg);
-  } catch (err: any) { error(res, err.message || 'Failed to cancel', 'NOT_FOUND', 404); }
+    // As for an appointment: staff decide whether the late-cancel fee applies ('apply', else waived), where
+    // any refund goes (or none), and may give a reason, told to the customer.
+    const refundTo = ['original', 'account_credit', 'none'].includes(req.body?.refund_to) ? req.body.refund_to : undefined;
+    success(res, await customerEvents.cancelOwnRegistration({
+      registrationId: req.params.rid, tenantId: authReq.tenantId, userId: authReq.user.sub, byCustomer: false,
+      lateFee: req.body?.late_fee === 'apply' ? 'apply' : 'waive', refundTo,
+      reason: typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 500) : null,
+    }));
+  } catch (err: any) { customerEventError(res, err, 'Failed to cancel'); }
 });
 
-eventsRouter.put('/registrations/:rid/transfer', requirePermission('bookings:*'), async (req: Request, res: Response) => {
+// No-show, as for an appointment (part 5c): what marking the person a no-show would charge, and to which card.
+eventsRouter.get('/registrations/:rid/no-show-preview', requirePermission('bookings:read'), async (req: Request, res: Response) => {
+  try {
+    const { noShowPreview } = await import('../services/event-fees.service');
+    success(res, await noShowPreview(req.params.rid, (req as AuthenticatedRequest).tenantId));
+  } catch (err: any) { customerEventError(res, err, 'Failed to preview the no-show'); }
+});
+
+// Staff mark a person a no-show, as for an appointment, charging the no-show fee or not (their choice).
+eventsRouter.put('/registrations/:rid/no-show', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
     const authReq = req as AuthenticatedRequest;
-    const reg = await registrationService.transferRegistration(req.params.rid, req.body.customer_id, authReq.tenantId);
-    success(res, reg);
-  } catch (err: any) { error(res, err.message || 'Failed to transfer', 'NOT_FOUND', 404); }
+    const { markNoShow } = await import('../services/event-fees.service');
+    success(res, await markNoShow(req.params.rid, req.body?.charge !== false, authReq.user.sub, authReq.tenantId));
+  } catch (err: any) { customerEventError(res, err, 'Failed to mark the no-show'); }
 });
 
 eventsRouter.put('/registrations/:rid/check-in', requirePermission('bookings:*'), async (req: Request, res: Response) => {
@@ -261,17 +255,23 @@ eventsRouter.put('/registrations/:rid/confirm', requirePermission('bookings:*'),
   catch (err: any) { error(res, err.message || 'Failed to confirm', 'CONFLICT', 409); }
 });
 
-eventsRouter.put('/waitlist/:wid/confirm', async (req: Request, res: Response) => {
+// Staff give a waiting person their place now (stage 5b): they are registered for the people of their
+// entry, with a registration fee to pay at reception (a member admitted by their membership is
+// confirmed). A customer takes an offer by registering (POST /:id/register).
+eventsRouter.put('/waitlist/:wid/confirm', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
-    const { rows: w } = await adminPool.query('SELECT event_id, customer_id FROM evt_waitlist WHERE id = $1', [req.params.wid]);
-    const own = await ownCustomerIds(req);
-    if (!canManageEvents(req) && !own.includes(w[0]?.customer_id)) { error(res, msg('errors:events.insufficientPermissions'), 'FORBIDDEN', 403); return; }
-    const entry = await waitlistService.confirmWaitlistSpot(req.params.wid);
-    // Taking the place means being registered (confirming used to change the entry only).
-    const registration = await registrationService.registerForEvent(w[0].event_id, { customerId: w[0].customer_id, groupSize: 1 });
+    const { rows: w } = await adminPool.query(
+      `SELECT event_id, customer_id, group_size FROM evt_waitlist WHERE id = $1 AND status IN ('waiting', 'notified')`, [req.params.wid]);
+    if (!w[0]) { error(res, msg('errors:events.waitlistEntryNotFound'), 'NOT_FOUND', 404); return; }
+    const registration = await registrationService.registerForEvent(w[0].event_id, {
+      customerId: w[0].customer_id, groupSize: w[0].group_size, payAt: 'reception', waitlistEntryId: req.params.wid,
+    });
     await customerEvents.queueEventEmail(registration.id, registration.status === 'confirmed' ? 'confirmed' : 'reserved');
-    success(res, { ...entry, registration });
-  } catch (err: any) { error(res, err.message || 'Failed to confirm', 'NOT_FOUND', 404); }
+    success(res, { registration });
+  } catch (err: any) {
+    if (isMessage(err.message, 'errors:eventRegistration.eventIsAtCapacity')) { error(res, err.message, 'CONFLICT', 409); return; }
+    error(res, err.message || 'Failed to confirm', 'NOT_FOUND', 404);
+  }
 });
 
 // ============================================================
@@ -303,6 +303,14 @@ const eventFields = {
   // The registration fee per person, in cents (design 6.9); null for a free event.
   fee_cents: Joi.number().integer().min(1).max(100000000).allow(null),
   who_can_register: Joi.string().valid('everyone', 'members', 'first_time'),
+  // How long a waiting-list offer holds the place on a paid event (stage 5b).
+  offer_hold_hours: Joi.number().integer().min(1).max(168),
+  // The Reservation Payment Rule of a paid event (part 5b-2).
+  payment_rule: Joi.string().valid('no_card', 'card_required', 'charge_at_booking'),
+  // Late-cancel and no-show fees (part 5c): fixed amounts in cents; null or 0: none.
+  late_cancel_fee_cents: Joi.number().integer().min(0).max(100000000).allow(null),
+  late_cancel_hours: Joi.number().integer().min(1).max(720).allow(null),
+  no_show_fee_cents: Joi.number().integer().min(0).max(100000000).allow(null),
   tax_category_id: Joi.string().uuid().allow(null, ''),
   cover_image_path: Joi.string().allow('', null).max(500),
   tags: Joi.array().items(Joi.string().max(50)).max(20).allow(null),
@@ -346,6 +354,12 @@ async function taxCategoryProblem(req: Request, businessId: string): Promise<str
   return rows.length ? null : msg('errors:events.taxCategoryNotFound');
 }
 
+// The two card rules of the Reservation Payment Rule need the business to take payments online (part 5b-2).
+async function paymentRuleProblem(rule: unknown, businessId: string): Promise<string | null> {
+  if (rule !== 'card_required' && rule !== 'charge_at_booking') return null;
+  return (await customerEvents.canPayOnline(businessId)) ? null : msg('errors:event.paymentRuleNeedsOnlinePayments');
+}
+
 eventsRouter.get('/', requirePermission('bookings:read'), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
   try {
@@ -366,6 +380,8 @@ eventsRouter.post('/', requirePermission('bookings:*'), validate(createEventSche
   try {
     const taxProblem = await taxCategoryProblem(req, businessId);
     if (taxProblem) { error(res, taxProblem, 'VALIDATION_ERROR', 400); return; }
+    const ruleProblem = await paymentRuleProblem(req.body.payment_rule, businessId);
+    if (ruleProblem) { error(res, ruleProblem, 'VALIDATION_ERROR', 400); return; }
     success(res, await eventService.createEvent(authReq.tenantId, businessId, req.body, authReq.user.sub), undefined, 201);
   } catch (err) { eventError(res, err, msg('errors:events.failedToCreateEvent')); }
 });
@@ -400,6 +416,8 @@ eventsRouter.post('/schedules', requirePermission('bookings:*'), validate(schedu
       req.body.tax_category_id = req.body.event.tax_category_id;
       const taxProblem = await taxCategoryProblem(req, businessId);
       if (taxProblem) { error(res, taxProblem, 'VALIDATION_ERROR', 400); return; }
+      const ruleProblem = await paymentRuleProblem(req.body.event.payment_rule, businessId);
+      if (ruleProblem) { error(res, ruleProblem, 'VALIDATION_ERROR', 400); return; }
     }
     success(res, await schedules.createSchedule(authReq.tenantId, businessId, {
       event: req.body.event, repeat: req.body.repeat, fromEventId: req.body.from_event_id,
@@ -443,6 +461,8 @@ eventsRouter.put('/:id', requirePermission('bookings:*'), validate(updateEventSc
   try {
     const taxProblem = await taxCategoryProblem(req, businessId);
     if (taxProblem) { error(res, taxProblem, 'VALIDATION_ERROR', 400); return; }
+    const ruleProblem = await paymentRuleProblem(req.body.payment_rule, businessId);
+    if (ruleProblem) { error(res, ruleProblem, 'VALIDATION_ERROR', 400); return; }
     const { business_id: _b, scope, repeat, ...input } = req.body;
     void _b;
     // A repeating session: this session only (marked as changed from its schedule), or this and later.
@@ -557,28 +577,61 @@ eventsRouter.post('/:id/register', async (req: Request, res: Response) => {
     if (person.length === 0) { error(res, msg('errors:events.customerNotFound'), 'NOT_FOUND', 404); return; }
     const groupSize = req.body.group_size === undefined ? 1 : req.body.group_size;
     if (!Number.isInteger(groupSize) || groupSize < 1 || groupSize > 20) { error(res, msg('errors:events.groupSizeMustBeBetween1'), 'VALIDATION_ERROR', 400); return; }
-    const payAt = req.body.pay_at === undefined ? 'reception' : req.body.pay_at;
-    if (!['online', 'reception'].includes(payAt)) { error(res, msg('errors:events.payAtMustBeOnlineOr'), 'VALIDATION_ERROR', 400); return; }
     const byCustomer = !canManageEvents(req);
+    // Who joins the waiting list when the event is full: the person's record at the hosting business,
+    // with the card chosen for them kept (not charged) for when they accept an offer.
+    let waitlistCustomer = customerId;
+    let waitlistCard: string | null = null;
     try {
       await customerEvents.assertNotAlreadyRegistered(req.params.id, customerId);
       // A customer registers themself only for an event open to them (criterion 7: everyone,
       // members, or first-time customers); staff can register anyone of the business.
       if (byCustomer) await customerEvents.assertCustomerMayRegister(req.params.id, own);
-      const { paid } = await customerEvents.registrationTerms(req.params.id);
+      const { paid, paymentRule } = await customerEvents.registrationTerms(req.params.id);
       const hostId = paid ? await customerEvents.hostBusinessId(req.params.id) : null;
       // The registration fee is sold by the hosting business, to the person's record there.
       const registrant = paid && hostId ? await customerEvents.hostCustomerId(hostId, customerId, authReq.user.sub) : customerId;
+      waitlistCustomer = registrant;
       // Nothing to pay: a free event, or a member admitted by their membership coming alone.
       const admitted = paid && hostId ? !!(await registrationService.admissionEnrollment(adminPool, registrant, hostId)) : false;
       const toPay = paid && registrationService.chargedPeople(groupSize, admitted ? 'member' : null) > 0;
-      if (toPay && payAt === 'online' && !(await customerEvents.canPayOnline(hostId))) {
+      // The event's Reservation Payment Rule decides how the fee is paid (part 5b-2), not the customer:
+      // charged at reservation is paid online by a customer and at Checkout straight away by staff;
+      // otherwise it is paid at reception, a card held for the place when the rule asks for one.
+      const rule = toPay ? paymentRule : 'no_card';
+      const payAt: 'online' | 'reception' = rule === 'charge_at_booking' && byCustomer ? 'online' : 'reception';
+      if (payAt === 'online' && !(await customerEvents.canPayOnline(hostId))) {
         error(res, msg('errors:events.payingOnlineIsNotAvailableFor'), 'VALIDATION_ERROR', 400); return;
+      }
+      // A person with a live waiting-list offer takes it by registering: its held places are theirs (stage 5b).
+      const offer = await customerEvents.liveOfferFor(req.params.id, customerId);
+      // The card held for the place: a saved card of theirs, or one just captured. Joining the waiting
+      // list never takes a card (owner), so a full event goes to the waiting list without one.
+      let paymentMethodId: string | null = null;
+      if (rule === 'card_required') {
+        const { assertCustomerCard } = await import('../services/reservation-card.service');
+        if (typeof req.body.payment_method_id === 'string' && req.body.payment_method_id) {
+          await assertCustomerCard(req.body.payment_method_id, hostId!, registrant);
+          paymentMethodId = req.body.payment_method_id;
+        } else if (req.body.card_capture && typeof req.body.card_capture === 'object') {
+          const { storePaymentMethod } = await import('../services/payment-methods.service');
+          paymentMethodId = (await storePaymentMethod({ ownerLevel: 'customer', tenantId: authReq.tenantId, businessId: hostId, customerId: registrant }, 'card', req.body.card_capture)).id;
+        }
+        // A card chosen goes with them to the waiting list if the event is full (kept, not charged).
+        waitlistCard = paymentMethodId;
+        if (!paymentMethodId) {
+          if (await registrationService.hasRoomFor(req.params.id, groupSize, offer?.id ?? null)) {
+            throw new customerEvents.CustomerEventError(msg('errors:eventOffers.addACard'), 400, 'CARD_REQUIRED');
+          }
+          throw new Error(msg('errors:eventRegistration.eventIsAtCapacity'));
+        }
       }
       const reg = await registrationService.registerForEvent(req.params.id, {
         customerId: registrant,
         attendeeInfo: req.body.attendee_info, groupSize, payAt,
         source: !byCustomer && req.body.source === 'door' ? 'door' : 'registered',
+        waitlistEntryId: offer?.id,
+        paymentMethodId,
       });
       let payment: any = null;
       if (toPay && payAt === 'online') {
@@ -605,19 +658,42 @@ eventsRouter.post('/:id/register', async (req: Request, res: Response) => {
           metadata: { event_id: req.params.id, registration_id: reg.id }, createdBy: authReq.user.sub,
         }).catch(() => undefined);
       }
+      // Charged at reservation, registered by staff: the fee is taken at Checkout now, as for an appointment.
+      const takePayment = rule === 'charge_at_booking' && !byCustomer && reg.status === 'pending';
       if (reg.status === 'confirmed') await customerEvents.queueEventEmail(reg.id, 'confirmed');
-      else if (payAt === 'reception') await customerEvents.queueEventEmail(reg.id, 'reserved');
-      success(res, { ...reg, payment }, undefined, 201);
+      else if (payAt === 'reception' && !takePayment) await customerEvents.queueEventEmail(reg.id, 'reserved');
+      success(res, { ...reg, payment, take_payment: takePayment }, undefined, 201);
     } catch (err: any) {
-      // Full: the person goes on the waitlist instead of being turned away.
+      // Full: the person goes on the waitlist instead of being turned away, and is told they are waiting.
       if (!(isMessage(err.message, 'errors:eventRegistration.eventIsAtCapacity', 'errors:resourceBookings.resourceAtCapacityForThisTime') || err.message?.includes('at capacity'))) throw err;
-      const entry = await waitlistService.addToWaitlist(req.params.id, customerId);
+      const entry = await waitlistService.addToWaitlist(req.params.id, waitlistCustomer, groupSize, waitlistCard);
+      const { queueWaitlistEmail } = await import('../services/event-offers.service');
+      await queueWaitlistEmail(entry.id, 'joined');
       success(res, { waitlisted: true, ...entry }, undefined, 202);
     }
   } catch (err: any) {
     if (err instanceof customerEvents.CustomerEventError) error(res, err.message, err.code, err.status);
     else if ((isMessage(err.message, 'errors:staff.failedToGetCapacityConfig', 'errors:staff.failedToUpdateCapacityConfig', 'errors:staff.failedToCreateCapacityOverride', 'errors:booking.onlySpotSRemainingExceedsResource', 'errors:eventRegistration.eventIsAtCapacity', 'errors:resourceBookings.resourceAtCapacityForThisTime', 'errors:service.sharedGroupServicesRequireCapacityOf') || err.message?.includes('capacity'))) error(res, err.message, 'CONFLICT', 409);
     else error(res, err.message || 'Failed to register', 'VALIDATION_ERROR', 400);
+  }
+});
+
+// A card capture for registering on an event whose rule takes a card (part 5b-2): for the person's record at
+// the hosting business. A customer for themself; staff for a customer of the business.
+eventsRouter.post('/:id/card-session', async (req: Request, res: Response) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const customerId = String(req.body.customer_id || '');
+    const own = await ownCustomerIds(req);
+    if (!canManageEvents(req) && !own.includes(customerId)) { error(res, msg('errors:events.youCanRegisterYourselfOnly'), 'FORBIDDEN', 403); return; }
+    const hostId = await customerEvents.hostBusinessId(req.params.id);
+    if (!hostId || !UUID.test(customerId)) { error(res, msg('errors:events.customerNotFound'), 'NOT_FOUND', 404); return; }
+    const registrant = await customerEvents.hostCustomerId(hostId, customerId, authReq.user.sub);
+    const { beginCaptureSession } = await import('../services/payment-methods.service');
+    success(res, await beginCaptureSession({ ownerLevel: 'customer', tenantId: authReq.tenantId, businessId: hostId, customerId: registrant }, 'card'), undefined, 201);
+  } catch (err: any) {
+    if (err?.code === 'NO_CONNECTION') { error(res, err.message, 'NO_CONNECTION', 409); return; }
+    customerEventError(res, err, 'Failed to start the card capture');
   }
 });
 

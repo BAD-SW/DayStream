@@ -21,6 +21,8 @@
 
 .dsa.evw .evw-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm) var(--space-md); align-items: start; }
 .dsa.evw .evw-grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Two equal columns (sections 1-3 left, 4-6 right), so neither side is left empty; the appointment window keeps its own. */
+.dsa.evw .nd-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .dsa.evw .evw-narrow-field { max-width: 420px; }
 .dsa.evw .evw-narrow { max-width: 120px; }
 
@@ -65,6 +67,8 @@
 .dsa.evw .evw-end { justify-content: flex-end; }
 .dsa.evw .evw-row { max-width: 560px; }
 .dsa.evw .evw-sub { margin: var(--space-sm) 0 0; font-size: var(--font-size-sm); }
+/* A group of fields inside a section (the cancellation fees): a divider and some space above. */
+.dsa.evw .evw-sub-l { margin-top: var(--space-sm); padding-top: var(--space-sm); border-top: 1px solid var(--color-divider, var(--color-border)); }
 .dsa.evw .evw-panel { border: 1px dashed var(--color-primary-hover); border-radius: var(--radius-md); padding: var(--space-sm) var(--space-md); display: grid; gap: var(--space-sm); background: var(--color-surface); }
 .dsa.evw .evw-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-sm); }
 .dsa.evw .evw-item {
@@ -97,7 +101,7 @@
 }
 
 @media (max-width: 860px) {
-  .dsa.evw .evw-grid, .dsa.evw .evw-grid2 { grid-template-columns: 1fr; }
+  .dsa.evw .nd-cols, .dsa.evw .evw-grid, .dsa.evw .evw-grid2 { grid-template-columns: 1fr; }
   .dsa.evw .evw-staffrow { grid-template-columns: 1fr; }
   .dsa.evw .evw-bar { grid-template-columns: 1fr; }
   .dsa.evw .evw-item { grid-template-columns: 1fr; }

@@ -254,6 +254,10 @@ export function buildTokenMap(
     event_fee: str(data.fee_text),
     event_payment_note: str(data.amount_text),
     event_refund_note: str(data.refund_text),
+    // The waiting list (spec 51, gap 6, part 5b-2).
+    waitlist_position: str(data.waitlist_position),
+    offer_held_until: str(data.until_text),
+    offer_link: str(data.offer_link),
     // Task reminder.
     task_title: str(data.task_title),
     task_details: str(data.task_description),
@@ -288,7 +292,7 @@ export function substitute(text: string | null | undefined, tokens: Record<strin
 }
 
 /** Link placeholders whose value is a web address; in an email body they become clickable links. */
-const LINK_TOKENS = new Set(['check_in_link', 'manage_link', 'payment_link', 'update_payment_link', 'redeem_link']);
+const LINK_TOKENS = new Set(['check_in_link', 'manage_link', 'payment_link', 'update_payment_link', 'redeem_link', 'offer_link']);
 
 /**
  * Like substitute, for an email body (HTML): a link placeholder written as plain text becomes a clickable

@@ -10,6 +10,7 @@ import { PersonalDataDownload } from './pages/PersonalDataDownload';
 import { PublicForm } from './pages/PublicForm';
 import { Kiosk } from './pages/Kiosk';
 import { PhoneCheckIn } from './pages/PhoneCheckIn';
+import { EventOffer } from './pages/EventOffer';
 import { Profile } from './pages/Profile';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { Tenants } from './pages/Tenants';
@@ -124,6 +125,8 @@ export function App() {
         {/* Self check-in, no login (spec 51): the front-desk kiosk and a customer's own phone */}
         <Route path="/kiosk" element={<Kiosk />} />
         <Route path="/check-in/:code" element={<PhoneCheckIn />} />
+      {/* Accept a waiting-list offer from its personal link: no login (spec 51, gap 6, part 5b-2). */}
+      <Route path="/event-offer/:code" element={<EventOffer />} />
 
         {/* Embeddable booking widget (spec 38) — standalone, no admin chrome, no auth gate */}
         <Route path="/booking-widget" element={<BookingWidget />} />

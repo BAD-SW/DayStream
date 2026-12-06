@@ -8,6 +8,7 @@ import { ListEmpty } from '../design-system/components/data/ListRow';
 import { Alert } from '../design-system/components/feedback/Alert';
 import { ConfirmDialog } from '../design-system/components/feedback/ConfirmDialog';
 import { StripeOneTimeCardCharge } from '../components/StripeOneTimeCardCharge';
+import { StripeCardCapture } from '../components/StripeCardCapture';
 import { formatCurrency } from '../utils/currency';
 import { formatNumber } from '../utils/format';
 import { useContextManager } from '../context/ContextManager';
@@ -31,7 +32,8 @@ export function CustomerEventDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [people, setPeople] = useState(1);
-  const [payAt, setPayAt] = useState<'online' | 'reception'>('online');
+  // The rule takes a card: the card form, then registering with the card just captured.
+  const [cardForm, setCardForm] = useState<{ customerId: string; clientSecret: string; publishableKey: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [payment, setPayment] = useState<{ registrationId: string; session: OnlinePayment } | null>(null);
   const [done, setDone] = useState<{ title: string; text: string } | null>(null);
@@ -43,7 +45,6 @@ export function CustomerEventDetail() {
     try {
       const data = await eventsApi.getCustomerEvent(id);
       setEv(data);
-      if (!data.pay_options.online) setPayAt('reception');
     } catch (e: unknown) { setError(errorText(e, t('eventDetail.loadFailed'))); }
     finally { setLoading(false); }
   }, [id]);
@@ -61,21 +62,32 @@ export function CustomerEventDetail() {
   const subtotal = fee * charged;
   const paid = subtotal > 0;
   const tax = paid ? Math.round(subtotal * ev.tax_rate / 10000) : 0;
-  const full = ev.places_left !== null && ev.places_left <= 0;
-  const maxPeople = Math.max(1, Math.min(10, full || ev.places_left === null ? 10 : ev.places_left));
   const active = ev.my_registrations.filter((r) => r.status === 'confirmed' || r.status === 'pending');
   const waiting = ev.my_waitlist[0];
+  // A place offered from the waiting list is held for them (stage 5b): registering takes it, for up to the people it is for.
+  const offer = waiting && waiting.status === 'notified' && active.length === 0 ? waiting : null;
+  const full = !offer && ev.places_left !== null && ev.places_left <= 0;
+  const maxPeople = offer ? Math.max(1, offer.group_size) : Math.max(1, Math.min(10, full || ev.places_left === null ? 10 : ev.places_left));
 
   // My own customer record for registering: the API resolves the person's record at the
   // hosting business; the one sent is the person's record at their own business.
-  const register = async () => {
+  // The event's Reservation Payment Rule decides how the fee is paid (part 5b-2): charged now online,
+  // a card held for the place (not charged), or paid at reception. A full event takes no card.
+  const rule = paid ? ev.payment_rule : 'no_card';
+  const register = async (cardCapture?: Record<string, unknown>) => {
     if (!ev.can_register) return;
     setBusy(true); setError('');
     try {
       const me = await apiClient.get('/v1/profile/customer');
       const customerId = me.data.data?.id;
+      if (rule === 'card_required' && !full && !cardCapture) {
+        const session = await eventsApi.beginEventCardSession(ev.id, customerId);
+        if (session.clientSecret && session.publishableKey) { setCardForm({ customerId, clientSecret: session.clientSecret, publishableKey: session.publishableKey }); return; }
+        cardCapture = {}; // the test processor: no card form
+      }
+      setCardForm(null);
       const out = await eventsApi.registerForEvent(ev.id, {
-        customer_id: customerId, group_size: people, pay_at: paid ? payAt : undefined,
+        customer_id: customerId, group_size: people, ...(cardCapture ? { card_capture: cardCapture } : {}),
       });
       if (out.waitlisted) {
         setDone({ title: t('eventDetail.waitlistTitle'), text: t('eventDetail.waitlistText', { title: ev.title, position: out.position }) });
@@ -171,7 +183,7 @@ export function CustomerEventDetail() {
                 </div>
               )}
             </>
-          ) : active.length > 0 || waiting ? (
+          ) : active.length > 0 || (waiting && !offer) ? (
             <>
               <h2 className="cev-h" style={{ marginTop: 0 }}>{t('eventDetail.yourRegistration')}</h2>
               {active.map((r) => (
@@ -206,6 +218,7 @@ export function CustomerEventDetail() {
                 <h2 className="cev-h" style={{ margin: 0 }}>{t('eventDetail.register')}</h2>
                 <span className={full || (ev.places_left !== null && ev.places_left <= 5) ? 'cev-spots cev-spots--low' : 'cev-spots'}>{full ? t('events.fullWaitlist') : ev.places_left === null ? t('events:customer.noLimit') : t('events.spotsLeft', { count: ev.places_left })}</span>
               </div>
+              {offer && offer.expires_at && <Alert variant="info">{t('eventDetail.offerHeld', { count: offer.group_size, date: eventDateParts(offer.expires_at, tz).date, time: eventDateParts(offer.expires_at, tz).time })}</Alert>}
               {fee > 0 && <div className="cev-row"><span>{t('eventDetail.fee')}</span><span>{t('eventDetail.feePerPerson', { amount: formatCurrency(fee, ev.currency) })}</span></div>}
               {fee > 0 && ev.member_admission && <p className="cev-small">{t('eventDetail.memberAdmission')}</p>}
               {!ev.can_register && ev.cannot_register_reason && <Alert variant="info">{ev.cannot_register_reason}</Alert>}
@@ -220,23 +233,18 @@ export function CustomerEventDetail() {
                 </>
               )}
               <div className="cev-row cev-total"><span>{t('eventDetail.total')}</span><span>{paid ? formatCurrency(subtotal + tax, ev.currency) : t('events.free')}</span></div>
-              {paid && !full && (
-                <div role="radiogroup" aria-label={t('eventDetail.howToPay')} style={{ margin: 'var(--space-sm) 0' }}>
-                  <span className="cev-label">{t('eventDetail.howToPay')}</span>
-                  {ev.pay_options.online && (
-                    <label className="cev-row" style={{ justifyContent: 'flex-start' }}>
-                      <input type="radio" name="payat" checked={payAt === 'online'} onChange={() => setPayAt('online')} /> {t('eventDetail.payOnline')}
-                    </label>
-                  )}
-                  <label className="cev-row" style={{ justifyContent: 'flex-start' }}>
-                    <input type="radio" name="payat" checked={payAt === 'reception'} onChange={() => setPayAt('reception')} /> {t('eventDetail.payReception')}
-                  </label>
-                </div>
+              {paid && !full && rule !== 'no_card' && <p className="cev-small">{t(`eventDetail.ruleNote.${rule}`)}</p>}
+              {cardForm ? (
+                <StripeCardCapture clientSecret={cardForm.clientSecret} publishableKey={cardForm.publishableKey}
+                  onCaptured={(paymentMethodId) => { void register({ paymentMethodId }); }} onCancel={() => setCardForm(null)} />
+              ) : (
+                <Button onClick={() => { void register(); }} loading={busy} disabled={!ev.can_register} style={{ width: '100%' }}>
+                  {full ? t('events.joinWaitlist') : rule === 'charge_at_booking' ? t('eventDetail.continueToPayment') : rule === 'card_required' ? t('eventDetail.addCardAndRegister') : t('eventDetail.register')}
+                </Button>
               )}
-              <Button onClick={register} loading={busy} disabled={!ev.can_register} style={{ width: '100%' }}>
-                {full ? t('events.joinWaitlist') : paid && payAt === 'online' ? t('eventDetail.continueToPayment') : t('eventDetail.register')}
-              </Button>
-              <p className="cev-small">{t('eventDetail.fullNote')}</p>
+              {offer
+                ? <Button variant="ghost" size="sm" onClick={async () => { await eventsApi.leaveWaitlist(offer.id); await load(); }} style={{ width: '100%' }}>{t('eventDetail.declineOffer')}</Button>
+                : <p className="cev-small">{t('eventDetail.fullNote')}</p>}
             </>
           )}
         </div>
@@ -247,7 +255,9 @@ export function CustomerEventDetail() {
         onClose={() => setToCancel(null)}
         onConfirm={() => { if (toCancel) cancelReg(toCancel); }}
         title={t('events.cancel.title')}
-        message={toCancel?.paid ? t('eventDetail.cancelMessagePaid', { title: ev.title, date: s.date, where: refundWording(toCancel?.refund_to) }) : t('eventDetail.cancelMessage', { title: ev.title, date: s.date })}
+        message={[toCancel?.paid ? t('eventDetail.cancelMessagePaid', { title: ev.title, date: s.date, where: refundWording(toCancel?.refund_to) }) : t('eventDetail.cancelMessage', { title: ev.title, date: s.date }),
+          // Within the event's late-cancel window (part 5c): the fee is kept from the refund, or charged.
+          toCancel?.late_cancel_fee ? t(toCancel.paid ? 'eventDetail.lateFeeKept' : 'eventDetail.lateFeeCharged', { amount: formatCurrency(toCancel.late_cancel_fee, ev.currency) }) : ''].filter(Boolean).join(' ')}
         confirmLabel={t('events.cancel.confirm')}
         cancelLabel={t('events.cancel.keep')}
       />

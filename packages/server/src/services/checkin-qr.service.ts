@@ -170,6 +170,61 @@ export async function getBookingLinkCode(tenantId: string, bookingId: string): P
   return code;
 }
 
+/**
+ * An event registration's personal check-in code for its link (spec 51, gap 6, stage 5a), as for a
+ * booking: long and random, valid until the event ends, reused for every email and "copy link".
+ */
+export async function getRegistrationLinkCode(tenantId: string, registrationId: string): Promise<string> {
+  const { rows } = await adminPool.query(
+    `SELECT code FROM apt_check_in_qr_codes
+      WHERE tenant_id = $1 AND registration_id = $2 AND code_type = 'event_registration' AND is_active = true
+        AND (expires_at IS NULL OR expires_at > NOW())
+      LIMIT 1`,
+    [tenantId, registrationId],
+  );
+  if (rows[0]) return rows[0].code as string;
+  const { rows: reg } = await adminPool.query(
+    `SELECT e.end_time FROM evt_registrations r JOIN evt_events e ON e.id = r.event_id
+      WHERE r.id = $1 AND e.tenant_id = $2`,
+    [registrationId, tenantId],
+  );
+  if (reg.length === 0) throw new Error(msg('errors:eventCheckin.registrationNotFound'));
+  const code = `DSCI-${crypto.randomBytes(12).toString('hex')}`;
+  await adminPool.query(
+    `INSERT INTO apt_check_in_qr_codes (tenant_id, registration_id, code, code_type, expires_at)
+     VALUES ($1, $2, $3, 'event_registration', $4)`,
+    [tenantId, registrationId, code, new Date(reg[0].end_time).toISOString()],
+  );
+  return code;
+}
+
+/**
+ * A waiting-list offer's personal link code (spec 51, gap 6, part 5b-2): long and random, valid only
+ * while the offer is held; reused for the same offer, made anew for a later one.
+ */
+export async function getWaitlistOfferLinkCode(tenantId: string, waitlistId: string, expiresAt: string): Promise<string> {
+  const { rows } = await adminPool.query(
+    `SELECT code FROM apt_check_in_qr_codes
+      WHERE tenant_id = $1 AND waitlist_id = $2 AND code_type = 'waitlist_offer' AND is_active = true AND expires_at = $3
+      LIMIT 1`,
+    [tenantId, waitlistId, expiresAt],
+  );
+  if (rows[0]) return rows[0].code as string;
+  const code = `DSCI-${crypto.randomBytes(12).toString('hex')}`;
+  await adminPool.query(
+    `INSERT INTO apt_check_in_qr_codes (tenant_id, waitlist_id, code, code_type, expires_at)
+     VALUES ($1, $2, $3, 'waitlist_offer', $4)`,
+    [tenantId, waitlistId, code, expiresAt],
+  );
+  return code;
+}
+
+/** The address a person opens to accept a waiting-list offer. */
+export function offerLinkUrl(code: string): string {
+  const base = (process.env.CLIENT_URL || 'http://localhost:4000').replace(/\/$/, '');
+  return `${base}/event-offer/${code}`;
+}
+
 /** The address a customer opens to check in from their phone. */
 export function checkInLinkUrl(code: string): string {
   const base = (process.env.CLIENT_URL || 'http://localhost:4000').replace(/\/$/, '');

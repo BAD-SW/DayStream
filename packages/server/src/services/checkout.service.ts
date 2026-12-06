@@ -642,8 +642,11 @@ async function payAndCompleteOrder(orderId: string, businessId: string, input: C
 
   // An event registration fee paid on this order (online, or at reception through checkout)
   // confirms the place it was holding (THE-20).
+  // Opened from Check in (spec 51, gap 6, part 5b-2): paying checks the person in as well.
   const { rows: paidPlaces } = await adminPool.query(
-    `UPDATE evt_registrations SET status = 'confirmed', hold_expires_at = NULL, amount_paid = $2
+    `UPDATE evt_registrations SET status = 'confirmed', hold_expires_at = NULL, amount_paid = $2,
+            checked_in_at = CASE WHEN check_in_on_payment AND checked_in_at IS NULL THEN NOW() ELSE checked_in_at END,
+            check_in_method = CASE WHEN check_in_on_payment AND checked_in_at IS NULL THEN 'manual' ELSE check_in_method END
       WHERE order_id = $1 AND status = 'pending' RETURNING id, pay_at`,
     [orderId, rows[0].total_amount],
   );

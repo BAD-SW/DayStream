@@ -1,4 +1,6 @@
 import { apiClient } from './client';
+import type { PaymentRule } from './services';
+import type { NoShowPreview, NoShowFeeOutcome } from './bookings';
 
 // Events of a business (spec 51, gap 6): on the Bookings calendar beside appointments, each set up on
 // its own (staff, place or resources, capacity or no limit, registration, check-in, free or paid).
@@ -23,6 +25,12 @@ export interface Event {
   /** The registration fee per person, in cents; null for a free event. */
   fee_cents: number | null;
   who_can_register: WhoCanRegister;
+  /** Hours a waiting-list offer holds the place on a paid event (never past the start). */
+  offer_hold_hours: number;
+  /** The Reservation Payment Rule of a paid event: what registering asks of the customer's card. */
+  payment_rule: PaymentRule;
+  /** Late-cancel fee (cents) and from how many hours before the start it applies; no-show fee (cents). Null: none. */
+  late_cancel_fee_cents: number | null; late_cancel_hours: number | null; no_show_fee_cents: number | null;
   /** People counted at an event without registration. */
   headcount: number | null;
   status: EventStatus;
@@ -39,6 +47,8 @@ export interface Event {
   /** Changed, cancelled or deleted on its own: later schedule changes leave it. */
   changed_from_schedule: boolean;
 }
+
+export type { PaymentRule };
 
 /** Who may register themselves: everyone, members (an active membership at the business), or first-time customers. */
 export type WhoCanRegister = 'everyone' | 'members' | 'first_time';
@@ -62,7 +72,8 @@ export interface EventInput {
   start_time?: string; end_time?: string;
   place_kind?: PlaceKind; location_id?: string | null; place_name?: string | null; place_address?: string | null;
   capacity?: number | null; registration_required?: boolean; check_in_required?: boolean; is_free?: boolean;
-  fee_cents?: number | null; who_can_register?: WhoCanRegister;
+  fee_cents?: number | null; who_can_register?: WhoCanRegister; offer_hold_hours?: number; payment_rule?: PaymentRule;
+  late_cancel_fee_cents?: number | null; late_cancel_hours?: number | null; no_show_fee_cents?: number | null;
   tax_category_id?: string | null; cover_image_path?: string | null; tags?: string[] | null; cancellation_policy?: string | null;
   staff?: Array<{ user_id: string; role?: 'lead' | 'assistant' }>;
   resource_ids?: string[];
@@ -222,6 +233,12 @@ export interface Registration {
   member_enrollment_id: string | null;
   /** The event's registration fee per person (cents), the fee's order status and what was paid. */
   fee_cents: number | null; order_status: string | null; amount_paid: number;
+  /** The customer's card held for the place (the rule takes a card). */
+  payment_method_id: string | null;
+  /** A no-show's fee when one applied: charged, unpaid (an open order) or waived. */
+  no_show_fee_status: 'charged' | 'unpaid' | 'waived' | null;
+  /** The late-cancel fee kept or charged when it was cancelled. */
+  late_cancel_fee_cents: number | null;
   status: 'pending' | 'confirmed' | 'cancelled' | 'attended' | 'no_show' | string;
   reference_number: string; group_size: number; pay_at: 'online' | 'reception' | null;
   /** 'door': recorded at the door of an event without registration. */
@@ -234,19 +251,35 @@ export async function getRegistrations(eventId: string, params?: { status?: stri
 }
 /** Staff register a customer of the event's business; 202 with `waitlisted` when the event is full. */
 export async function registerForEvent(eventId: string, data: {
-  customer_id: string; group_size?: number; pay_at?: 'online' | 'reception'; source?: 'registered' | 'door';
-}): Promise<Registration & { waitlisted?: boolean; position?: number; payment?: OnlinePayment }> {
+  customer_id: string; group_size?: number; source?: 'registered' | 'door';
+  /** A saved card of the customer held for the place (the rule takes a card). */
+  payment_method_id?: string;
+  /** Or a card just captured in the browser (Stripe: { paymentMethodId }; the test processor: {}). */
+  card_capture?: Record<string, unknown>;
+}): Promise<Registration & { waitlisted?: boolean; position?: number; payment?: OnlinePayment; take_payment?: boolean }> {
   const res = await apiClient.post(`/v1/events/${eventId}/register`, data); return res.data.data;
 }
-export async function cancelRegistration(registrationId: string): Promise<Registration> {
-  const res = await apiClient.put(`/v1/events/registrations/${registrationId}/cancel`); return res.data.data;
+/**
+ * Staff cancel a place, as for an appointment: `lateFee` applies the event's late-cancel fee (kept from the refund,
+ * or charged when nothing was paid), else waived; `refundTo` where any refund goes (or none; the setting's place by
+ * default); `reason` is told to the customer in the cancellation email.
+ */
+export async function cancelRegistration(registrationId: string, opts: { lateFee?: 'apply' | 'waive'; refundTo?: 'original' | 'account_credit' | 'none'; reason?: string } = {}): Promise<Registration & {
+  refund: { amount: number; to: 'card' | 'credit' } | null;
+  late_cancel: { kept: number; charged: number; charge_status: 'charged' | 'unpaid' | null } | null;
+}> {
+  const res = await apiClient.put(`/v1/events/registrations/${registrationId}/cancel`, { late_fee: opts.lateFee ?? 'waive', refund_to: opts.refundTo, reason: opts.reason }); return res.data.data;
+}
+/** What marking the person a no-show would charge, and to which card (an appointment's preview shape). */
+export async function getNoShowPreview(registrationId: string): Promise<NoShowPreview & { can_mark: boolean }> {
+  const res = await apiClient.get(`/v1/events/registrations/${registrationId}/no-show-preview`); return res.data.data;
+}
+/** Mark a person a no-show once the event has ended; `charge`: charge the no-show fee when one applies. */
+export async function markNoShow(registrationId: string, charge: boolean): Promise<{ registration_id: string; fee: NoShowFeeOutcome }> {
+  const res = await apiClient.put(`/v1/events/registrations/${registrationId}/no-show`, { charge }); return res.data.data;
 }
 export async function checkInRegistration(registrationId: string): Promise<Registration> {
   const res = await apiClient.put(`/v1/events/registrations/${registrationId}/check-in`); return res.data.data;
-}
-/** Give the place to another customer of the event's business. */
-export async function transferRegistration(registrationId: string, customerId: string): Promise<Registration> {
-  const res = await apiClient.put(`/v1/events/registrations/${registrationId}/transfer`, { customer_id: customerId }); return res.data.data;
 }
 export async function checkInByReference(eventId: string, referenceNumber: string): Promise<Registration> {
   const res = await apiClient.post(`/v1/events/${eventId}/check-in/qr`, { reference_number: referenceNumber });
@@ -257,19 +290,24 @@ export async function exportAttendees(eventId: string): Promise<Blob> {
   return res.data;
 }
 /** Reception: open the registration fee's order so it can be paid through Checkout. */
-export async function openRegistrationCheckout(registrationId: string): Promise<{ order_id: string; business_id: string }> {
-  const res = await apiClient.post(`/v1/events/registrations/${registrationId}/checkout`);
+/** `checkIn`: opened from Check in, so paying the fee checks the person in too. */
+export async function openRegistrationCheckout(registrationId: string, opts: { checkIn?: boolean } = {}): Promise<{ order_id: string; business_id: string }> {
+  const res = await apiClient.post(`/v1/events/registrations/${registrationId}/checkout`, { check_in: opts.checkIn === true });
   return res.data.data;
 }
 
 export interface WaitlistEntry {
-  id: string; event_id: string; customer_id: string; position: number; status: 'waiting' | 'notified' | string;
+  id: string; event_id: string; customer_id: string; position: number;
+  /** notified: offered a place, held until expires_at. */
+  status: 'waiting' | 'notified' | 'confirmed' | 'expired' | 'cancelled' | string;
+  group_size: number; notified_at: string | null; expires_at: string | null;
   first_name: string | null; last_name: string | null; email: string | null; created_at: string;
 }
 export async function getWaitlist(eventId: string): Promise<WaitlistEntry[]> {
   const res = await apiClient.get(`/v1/events/${eventId}/waitlist`); return res.data.data;
 }
-export async function confirmWaitlist(waitlistId: string): Promise<WaitlistEntry> {
+/** Staff give a waiting person their place now (a fee to pay at reception; a member admitted is confirmed). */
+export async function confirmWaitlist(waitlistId: string): Promise<{ registration: Registration }> {
   const res = await apiClient.put(`/v1/events/waitlist/${waitlistId}/confirm`); return res.data.data;
 }
 
@@ -311,6 +349,8 @@ export interface CustomerEventSummary {
   can_register: boolean; cannot_register_reason: string | null;
   /** Their membership includes event admission: they do not pay for themselves. */
   member_admission: boolean;
+  /** What registering asks of their card (paid events). */
+  payment_rule: PaymentRule;
   my_status?: 'registered' | 'awaiting_payment' | 'waitlisted' | null;
 }
 export interface CustomerRegistration {
@@ -320,6 +360,8 @@ export interface CustomerRegistration {
   reference_number: string; order_number: string | null; paid: boolean; amount: number;
   awaiting_payment: 'online' | 'reception' | null; hold_expires_at: string | null;
   can_cancel: boolean; cancel_until: string | null; cancel_blocked_reason: string | null; refund_to: 'card' | 'credit' | null;
+  /** The late-cancel fee cancelling now would cost (0: none), and from when it applies. */
+  late_cancel_fee?: number; late_cancel_from?: string | null;
   /** The event's date, time or place changed: cancelling gives a full refund until cancel_until. */
   changed_event?: boolean;
 }
@@ -328,7 +370,8 @@ export interface CustomerEventDetail extends CustomerEventSummary {
   pay_options: { online: boolean; reception: boolean };
   cancellation: { allowed: boolean; hours_before: number | null; refund_to: 'card' | 'credit' };
   my_registrations: CustomerRegistration[];
-  my_waitlist: { id: string; status: string; position: number; expires_at: string | null }[];
+  /** notified: a place is offered and held until expires_at; registering takes it. */
+  my_waitlist: { id: string; status: string; position: number; expires_at: string | null; group_size: number }[];
 }
 export interface MyEventRow extends Partial<CustomerRegistration> {
   kind: 'registration' | 'waitlist'; id: string; status: string; event_id: string; title: string;
@@ -390,4 +433,12 @@ export function newEventPath(p: { date?: string; time?: string | null; staffId?:
 /** An event's window, returning to `returnTo`. */
 export function eventPath(id: string, returnTo: string): string {
   return `/bookings/events/${id}?return=${encodeURIComponent(returnTo)}`;
+}
+
+// ── Cards for registering (part 5b-2) ────────────────────────────────────────
+
+/** A card capture for registering a customer on an event whose rule takes a card. */
+export async function beginEventCardSession(eventId: string, customerId: string): Promise<{ provider: string; clientSecret?: string; publishableKey?: string }> {
+  const res = await apiClient.post(`/v1/events/${eventId}/card-session`, { customer_id: customerId });
+  return res.data.data;
 }

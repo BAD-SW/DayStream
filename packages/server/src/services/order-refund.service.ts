@@ -97,6 +97,8 @@ export async function refundOrderLines(args: {
   allowServiceLines?: boolean;
   /** Part or all of the order's tip, refunded as its own line (spec 51, gap 14). */
   tipCents?: number;
+  /** Kept from the lines' refund (an event's late-cancel fee, spec 51, gap 6, part 5c). */
+  keepCents?: number;
 }): Promise<OrderRefundResult> {
   const { businessId, tenantId, orderId, lines, reason, processedBy } = args;
   const toCredit = args.refundTo === 'account_credit';
@@ -181,6 +183,17 @@ export async function refundOrderLines(args: {
       totalRefund += lineAmount;
     }
 
+    // Part of what was paid is kept (an event's late-cancel fee, spec 51, gap 6, part 5c): the lines are
+    // returned in full but refunded less what is kept, taken from the last line first, its revenue and
+    // tax reduced in proportion. What is kept stays as revenue of the sale.
+    let keep = Math.max(0, Math.floor(Number(args.keepCents) || 0));
+    for (let i = computed.length - 1; i >= 0 && keep > 0; i--) {
+      const c = computed[i];
+      const cut = Math.min(keep, c.amountCents);
+      const taxCut = c.amountCents > 0 ? Math.round(c.taxCents * cut / c.amountCents) : 0;
+      c.amountCents -= cut; c.taxCents -= taxCut; c.revenueCents = c.amountCents - c.taxCents;
+      totalRefund -= cut; keep -= cut;
+    }
     // The tip, as its own line: at most what is left of it.
     if (tipCents > 0) {
       const tipLeft = (Number(order.tip_amount) || 0) - (Number(order.tip_refunded_cents) || 0);
@@ -319,7 +332,8 @@ export async function refundOrderLines(args: {
        FROM fin_order_items WHERE order_id = $1`,
       [orderId],
     );
-    const newStatus = remainingRows[0].remaining_qty <= 0 ? 'refunded' : 'partially_refunded';
+    // Money kept (a late-cancel fee) leaves the sale partly refunded, though every item came back.
+    const newStatus = remainingRows[0].remaining_qty <= 0 && !(Number(args.keepCents) > 0) ? 'refunded' : 'partially_refunded';
     await client.query(`UPDATE fin_orders SET status = $1, updated_at = NOW() WHERE id = $2`, [newStatus, orderId]);
 
     await client.query('COMMIT');

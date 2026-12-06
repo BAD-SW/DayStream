@@ -6,6 +6,8 @@ import { ConfirmDialog } from '../design-system/components/feedback/ConfirmDialo
 import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 import { DateInput } from '../design-system/components/forms/DateInput';
 import { CurrencyInput } from '../components/CurrencyInput';
+import { PAYMENT_RULE_OPTIONS } from '../api/services';
+import type { PaymentRule } from '../api/services';
 import { LeaveGuard, confirmLeave } from '../components/unsaved/LeaveGuard';
 import { EventPeople } from '../components/events/EventPeople';
 import { EventFigures, ChangeNotice, EventMessages, EventHistory, useClashText } from '../components/events/EventExtras';
@@ -71,6 +73,12 @@ interface EventForm {
   registrationRequired: boolean; checkInChoice: boolean | null;
   /** The registration fee per person in cents (0: not set yet); who may register themselves. */
   isFree: boolean; fee: number; taxCategoryId: string; whoCanRegister: WhoCanRegister;
+  /** Hours a waiting-list offer holds the place (paid events). */
+  offerHoldHours: string;
+  /** The Reservation Payment Rule (paid events). */
+  paymentRule: PaymentRule;
+  /** Late-cancel fee (cents, 0 none) and from how many hours before the start; no-show fee (cents, 0 none). */
+  lateFee: number; lateHours: string; noShowFee: number;
   repeat: RepeatForm;
 }
 interface Prefill { date?: string; time?: string; staffId?: string; locationId?: string }
@@ -89,7 +97,7 @@ function blankForm(timezone: string, p?: Prefill): EventForm {
     title: '', categoryId: '', description: '', date, startTime, multiDay: endDate !== date, endDate, endTime,
     placeKind: 'location', locationId: p?.locationId || '', resourceIds: [], placeName: '', placeAddress: '',
     staff: [], capacity: '', noLimit: true, registrationRequired: true, checkInChoice: null,
-    isFree: true, fee: 0, taxCategoryId: '', whoCanRegister: 'everyone', repeat: blankRepeat(date),
+    isFree: true, fee: 0, taxCategoryId: '', whoCanRegister: 'everyone', offerHoldHours: '4', paymentRule: 'no_card', lateFee: 0, lateHours: '24', noShowFee: 0, repeat: blankRepeat(date),
   };
 }
 
@@ -105,9 +113,16 @@ function formFromEvent(e: EventRecord, timezone: string, schedule: Schedule | nu
     capacity: e.capacity === null ? '' : String(e.capacity), noLimit: e.capacity === null,
     registrationRequired: e.registration_required, checkInChoice: e.check_in_required,
     isFree: e.is_free, fee: e.fee_cents ?? 0, taxCategoryId: e.tax_category_id || '', whoCanRegister: e.who_can_register || 'everyone',
+    offerHoldHours: String(e.offer_hold_hours ?? 4), paymentRule: e.payment_rule || 'no_card',
+    lateFee: e.late_cancel_fee_cents ?? 0, lateHours: String(e.late_cancel_hours ?? 24), noShowFee: e.no_show_fee_cents ?? 0,
     repeat: schedule ? repeatFromSchedule(schedule) : blankRepeat(s.date),
   };
 }
+
+/** A waiting-list offer hold of 1 to 168 whole hours, or null. */
+const validHold = (v: string): number | null => { const n = Number(v); return Number.isInteger(n) && n >= 1 && n <= 168 ? n : null; };
+/** A paid event with a limit and registration has a waiting list whose offers are held (stage 5b). */
+const usesOffers = (f: EventForm) => !f.isFree && !f.noLimit && f.registrationRequired;
 
 const timesValid = (f: EventForm) => DATE.test(f.date) && TIME.test(f.startTime) && DATE.test(f.endDate) && TIME.test(f.endTime);
 
@@ -124,6 +139,13 @@ function toInput(f: EventForm, timezone: string): EventInput {
     registration_required: f.registrationRequired,
     check_in_required: checkInState(f.registrationRequired, f.isFree, f.checkInChoice).value,
     is_free: f.isFree, fee_cents: f.isFree || f.fee <= 0 ? null : f.fee, who_can_register: f.whoCanRegister,
+    offer_hold_hours: validHold(f.offerHoldHours) ?? undefined,
+    payment_rule: f.isFree ? 'no_card' : f.paymentRule,
+    // Paid events only (owner); the no-show fee only when the rule takes a card without charging it.
+    // The late-cancel fee needs a rule that takes a card (Not required for reservation cannot charge it).
+    late_cancel_fee_cents: !f.isFree && f.paymentRule !== 'no_card' && f.lateFee > 0 ? f.lateFee : null,
+    late_cancel_hours: !f.isFree && f.paymentRule !== 'no_card' && f.lateFee > 0 ? Math.floor(Number(f.lateHours)) : null,
+    no_show_fee_cents: !f.isFree && f.paymentRule === 'card_required' && f.noShowFee > 0 ? f.noShowFee : null,
     tax_category_id: f.isFree ? null : f.taxCategoryId || null,
     staff: f.staff.map((s) => ({ user_id: s.userId, role: s.role })),
     resource_ids: outside ? [] : f.resourceIds,
@@ -139,6 +161,8 @@ function problemWith(f: EventForm): string | null {
   if (f.placeKind === 'outside' && !f.placeName.trim()) return 'form.errPlaceName';
   if (!f.noLimit && !(Math.floor(Number(f.capacity)) >= 1)) return 'form.errCapacity';
   if (!f.isFree && !(f.fee > 0)) return 'form.errFee';
+  if (usesOffers(f) && validHold(f.offerHoldHours) === null) return 'form.errOfferHold';
+  if (!f.isFree && f.paymentRule !== 'no_card' && f.lateFee > 0 && !(Number.isInteger(Number(f.lateHours)) && Number(f.lateHours) >= 1 && Number(f.lateHours) <= 720)) return 'form.errLateHours';
   const repeat = repeatProblem(f.repeat, f.date);
   if (repeat) return repeat;
   return null;
@@ -548,9 +572,6 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
                 )}
               </div>
             </section>
-          </div>
-
-          <div className="q-col">
             <section className="q-sec" aria-labelledby="evw-when">
               <div className="q-sec-h" id="evw-when"><b className="n">3</b> {t('form.whoWhenWhere')}</div>
               <div className="q-sec-b">
@@ -640,6 +661,9 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
               </div>
             </section>
 
+          </div>
+
+          <div className="q-col">
             {(isSession || canRepeat) && (
               <section className="q-sec" aria-labelledby="evw-repeat">
                 <div className="q-sec-h" id="evw-repeat"><b className="n">4</b> {t('repeat.title')}</div>
@@ -677,8 +701,63 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
               </section>
             )}
 
+            <section className="q-sec" aria-labelledby="evw-price">
+              <div className="q-sec-h" id="evw-price"><b className="n">5</b> {t('form.price')}</div>
+              <div className="q-sec-b">
+                <div className="chips" role="group" aria-label={t('form.price')}>
+                  <button type="button" className="ch" aria-pressed={form.isFree} disabled={off} onClick={() => patch({ isFree: true })}>{t('form.free')}</button>
+                  <button type="button" className="ch" aria-pressed={!form.isFree} disabled={off} onClick={() => patch({ isFree: false, registrationRequired: true })}>{t('form.paid')}</button>
+                </div>
+                {!form.isFree && (
+                  <>
+                    <div className="mk-f evw-narrow-field">
+                      <label className="mk-l" htmlFor="evw-fee">{t('form.fee')}<span className="evw-req" aria-hidden="true">*</span></label>
+                      <CurrencyInput id="evw-fee" value={form.fee} onChange={(c) => patch({ fee: c })} disabled={off} />
+                      <p className="mk-hint" id="evw-fee-hint">{t(isSession ? 'form.feeSessionHint' : 'form.feeHint')}</p>
+                    </div>
+                    <div className="mk-f evw-narrow-field">
+                      <label className="mk-l" htmlFor="evw-pay-rule">{t('form.paymentRule')}</label>
+                      <select id="evw-pay-rule" value={form.paymentRule} onChange={(e) => patch({ paymentRule: e.target.value as PaymentRule })} disabled={off} aria-describedby="evw-pay-rule-hint">
+                        {PAYMENT_RULE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
+                      </select>
+                      <p className="mk-hint" id="evw-pay-rule-hint">{t(`form.paymentRuleHint.${form.paymentRule}`)}</p>
+                    </div>
+                    <div className="mk-f evw-narrow-field">
+                      <label className="mk-l" htmlFor="evw-tax">{t('form.tax')}</label>
+                      <select id="evw-tax" value={form.taxCategoryId} onChange={(e) => patch({ taxCategoryId: e.target.value })} disabled={off}>
+                        <option value="">{t('form.defaultTax')}</option>
+                        {taxes.map((tx) => <option key={tx.id} value={tx.id}>{tx.name} ({formatNumber(tx.rate / 100)}%)</option>)}
+                      </select>
+                    </div>
+                  </>
+                )}
+                {!form.isFree && form.paymentRule !== 'no_card' && <>
+                <div className="mk-l evw-sub-l">{t('form.cancelFees')}</div>
+                <p className="mk-hint">{t('form.cancelFeesHint')}</p>
+                <div className="evw-grid evw-grid2">
+                  <div className="mk-f">
+                    <label className="mk-l" htmlFor="evw-late-fee">{t('form.lateCancelFee')}</label>
+                    <CurrencyInput id="evw-late-fee" value={form.lateFee} onChange={(c) => patch({ lateFee: c })} disabled={off} />
+                  </div>
+                  <div className="mk-f">
+                    <label className="mk-l" htmlFor="evw-late-hours">{t('form.lateCancelHours')}</label>
+                    <input id="evw-late-hours" type="number" min={1} max={720} value={form.lateHours} disabled={off || form.lateFee <= 0}
+                      onChange={(e) => patch({ lateHours: e.target.value })} />
+                  </div>
+                </div>
+                {form.paymentRule === 'card_required' && (
+                  <div className="mk-f evw-narrow-field">
+                    <label className="mk-l" htmlFor="evw-noshow-fee">{t('form.noShowFee')}</label>
+                    <CurrencyInput id="evw-noshow-fee" value={form.noShowFee} onChange={(c) => patch({ noShowFee: c })} disabled={off} />
+                    <p className="mk-hint">{t('form.noShowFeeHint')}</p>
+                  </div>
+                )}
+                </>}
+              </div>
+            </section>
+
             <section className="q-sec" aria-labelledby="evw-places">
-              <div className="q-sec-h" id="evw-places"><b className="n">5</b> {t('form.placesRegistration')}</div>
+              <div className="q-sec-h" id="evw-places"><b className="n">6</b> {t('form.placesRegistration')}</div>
               <div className="q-sec-b">
                 <div className="evw-grid evw-grid2">
                   <div className="mk-f">
@@ -698,9 +777,18 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
                 </div>
                 {limit && <p className={capped || overRoom ? 'mk-warn' : 'mk-hint'} role="status">{t(capped ? 'form.roomCapped' : 'form.roomHolds', { name: limit.name, capacity: limit.capacity })}</p>}
                 <label className="evw-switch">
-                  <input type="checkbox" role="switch" checked={form.registrationRequired} disabled={off} onChange={(e) => patch({ registrationRequired: e.target.checked })} />
-                  <span>{t('form.registrationRequired')}<small>{form.registrationRequired ? t('form.registrationOn') : t('form.registrationOff')}</small></span>
+                  {/* A paid event always has registration and check-in (owner, Dec 2026). */}
+                  <input type="checkbox" role="switch" checked={form.registrationRequired || !form.isFree} disabled={off || !form.isFree} onChange={(e) => patch({ registrationRequired: e.target.checked })} />
+                  <span>{t('form.registrationRequired')}<small>{!form.isFree ? t('form.registrationPaid') : form.registrationRequired ? t('form.registrationOn') : t('form.registrationOff')}</small></span>
                 </label>
+                {usesOffers(form) && (
+                  <div className="mk-f evw-narrow-field">
+                    <label className="mk-l" htmlFor="evw-offer-hold">{t('form.offerHold')}</label>
+                    <input id="evw-offer-hold" type="number" min={1} max={168} value={form.offerHoldHours} disabled={off}
+                      onChange={(e) => patch({ offerHoldHours: e.target.value })} aria-describedby="evw-offer-hold-hint" />
+                    <p className="mk-hint" id="evw-offer-hold-hint">{t('form.offerHoldHint')}</p>
+                  </div>
+                )}
                 <label className="evw-switch">
                   <input type="checkbox" role="switch" checked={checkIn.value} disabled={off || checkIn.locked} onChange={(e) => patch({ checkInChoice: e.target.checked })} />
                   <span>{t('form.checkInRequired')}{checkIn.locked && <small>{t('form.checkInPaid')}</small>}</span>
@@ -708,35 +796,10 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
               </div>
             </section>
 
-            <section className="q-sec" aria-labelledby="evw-price">
-              <div className="q-sec-h" id="evw-price"><b className="n">6</b> {t('form.price')}</div>
-              <div className="q-sec-b">
-                <div className="chips" role="group" aria-label={t('form.price')}>
-                  <button type="button" className="ch" aria-pressed={form.isFree} disabled={off} onClick={() => patch({ isFree: true })}>{t('form.free')}</button>
-                  <button type="button" className="ch" aria-pressed={!form.isFree} disabled={off} onClick={() => patch({ isFree: false })}>{t('form.paid')}</button>
-                </div>
-                {!form.isFree && (
-                  <>
-                    <div className="mk-f evw-narrow-field">
-                      <label className="mk-l" htmlFor="evw-fee">{t('form.fee')}<span className="evw-req" aria-hidden="true">*</span></label>
-                      <CurrencyInput id="evw-fee" value={form.fee} onChange={(c) => patch({ fee: c })} disabled={off} />
-                      <p className="mk-hint" id="evw-fee-hint">{t(isSession ? 'form.feeSessionHint' : 'form.feeHint')}</p>
-                    </div>
-                    <div className="mk-f evw-narrow-field">
-                      <label className="mk-l" htmlFor="evw-tax">{t('form.tax')}</label>
-                      <select id="evw-tax" value={form.taxCategoryId} onChange={(e) => patch({ taxCategoryId: e.target.value })} disabled={off}>
-                        <option value="">{t('form.defaultTax')}</option>
-                        {taxes.map((tx) => <option key={tx.id} value={tx.id}>{tx.name} ({formatNumber(tx.rate / 100)}%)</option>)}
-                      </select>
-                    </div>
-                  </>
-                )}
-              </div>
-            </section>
           </div>
         </div>
 
-        {saved && <EventPeople event={saved} businessId={businessId} canAct={!readOnly} onChanged={() => { void refreshEvent(); }} />}
+        {saved && <EventPeople event={saved} businessId={businessId} timezone={timezone} canAct={!readOnly} onChanged={() => { void refreshEvent(); }} />}
         {saved && <EventMessages event={saved} canAct={!readOnly} />}
         {saved && eventId && <EventHistory eventId={eventId} timezone={timezone} refreshKey={refreshKey} />}
 

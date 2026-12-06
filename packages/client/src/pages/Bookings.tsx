@@ -13,6 +13,7 @@ import { Badge } from '../design-system/components/data/Badge';
 import { Icon } from '../design-system/components/icons/Icon';
 import { ConfirmDialog } from '../design-system/components/feedback/ConfirmDialog';
 import { NoShowModal } from '../components/booking/NoShowFee';
+import { ActionBtn, LATE_MINUTES } from '../components/booking/ActionBtn';
 import { formatCurrency } from '../utils/currency';
 import { formatDateTime, formatTime } from '../utils/format';
 import { DateInput } from '../design-system/components/forms/DateInput';
@@ -494,17 +495,6 @@ export function Bookings() {
 }
 
 /** A confirmed customer who is this many minutes past their start time and not checked in. */
-const LATE_MINUTES = 15;
-
-function ActionBtn({ label, onClick, danger }: { label: string; onClick: () => void; danger?: boolean }) {
-  const { t } = useTranslation('portal');
-  return (
-    <button onClick={(e) => { e.stopPropagation(); onClick(); }} style={danger ? { ...styles.actionBtn, ...styles.lateBtn } : styles.actionBtn}
-      title={danger ? t('bookings.lateTitle', { n: LATE_MINUTES }) : undefined}>
-      {label}
-    </button>
-  );
-}
 
 const styles: Record<string, React.CSSProperties> = {
   page: { padding: 'var(--space-lg)', maxWidth: '1200px', margin: '0 auto' },
@@ -516,12 +506,10 @@ const styles: Record<string, React.CSSProperties> = {
   navBtn: { display: 'inline-flex', alignItems: 'center', background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--button-radius)', height: 'var(--button-height-sm)', padding: '0 var(--space-md)', color: 'var(--color-text)', cursor: 'pointer', fontFamily: 'var(--font-family)', fontSize: 'var(--font-size-sm)', fontWeight: 'var(--button-font-weight)' as any, whiteSpace: 'nowrap' },
   seg: { display: 'inline-flex', border: '1px solid var(--color-border)', borderRadius: 'var(--button-radius)', overflow: 'hidden', background: 'var(--color-surface)' },
   segBtn: { display: 'inline-flex', alignItems: 'center', background: 'var(--color-surface)', border: 0, height: 'calc(var(--button-height-sm) - 2px)', padding: '0 var(--space-md)', fontSize: 'var(--font-size-sm)', fontWeight: 'var(--button-font-weight)' as any, color: 'var(--color-text)', cursor: 'pointer', fontFamily: 'var(--font-family)' },
-  actionBtn: { background: 'none', border: '1px solid var(--color-border)', borderRadius: 'var(--button-radius)', padding: '2px 8px', fontSize: 'var(--font-size-xs)', color: 'var(--color-text-secondary)', cursor: 'pointer', fontFamily: 'var(--font-family)', minHeight: 'var(--button-height-sm)' },
   // Both panes keep a useful depth even when empty (the waiting list scrolls inside its own limit).
   waitPane: { minHeight: '260px' },
   apptPane: { minHeight: '420px' },
   // Filled red with light text, like the design system's destructive button.
-  lateBtn: { background: 'var(--color-error)', color: 'var(--color-text-inverse)', borderColor: 'var(--color-error)', fontWeight: 700 },
   formsBtn: { background: 'var(--color-warning-bg)', border: '1px solid var(--color-warning)', borderRadius: 'var(--radius-full)', padding: '2px 10px', fontSize: 'var(--font-size-xs)', fontWeight: 600, color: 'var(--color-text)', cursor: 'pointer', fontFamily: 'var(--font-family)' },
   pane: { border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)', padding: 'var(--space-md)', marginBottom: 'var(--space-lg)' },
   paneHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-md)', flexWrap: 'wrap', marginBottom: 'var(--space-sm)' },

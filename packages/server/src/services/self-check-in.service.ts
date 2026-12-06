@@ -8,13 +8,14 @@ import { createRequest } from './form-completion.service';
 import { languageFor, resolveTexts } from './checkin-texts.service';
 import { getBusinessLanguages } from './business-languages.service';
 import type { CheckInText } from '@daystream/shared';
+import * as eventSelf from './event-self-check-in.service';
 
 /**
  * Self check-in with forms (spec 51, design 1.11a): a customer checks themselves in on the
  * front-desk kiosk or from their own phone, then sees every form that applies to the visit.
  *
- * Check-in comes first and is never held back by a form. Everything here is scoped to ONE booking,
- * carried in a SelfContext: from the personal link's code (phone) or from a short-lived encrypted
+ * Check-in comes first and is never held back by a form. Everything here is scoped to ONE visit, an
+ * appointment or a place at one of today's events with check-in (spec 51, gap 6, stage 5a), carried in a SelfContext: from the personal link's code (phone) or from a short-lived encrypted
  * session handed to the kiosk after it identified the customer.
  */
 
@@ -22,7 +23,10 @@ export interface SelfContext {
   tenantId: string;
   businessId: string;
   customerId: string;
-  bookingId: string;
+  /** The appointment; or */
+  bookingId?: string;
+  /** the event registration (an event has no forms). Exactly one of the two is set. */
+  registrationId?: string;
 }
 
 const SESSION_MS = 30 * 60 * 1000;
@@ -38,8 +42,9 @@ export function readSession(token: unknown): SelfContext | null {
   if (typeof token !== 'string' || token.length < 20 || token.length > 2000) return null;
   try {
     const p = JSON.parse(decrypt(token)) as Partial<SelfContext> & { exp?: number };
-    if (!p.exp || p.exp < Date.now() || !p.tenantId || !p.businessId || !p.customerId || !p.bookingId) return null;
-    return { tenantId: p.tenantId, businessId: p.businessId, customerId: p.customerId, bookingId: p.bookingId };
+    if (!p.exp || p.exp < Date.now() || !p.tenantId || !p.businessId || !p.customerId || (!p.bookingId === !p.registrationId)) return null;
+    const base = { tenantId: p.tenantId, businessId: p.businessId, customerId: p.customerId };
+    return p.bookingId ? { ...base, bookingId: p.bookingId } : { ...base, registrationId: p.registrationId };
   } catch {
     return null;
   }
@@ -52,10 +57,17 @@ async function contextOf(b: { id: string; customer_id: string | null; business_i
   return { tenantId, businessId: b.business_id, customerId: b.customer_id, bookingId: b.id };
 }
 
-/** From the personal link of a phone (a long booking code). */
+function eventContextOf(r: eventSelf.RegistrationRef | null, tenantId: string): SelfContext | null {
+  return r ? { tenantId, businessId: r.business_id, customerId: r.customer_id, registrationId: r.id } : null;
+}
+
+/** From the personal link of a phone (a long booking code, or an event registration's). */
 export async function contextFromLinkCode(code: string): Promise<SelfContext | null> {
   if (!isLinkCode(code)) return null;
   const qr = await validateQrCode(code);
+  if (qr && qr.code_type === 'event_registration' && qr.registration_id) {
+    return eventContextOf(await eventSelf.registrationById(qr.registration_id, qr.tenant_id), qr.tenant_id);
+  }
   if (!qr || qr.code_type !== 'booking' || !qr.booking_id) return null;
   const { rows } = await adminPool.query(
     `SELECT b.id, b.customer_id, b.business_id, bus.tenant_id
@@ -69,6 +81,8 @@ export async function contextFromLinkCode(code: string): Promise<SelfContext | n
 /**
  * At the kiosk: a scanned QR code, or the phone number or email address on the booking. Never a
  * name. Someone already checked in today is found too, so they can come back for their forms.
+ * A place at one of today's events with check-in is found the same way; with both an appointment
+ * and an event today, the one still to check in comes first, then the earlier.
  */
 export async function contextFromKioskInput(
   input: { code?: string; phone?: string; email?: string },
@@ -87,12 +101,32 @@ export async function contextFromKioskInput(
           LIMIT 1`,
         [tenantId, businessId, ['confirmed', ...CHECKED_IN_STATUSES], qr.booking_id || null, qr.customer_id || null],
       );
-      return { ctx: rows[0] ? await contextOf(rows[0], tenantId) : null, ambiguous: false };
+      const event = qr.customer_id ? await eventSelf.todaysRegistrationFor(qr.customer_id, tenantId, businessId) : null;
+      return { ctx: await earlierVisit(rows[0] ?? null, event, tenantId), ambiguous: false };
     }
     return { ctx: null, ambiguous: false };
   }
   const found = await findTodaysBookingByContact({ phone: input.phone, email: input.email }, tenantId, businessId, { includeCheckedIn: true });
-  return { ctx: found.booking ? await contextOf(found.booking, tenantId) : null, ambiguous: found.ambiguous };
+  const event = await eventSelf.todaysRegistrationByContact({ phone: input.phone, email: input.email }, tenantId, businessId);
+  if (found.ambiguous || event.ambiguous) return { ctx: null, ambiguous: true };
+  return { ctx: await earlierVisit(found.booking, event.registration, tenantId), ambiguous: false };
+}
+
+/** Of today's appointment and event place: the one still to check in, then the earlier. */
+async function earlierVisit(
+  booking: { id: string; customer_id: string | null; business_id: string; status?: string } | null,
+  event: eventSelf.RegistrationRef | null,
+  tenantId: string,
+): Promise<SelfContext | null> {
+  if (!booking || !booking.customer_id) return eventContextOf(event, tenantId) ?? (booking ? contextOf(booking, tenantId) : null);
+  if (!event) return contextOf(booking, tenantId);
+  const { rows } = await adminPool.query('SELECT start_time, status FROM apt_bookings WHERE id = $1', [booking.id]);
+  const bookingWaiting = rows[0]?.status === 'confirmed';
+  const eventWaiting = !event.checked_in;
+  const eventFirst = bookingWaiting !== eventWaiting
+    ? eventWaiting
+    : new Date(event.start_time).getTime() < new Date(rows[0]?.start_time ?? 0).getTime();
+  return eventFirst ? eventContextOf(event, tenantId) : contextOf(booking, tenantId);
 }
 
 // --- The visit and its forms ---
@@ -126,6 +160,17 @@ export interface SelfView {
 }
 
 export async function selfView(ctx: SelfContext): Promise<SelfView | null> {
+  if (ctx.registrationId) {
+    const v = await eventSelf.registrationVisit(ctx.registrationId, ctx.customerId, ctx.tenantId, ctx.businessId);
+    if (!v) return null;
+    const { preferred_language, ...visit } = v;
+    const language = await languageFor(ctx.businessId, preferred_language);
+    return {
+      ...visit, language,
+      texts: await resolveTexts(ctx.businessId, language),
+      languages: (await getBusinessLanguages(ctx.businessId))?.languages ?? [],
+    };
+  }
   const { rows } = await adminPool.query(
     `SELECT b.status, b.start_time, b.ready_at, s.name AS service_name, c.first_name, c.preferred_language, bus.timezone, bus.name AS business_name
        FROM apt_bookings b
@@ -156,6 +201,7 @@ export async function selfView(ctx: SelfContext): Promise<SelfView | null> {
 
 /** Every form that applies to the visit: those still to complete, and those already done. */
 export async function selfForms(ctx: SelfContext): Promise<SelfForm[]> {
+  if (!ctx.bookingId) return [];
   const all = await getCustomerFormStatus(ctx.businessId, ctx.customerId, ctx.bookingId);
   return all
     .filter((f) => f.status === 'missing' || f.status === 'out_of_date' || f.status === 'done')
@@ -169,6 +215,7 @@ export async function selfForms(ctx: SelfContext): Promise<SelfForm[]> {
 export async function selfCheckIn(
   ctx: SelfContext, method: 'kiosk' | 'qr_self', locationId?: string,
 ): Promise<{ checkedInNow: boolean }> {
+  if (ctx.registrationId) return eventSelf.selfCheckInRegistration(ctx.registrationId, ctx.customerId, ctx.tenantId, method);
   const { rows } = await adminPool.query(
     `SELECT b.id, b.customer_id, b.business_id, b.status
        FROM apt_bookings b JOIN sys_businesses bus ON bus.id = b.business_id
@@ -190,7 +237,7 @@ export async function selfCheckIn(
 export async function startSelfForm(ctx: SelfContext, groupId: string): Promise<{ path: string }> {
   const forms = await selfForms(ctx);
   const form = forms.find((f) => f.groupId === groupId);
-  if (!form || form.status === 'done') throw new CheckInRefused('That form is already complete.');
+  if (!form || form.status === 'done' || !ctx.bookingId) throw new CheckInRefused('That form is already complete.');
   const r = await createRequest({
     businessId: ctx.businessId, customerId: ctx.customerId, groupId, channel: 'device',
     bookingId: ctx.bookingId, createdBy: null,

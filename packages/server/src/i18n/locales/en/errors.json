@@ -1652,5 +1652,19 @@
   "customerEvents.thisEventIsForMembersOnly": "This event is for members only: it needs an active membership",
   "customerEvents.thisEventIsForFirstTime": "This event is for first-time customers only",
   "customerEvents.thereIsNothingToPay": "There is nothing to pay for this registration",
-  "eventCheckin.theRegistrationFeeIsNotPaid": "The registration fee is not paid yet: take the payment at Checkout first"
+  "eventCheckin.theRegistrationFeeIsNotPaid": "The registration fee is not paid yet: take the payment at Checkout first",
+  "eventCheckin.registrationNotFound": "Registration not found",
+  "eventCheckin.selfNotFound": "We could not find your place at the event. Please see the front desk.",
+  "eventCheckin.selfFeeToPay": "Your registration fee is still to pay. Please see the front desk to pay and check in.",
+  "eventCheckin.selfNotToday": "This place cannot be checked in now. Please see the front desk.",
+  "event.offerHoldInvalid": "The waiting-list offer hold must be between 1 and 168 hours",
+  "eventWaitlist.alreadyOnTheWaitlist": "Already on the waitlist for this event",
+  "event.paymentRuleInvalid": "The Reservation Payment Rule must be not required, a card taken, or charged at reservation",
+  "event.paymentRuleNeedsOnlinePayments": "This Reservation Payment Rule needs online payments: connect a payment processor for the business first",
+  "eventOffers.linkNotValid": "This link is not valid.",
+  "eventOffers.offerEnded": "This offer has ended: the place is no longer held for you.",
+  "eventOffers.addACard": "Add a card to hold the place. It is not charged now.",
+  "event.cancelFeeInvalid": "A late-cancel or no-show fee must be a whole number of cents above 0",
+  "event.lateCancelHoursInvalid": "Say from how many hours before the start the late-cancel fee applies (1 to 720)",
+  "eventFees.cannotMarkNoShow": "Only someone who has not checked in can be marked a no-show"
 }

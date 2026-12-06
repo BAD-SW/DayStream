@@ -1652,5 +1652,19 @@
   "customerEvents.thisEventIsForMembersOnly": "Este evento es solo para miembros: necesita una membresía activa",
   "customerEvents.thisEventIsForFirstTime": "Este evento es solo para clientes nuevos",
   "customerEvents.thereIsNothingToPay": "No hay nada que pagar por esta inscripción",
-  "eventCheckin.theRegistrationFeeIsNotPaid": "La tarifa de inscripción aún no está pagada: cobra primero en Caja"
+  "eventCheckin.theRegistrationFeeIsNotPaid": "La tarifa de inscripción aún no está pagada: cobra primero en Caja",
+  "eventCheckin.registrationNotFound": "Inscripción no encontrada",
+  "eventCheckin.selfNotFound": "No encontramos tu plaza en el evento. Por favor, acude a recepción.",
+  "eventCheckin.selfFeeToPay": "Tu tarifa de inscripción aún está por pagar. Por favor, acude a recepción para pagar y registrar tu llegada.",
+  "eventCheckin.selfNotToday": "Esta plaza no se puede registrar ahora. Por favor, acude a recepción.",
+  "event.offerHoldInvalid": "La reserva de una oferta de la lista de espera debe ser de entre 1 y 168 horas",
+  "eventWaitlist.alreadyOnTheWaitlist": "Ya está en la lista de espera de este evento",
+  "event.paymentRuleInvalid": "La regla de pago de la reserva debe ser no requerida, tarjeta guardada o cobro en la reserva",
+  "event.paymentRuleNeedsOnlinePayments": "Esta regla de pago de la reserva necesita pagos en línea: conecta primero un procesador de pagos para el negocio",
+  "eventOffers.linkNotValid": "Este enlace no es válido.",
+  "eventOffers.offerEnded": "Esta oferta ha terminado: la plaza ya no está reservada para ti.",
+  "eventOffers.addACard": "Añade una tarjeta para reservar la plaza. No se cobra ahora.",
+  "event.cancelFeeInvalid": "Una tarifa por cancelación tardía o por no presentarse debe ser un número entero de céntimos mayor que 0",
+  "event.lateCancelHoursInvalid": "Indica desde cuántas horas antes del inicio se aplica la tarifa por cancelación tardía (1 a 720)",
+  "eventFees.cannotMarkNoShow": "Solo se puede marcar como no presentado a quien no ha registrado su llegada"
 }

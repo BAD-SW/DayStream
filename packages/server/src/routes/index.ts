@@ -49,6 +49,7 @@ import { inventoryRouter } from './inventory';
 import { purchaseOrdersRouter } from './purchase-orders';
 import { publicFormsRouter } from './public-forms';
 import { publicCheckInRouter } from './public-check-in';
+import { publicEventOffersRouter } from './public-event-offers';
 import { customerFormsRouter } from './customer-forms';
 import { inboxRouter } from './inbox';
 import { leadsRouter } from './leads';
@@ -111,6 +112,8 @@ router.use('/v1/inventory', inventoryRouter);
 router.use('/v1/purchase-orders', purchaseOrdersRouter);
 router.use('/v1/public/forms', publicFormsRouter);
 router.use('/v1/public/check-in', publicCheckInRouter);
+// Accepting a waiting-list offer from its personal link (spec 51, gap 6, part 5b-2): no login.
+router.use('/v1/public/event-offers', publicEventOffersRouter);
 router.use('/v1/customers/:id/forms', customerFormsRouter);
 router.use('/v1/inbox', inboxRouter);
 router.use('/v1/leads', leadsRouter);

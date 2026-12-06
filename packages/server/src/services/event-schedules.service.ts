@@ -41,7 +41,7 @@ export interface Rule {
 export type SessionSettings = Omit<EventInput, 'start_time' | 'end_time' | 'staff' | 'resource_ids'>;
 const SETTING_KEYS = [
   'title', 'description', 'category_id', 'place_kind', 'location_id', 'place_name', 'place_address', 'capacity',
-  'registration_required', 'check_in_required', 'is_free', 'fee_cents', 'who_can_register', 'tax_category_id', 'cover_image_path', 'tags',
+  'registration_required', 'check_in_required', 'is_free', 'fee_cents', 'who_can_register', 'offer_hold_hours', 'payment_rule', 'late_cancel_fee_cents', 'late_cancel_hours', 'no_show_fee_cents', 'tax_category_id', 'cover_image_path', 'tags',
   'cancellation_policy',
 ] as const;
 

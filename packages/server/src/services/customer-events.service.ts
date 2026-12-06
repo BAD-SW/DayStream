@@ -4,7 +4,7 @@ import { adminPool } from '../db/pool';
 import { logger } from '../middleware/logger';
 import { findOrCreatePerson } from './person-identity.service';
 import { getCancelSettings, customerCancelWindow } from './customer-cancellation.service';
-import { promoteFromWaitlist } from './event-waitlist.service';
+import { promoteFromWaitlist, expireOffers } from './event-waitlist.service';
 import { admissionEnrollment, chargedPeople } from './event-registration.service';
 import { msg } from '../i18n';
 
@@ -48,7 +48,9 @@ export async function releaseExpiredOnlineHolds(eventId?: string): Promise<numbe
   for (const r of rows) {
     if (r.order_id) await adminPool.query(`UPDATE fin_orders SET status = 'voided', updated_at = NOW() WHERE id = $1 AND status = 'open'`, [r.order_id]);
   }
-  for (const id of new Set(rows.map((r: any) => r.event_id as string))) await promoteFromWaitlist(id).catch(() => undefined);
+  // Waiting-list offers not taken in time expire too (stage 5b); the places go to the next people.
+  const offered = await expireOffers(eventId);
+  for (const id of new Set([...rows.map((r: any) => r.event_id as string), ...offered])) await promoteFromWaitlist(id).catch(() => undefined);
   return rows.length;
 }
 
@@ -58,7 +60,7 @@ export async function hostBusinessId(eventId: string): Promise<string | null> {
   return rows[0]?.business_id ?? null;
 }
 
-async function hostTaxRate(eventId: string, hostId: string | null): Promise<number> {
+export async function hostTaxRate(eventId: string, hostId: string | null): Promise<number> {
   const { rows } = await adminPool.query(
     `SELECT COALESCE(
         (SELECT tc.rate FROM evt_events e JOIN svc_tax_categories tc ON tc.id = e.tax_category_id WHERE e.id = $1),
@@ -124,11 +126,12 @@ function whoCanRegisterProblem(whoCanRegister: string | null | undefined, who: S
 async function eventRows(where: string, params: any[]) {
   const { rows } = await adminPool.query(
     `SELECT e.id, e.slug, e.title, e.description, e.start_time, e.end_time, COALESCE(l.name, e.place_name) AS location_name,
-            e.place_kind, e.place_address, e.capacity, e.registration_required, e.is_free, e.fee_cents, e.who_can_register,
+            e.place_kind, e.place_address, e.capacity, e.registration_required, e.is_free, e.fee_cents, e.who_can_register, e.late_cancel_fee_cents, e.late_cancel_hours,
             e.status, e.cover_image_path, e.change_refund_until, c.name AS category_name,
             e.business_id AS host_business_id, b.name AS host_business_name, b.timezone AS host_timezone,
             b.currency AS currency,
-            (SELECT COALESCE(SUM(r.group_size), 0)::int FROM evt_registrations r WHERE r.event_id = e.id AND ${HOLDS_PLACE}) AS taken
+            (SELECT COALESCE(SUM(r.group_size), 0)::int FROM evt_registrations r WHERE r.event_id = e.id AND ${HOLDS_PLACE})
+              + (SELECT COALESCE(SUM(w.group_size), 0)::int FROM evt_waitlist w WHERE w.event_id = e.id AND w.status = 'notified' AND w.expires_at > NOW()) AS taken
        FROM evt_events e
        LEFT JOIN evt_categories c ON c.id = e.category_id
        LEFT JOIN sys_locations l ON l.id = e.location_id
@@ -154,7 +157,7 @@ async function myRegistrations(customerIds: string[], eventIds?: string[]) {
     eventIds ? [customerIds, eventIds] : [customerIds],
   );
   const { rows: waits } = await adminPool.query(
-    `SELECT w.id, w.event_id, w.status, w.position, w.expires_at, w.created_at
+    `SELECT w.id, w.event_id, w.status, w.position, w.expires_at, w.created_at, w.group_size
        FROM evt_waitlist w
       WHERE w.customer_id = ANY($1) AND w.status IN ('waiting', 'notified') ${eventIds ? 'AND w.event_id = ANY($2)' : ''}`,
     eventIds ? [customerIds, eventIds] : [customerIds],
@@ -183,7 +186,11 @@ function summary(e: any, who: Standing) {
   };
 }
 
-function registrationView(r: any, event: { start_time: string; change_refund_until?: string | null }, settings: Awaited<ReturnType<typeof getCancelSettings>>) {
+function registrationView(r: any, event: { start_time: string; change_refund_until?: string | null; late_cancel_fee_cents?: number | null; late_cancel_hours?: number | null }, settings: Awaited<ReturnType<typeof getCancelSettings>>) {
+  // The event's late-cancel fee (part 5c): from when it applies, and what cancelling now would cost.
+  const lateFrom = event.late_cancel_fee_cents && event.late_cancel_hours
+    ? new Date(new Date(event.start_time).getTime() - Number(event.late_cancel_hours) * 3600000) : null;
+  const lateFee = lateFrom && !r.member_enrollment_id && new Date() >= lateFrom ? Number(event.late_cancel_fee_cents) : 0;
   const active = r.status === 'confirmed' || r.status === 'pending';
   const window = customerCancelWindow(settings, event.start_time, new Date(), event.change_refund_until);
   const paid = r.order_status === 'completed' || r.order_status === 'partially_refunded';
@@ -197,6 +204,8 @@ function registrationView(r: any, event: { start_time: string; change_refund_unt
     can_cancel: active && window.allowed,
     cancel_until: active ? window.until : null,
     cancel_blocked_reason: active && !window.allowed ? window.reason : null,
+    late_cancel_fee: active && !window.afterChange ? lateFee : 0,
+    late_cancel_from: active && lateFrom && !r.member_enrollment_id ? lateFrom.toISOString() : null,
     // The event's date, time or place changed: a full refund to the card until cancel_until.
     changed_event: active && !!window.afterChange,
     refund_to: paid ? (window.afterChange ? 'card' : settings.cancel_refund_to) : null,
@@ -250,7 +259,7 @@ export async function eventForCustomer(tenantId: string, eventId: string, custom
       refund_to: settings.cancel_refund_to,
     },
     my_registrations: regs.map((r) => registrationView(r, e, settings)),
-    my_waitlist: waits.map((w) => ({ id: w.id, status: w.status, position: w.position, expires_at: w.expires_at })),
+    my_waitlist: waits.map((w) => ({ id: w.id, status: w.status, position: w.position, expires_at: w.expires_at, group_size: w.group_size })),
   };
 }
 
@@ -271,7 +280,7 @@ export async function myEvents(tenantId: string, customerIds: string[]) {
       upcoming: new Date(e.start_time) > new Date(),
     };
     for (const r of regs.filter((x) => x.event_id === e.id)) out.push({ ...base, kind: 'registration', ...registrationView(r, e, settingsOf.get(e.host_business_id)) });
-    for (const w of waits.filter((x) => x.event_id === e.id)) out.push({ ...base, kind: 'waitlist', id: w.id, status: w.status, position: w.position, expires_at: w.expires_at });
+    for (const w of waits.filter((x) => x.event_id === e.id)) out.push({ ...base, kind: 'waitlist', id: w.id, status: w.status, position: w.position, expires_at: w.expires_at, group_size: w.group_size });
   }
   // Upcoming first, soonest first; then past events, latest first.
   return out.sort((a, b) => {
@@ -334,7 +343,7 @@ export async function assertNotAlreadyRegistered(eventId: string, customerId: st
       WHERE r.event_id = $1 AND r.customer_id IN (SELECT id FROM person) AND ${HOLDS_PLACE}
      UNION ALL
      SELECT 'waitlisted' FROM evt_waitlist w
-      WHERE w.event_id = $1 AND w.customer_id IN (SELECT id FROM person) AND w.status IN ('waiting', 'notified')
+      WHERE w.event_id = $1 AND w.customer_id IN (SELECT id FROM person) AND w.status = 'waiting'
      LIMIT 1`,
     [eventId, customerId],
   );
@@ -345,20 +354,22 @@ export async function assertNotAlreadyRegistered(eventId: string, customerId: st
   }
 }
 
-/** The event as a registration needs it: whether it is paid and its fee per person. */
-export interface RegistrationTerms { paid: boolean; feeCents: number }
+export type EventPaymentRule = 'no_card' | 'card_required' | 'charge_at_booking';
 
-async function termsOf(eventId: string): Promise<{ status: string; start_time: string; is_free: boolean; fee_cents: number | null; who_can_register: string; business_id: string } | null> {
+/** The event as a registration needs it: whether it is paid, its fee per person and its Reservation Payment Rule. */
+export interface RegistrationTerms { paid: boolean; feeCents: number; paymentRule: EventPaymentRule }
+
+async function termsOf(eventId: string): Promise<{ status: string; start_time: string; is_free: boolean; fee_cents: number | null; who_can_register: string; business_id: string; payment_rule: EventPaymentRule } | null> {
   const { rows } = await adminPool.query(
-    `SELECT start_time, status, is_free, fee_cents, who_can_register, business_id FROM evt_events WHERE id = $1`, [eventId]);
+    `SELECT start_time, status, is_free, fee_cents, who_can_register, business_id, payment_rule FROM evt_events WHERE id = $1`, [eventId]);
   return rows[0] ?? null;
 }
 
-/** A paid event: not free and with a registration fee above 0 (design 6.9). */
+/** A paid event: not free and with a registration fee above 0 (design 6.9). A free event asks nothing of a card. */
 export async function registrationTerms(eventId: string): Promise<RegistrationTerms> {
   const e = await termsOf(eventId);
   const feeCents = e && !e.is_free && e.fee_cents ? Number(e.fee_cents) : 0;
-  return { paid: feeCents > 0, feeCents };
+  return { paid: feeCents > 0, feeCents, paymentRule: feeCents > 0 ? (e?.payment_rule ?? 'no_card') : 'no_card' };
 }
 
 /**
@@ -414,6 +425,23 @@ export async function createRegistrationOrder(registrationId: string, checkedOut
   return { orderId: order.id as string, hostId };
 }
 
+/**
+ * The person's live waiting-list offer for the event (stage 5b), matched across their customer records
+ * of the organisation by login or email; null when they have none.
+ */
+export async function liveOfferFor(eventId: string, customerId: string): Promise<{ id: string; group_size: number; expires_at: string } | null> {
+  const { rows } = await adminPool.query(
+    `WITH me AS (SELECT tenant_id, user_id, LOWER(NULLIF(email, '')) AS email FROM cus_customers WHERE id = $2)
+     SELECT w.id, w.group_size, w.expires_at FROM evt_waitlist w, me
+      WHERE w.event_id = $1 AND w.status = 'notified' AND w.expires_at > NOW()
+        AND w.customer_id IN (SELECT c.id FROM cus_customers c WHERE c.tenant_id = me.tenant_id
+              AND (c.id = $2 OR (me.user_id IS NOT NULL AND c.user_id = me.user_id) OR (me.email IS NOT NULL AND LOWER(c.email) = me.email)))
+      LIMIT 1`,
+    [eventId, customerId],
+  );
+  return rows[0] ?? null;
+}
+
 export type EventEmailKind = 'confirmed' | 'reserved' | 'cancelled';
 
 /**
@@ -422,7 +450,7 @@ export type EventEmailKind = 'confirmed' | 'reserved' | 'cancelled';
  * confirmation and covered by the "transactional emails" switch. Dates and times are
  * written in the hosting business's time zone. Never fails the action that sends it.
  */
-export async function queueEventEmail(registrationId: string, kind: EventEmailKind, refund?: { amount: number; to: 'card' | 'credit' } | null) {
+export async function queueEventEmail(registrationId: string, kind: EventEmailKind, refund?: { amount: number; to: 'card' | 'credit' } | null, reason?: string | null) {
   try {
     const { rows } = await adminPool.query(
       `SELECT r.id, r.reference_number, r.group_size, r.customer_id, r.event_id, r.member_enrollment_id, e.is_free, e.fee_cents,
@@ -472,6 +500,8 @@ export async function queueEventEmail(registrationId: string, kind: EventEmailKi
         fee_text: feeText,
         booking_reference: r.reference_number,
         amount_text: kind === 'reserved' && toPay > 0 ? msgIn(language, 'email:event.payAtReception', { amount: money(toPay) }) : null,
+        // Why staff cancelled it, as in an appointment's cancellation email (the Reason placeholder).
+        reason: kind === 'cancelled' && reason ? reason : null,
         refund_text: kind === 'cancelled' && refund && refund.amount > 0
           ? msgIn(language, refund.to === 'credit' ? 'email:event.refundToCredit' : 'email:event.refundToCard', { amount: money(refund.amount) })
           : null,
@@ -480,6 +510,45 @@ export async function queueEventEmail(registrationId: string, kind: EventEmailKi
   } catch (e: any) {
     logger.warn(`Event email ${kind} for registration ${registrationId} not queued: ${e?.message || e}`);
   }
+}
+
+/**
+ * Finish an online payment of a registration fee (the card was confirmed in the browser): verify it at
+ * the provider, complete the order and confirm the place. A place released while the card was being
+ * confirmed is given back if one is free, else refunded. Used by the customer's events page and by the
+ * public page of a waiting-list offer.
+ */
+export async function finishRegistrationPayment(registrationId: string, providerReference: string, actorUserId: string, tenantId: string) {
+  const { rows } = await adminPool.query('SELECT id, event_id, order_id, status FROM evt_registrations WHERE id = $1', [registrationId]);
+  const reg = rows[0];
+  if (!reg) throw new CustomerEventError(msg('errors:events.registrationNotFound'), 404, 'NOT_FOUND');
+  if (!providerReference) throw new CustomerEventError(msg('errors:events.providerReferenceRequired'));
+  if (!reg.order_id) throw new CustomerEventError(msg('errors:events.thisRegistrationHasNoOnlinePayment'), 409, 'CONFLICT');
+  const { rows: o } = await adminPool.query('SELECT business_id, status FROM fin_orders WHERE id = $1', [reg.order_id]);
+  const checkout = await import('./checkout.service');
+  const released = reg.status === 'cancelled';
+  if (o[0]?.status === 'voided' && released) await adminPool.query(`UPDATE fin_orders SET status = 'open' WHERE id = $1`, [reg.order_id]);
+  if (o[0]?.status !== 'completed') {
+    try {
+      await checkout.completeOrder(reg.order_id, o[0].business_id, { paymentMethod: 'card', oneTimeChargeRef: providerReference, checkedOutBy: actorUserId });
+    } catch (e: any) { throw new CustomerEventError(e?.message || 'The payment was not completed', 402, e?.code || 'PAYMENT_DECLINED'); }
+  }
+  if (released) {
+    const { rows: ev } = await adminPool.query(
+      `SELECT e.capacity, (SELECT COALESCE(SUM(r.group_size), 0)::int FROM evt_registrations r WHERE r.event_id = e.id AND ${HOLDS_PLACE}) AS taken,
+              (SELECT group_size FROM evt_registrations WHERE id = $2) AS size
+         FROM evt_events e WHERE e.id = $1`, [reg.event_id, reg.id]);
+    if (ev[0] && (ev[0].capacity === null || ev[0].taken + ev[0].size <= ev[0].capacity)) {
+      await adminPool.query(`UPDATE evt_registrations SET status = 'confirmed', cancelled_at = NULL, hold_expires_at = NULL WHERE id = $1`, [reg.id]);
+    } else {
+      await adminPool.query(`UPDATE evt_registrations SET status = 'pending' WHERE id = $1`, [reg.id]);
+      await cancelOwnRegistration({ registrationId: reg.id, tenantId, userId: actorUserId, byCustomer: false });
+      throw new CustomerEventError(msg('errors:events.thePlaceWasReleasedBeforeThe'), 409, 'PLACE_RELEASED');
+    }
+  }
+  const paidReg = await markRegistrationPaid(reg.id);
+  await queueEventEmail(reg.id, 'confirmed');
+  return paidReg;
 }
 
 /** Once the registration fee's order is paid: the registration is confirmed and records what was paid. */
@@ -498,8 +567,19 @@ export async function markRegistrationPaid(registrationId: string) {
 /**
  * Cancel a registration and give the money back as the hosting business set it: to the
  * card, or as account credit. `byCustomer` applies the business's cancellation limits.
+ *
+ * The event's late-cancel fee (part 5c): a customer cancelling late has it applied; staff decide with
+ * `lateFee` ('apply', or 'waive' for a full refund; waived unless they apply it, so a business cancelling
+ * an event refunds everyone in full). After a date, time or place change it never applies (decision 14).
+ * Paid: refunded less the fee. Nothing paid: the fee is charged (the card held, else an open order).
  */
-export async function cancelOwnRegistration(args: { registrationId: string; tenantId: string; userId: string; byCustomer: boolean }) {
+export async function cancelOwnRegistration(args: {
+  registrationId: string; tenantId: string; userId: string; byCustomer: boolean; lateFee?: 'apply' | 'waive';
+  /** Staff, as for an appointment: where the refund goes (the setting's place by default), or no refund. */
+  refundTo?: 'original' | 'account_credit' | 'none';
+  /** Staff: why, told to the customer in the cancellation email. */
+  reason?: string | null;
+}) {
   const { rows } = await adminPool.query(
     `SELECT r.*, e.start_time, e.title, e.tenant_id, e.change_refund_until, o.status AS order_status, o.business_id AS order_business_id
        FROM evt_registrations r JOIN evt_events e ON e.id = r.event_id LEFT JOIN fin_orders o ON o.id = r.order_id
@@ -518,7 +598,13 @@ export async function cancelOwnRegistration(args: { registrationId: string; tena
     if (!window.allowed) throw new CustomerEventError(window.reason || 'It can no longer be cancelled online', 409, 'CANCEL_NOT_ALLOWED');
     afterChange = !!window.afterChange;
   }
-  const refundTo = afterChange ? 'card' : settings.cancel_refund_to;
+  const chosen = !args.byCustomer && args.refundTo && args.refundTo !== 'none' ? (args.refundTo === 'account_credit' ? 'credit' : 'card') : null;
+  const refundTo = afterChange ? 'card' : chosen ?? settings.cancel_refund_to;
+  const noRefund = !args.byCustomer && args.refundTo === 'none';
+  const { lateCancelTerms, chargeEventFee } = await import('./event-fees.service');
+  const applyFee = !afterChange && (args.byCustomer || args.lateFee === 'apply');
+  const terms = applyFee ? await lateCancelTerms(r.id) : null;
+  const keepCents = terms?.keepCents ?? 0;
 
   // Money back first: if the refund fails, the place is kept and nothing changes.
   let refund: any = null;
@@ -527,14 +613,19 @@ export async function cancelOwnRegistration(args: { registrationId: string; tena
       `SELECT id, quantity - refunded_quantity AS left FROM fin_order_items WHERE order_id = $1 AND item_type = 'event' AND quantity > refunded_quantity`,
       [r.order_id],
     );
+    // All of it kept as the late-cancel fee: nothing to refund.
+    if (lines.length > 0 && terms && keepCents >= terms.paidCents) lines.length = 0;
+    // Staff chose no refund: what was paid is kept.
+    if (noRefund) lines.length = 0;
     if (lines.length > 0) {
       const { refundOrderLines } = await import('./order-refund.service');
       refund = await refundOrderLines({
         businessId: r.order_business_id, tenantId: args.tenantId, orderId: r.order_id,
         lines: lines.map((l: any) => ({ orderItemId: l.id, quantity: Number(l.left) })),
-        reason: `Event registration cancelled${args.byCustomer ? ' by the customer' : ''}: ${r.title}`,
+        reason: `Event registration cancelled${args.byCustomer ? ' by the customer' : ''}: ${r.title}${args.reason ? ` (${args.reason})` : ''}`,
         processedBy: args.userId,
         refundTo: refundTo === 'credit' ? 'account_credit' : 'original',
+        keepCents,
       });
       if (refund.status === 'failed') throw new CustomerEventError(refund.failureReason || 'The refund failed', 502, 'REFUND_FAILED');
     }
@@ -542,15 +633,21 @@ export async function cancelOwnRegistration(args: { registrationId: string; tena
     await adminPool.query(`UPDATE fin_orders SET status = 'voided', updated_at = NOW() WHERE id = $1 AND status = 'open'`, [r.order_id]);
   }
 
+  // Nothing was paid and the cancellation is late: the late-cancel fee is charged.
+  let feeCharge: Awaited<ReturnType<typeof chargeEventFee>> | null = null;
+  if (terms && terms.chargeCents > 0) feeCharge = await chargeEventFee(r.id, 'late_cancel', terms.chargeCents, args.userId);
+  const lateFeeCents = keepCents + (feeCharge ? terms!.chargeCents : 0);
   const { rows: done } = await adminPool.query(
-    `UPDATE evt_registrations SET status = 'cancelled', cancelled_at = NOW(), refund_amount = $2
+    `UPDATE evt_registrations SET status = 'cancelled', cancelled_at = NOW(), refund_amount = $2, late_cancel_fee_cents = $3
       WHERE id = $1 AND status IN ('confirmed', 'pending') RETURNING *`,
-    [r.id, refund?.amountCents ?? 0],
+    [r.id, refund?.amountCents ?? 0, lateFeeCents || null],
   );
   await promoteFromWaitlist(r.event_id).catch((e) => logger.warn(`Waitlist not promoted after cancelling ${r.id}: ${e?.message || e}`));
-  await queueEventEmail(r.id, 'cancelled', refund ? { amount: refund.amountCents, to: refundTo } : null);
+  await queueEventEmail(r.id, 'cancelled', refund ? { amount: refund.amountCents, to: refundTo } : null, args.reason?.trim() || null);
   return {
     ...done[0],
     refund: refund ? { amount: refund.amountCents, to: refundTo, status: refund.status, reference: refund.referenceNumber } : null,
+    // The late-cancel fee: kept from the refund, or charged (charged, or an open order to collect).
+    late_cancel: lateFeeCents ? { kept: keepCents, charged: feeCharge ? terms!.chargeCents : 0, charge_status: feeCharge?.status ?? null } : null,
   };
 }

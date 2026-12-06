@@ -49,5 +49,17 @@
   "hours_other": "{{count}} horas",
   "plain.fee": "Tarifa de inscripción: {{value}}",
   "event.registrationFee": "Tarifa de inscripción",
-  "event.memberAdmission": "entrada incluida en tu membresía"
+  "event.memberAdmission": "entrada incluida en tu membresía",
+  "plain.title.eventOffer": "Hay una plaza libre para ti",
+  "event.offerHeld_one": "Te reservamos una plaza en el evento hasta {{until}}. Usa el enlace de abajo para aceptarla o para dársela a la siguiente persona.",
+  "event.offerHeld_other": "Te reservamos {{count}} plazas en el evento hasta {{until}}. Usa el enlace de abajo para aceptarlas o para dárselas a la siguiente persona.",
+  "types.event.waitlist_offer": "Oferta de la lista de espera del evento",
+  "plain.title.eventWaitlistJoined": "Estás en la lista de espera",
+  "plain.title.eventWaitlistClosed": "No quedó ninguna plaza libre",
+  "event.waitlistJoined": "El evento está completo, así que estás en su lista de espera (número {{position}}). Aún no estás inscrito: si se libera una plaza, te escribiremos para que puedas ocuparla.",
+  "event.waitlistClosed": "El evento ha empezado y no quedó ninguna plaza libre para ti en la lista de espera. Esperamos verte en otro evento pronto.",
+  "types.event.waitlist_joined": "Lista de espera del evento: inscrito",
+  "types.event.waitlist_closed": "Lista de espera del evento cerrada",
+  "event.noShowFee": "Tarifa por no presentarse",
+  "event.lateCancelFee": "Tarifa por cancelación tardía"
 }

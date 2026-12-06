@@ -26,6 +26,9 @@ export class EventChangeError extends Error {
 export type PlaceKind = 'location' | 'outside';
 export type WhoCanRegister = 'everyone' | 'members' | 'first_time';
 const WHO_CAN_REGISTER: WhoCanRegister[] = ['everyone', 'members', 'first_time'];
+/** The Reservation Payment Rule of a paid event (part 5b-2), with the service options. */
+export type EventPaymentRule = 'no_card' | 'card_required' | 'charge_at_booking';
+const PAYMENT_RULES: EventPaymentRule[] = ['no_card', 'card_required', 'charge_at_booking'];
 export interface EventStaffInput { user_id: string; role?: 'lead' | 'assistant' }
 
 export interface EventInput {
@@ -48,6 +51,14 @@ export interface EventInput {
   fee_cents?: number | null;
   /** Who can register: everyone, members (an active membership at the business) or first-time customers. */
   who_can_register?: WhoCanRegister;
+  /** Hours a waiting-list offer holds the place on a paid event (stage 5b); never past the start. */
+  offer_hold_hours?: number;
+  /** What registering asks of the customer's card on a paid event (part 5b-2). */
+  payment_rule?: EventPaymentRule;
+  /** Late-cancel fee (cents) and from how many hours before the start it applies; no-show fee (cents). Null: none (part 5c). */
+  late_cancel_fee_cents?: number | null;
+  late_cancel_hours?: number | null;
+  no_show_fee_cents?: number | null;
   tax_category_id?: string | null;
   cover_image_path?: string | null;
   tags?: string[] | null;
@@ -107,12 +118,37 @@ export async function resolveSettings(businessId: string, input: EventInput, cur
     check_in_required: input.check_in_required as boolean | undefined,
     fee_cents: pick('fee_cents', current?.fee_cents ?? null) as number | null,
     who_can_register: pick('who_can_register', current?.who_can_register ?? 'everyone') as WhoCanRegister,
+    offer_hold_hours: Number(pick('offer_hold_hours', current?.offer_hold_hours ?? 4)),
+    payment_rule: pick('payment_rule', current?.payment_rule ?? 'no_card') as EventPaymentRule,
+    late_cancel_fee_cents: pick('late_cancel_fee_cents', current?.late_cancel_fee_cents ?? null) as number | null,
+    late_cancel_hours: pick('late_cancel_hours', current?.late_cancel_hours ?? null) as number | null,
+    no_show_fee_cents: pick('no_show_fee_cents', current?.no_show_fee_cents ?? null) as number | null,
   };
   // A paid event charges one registration fee per person (stage 4); a free one has none. A paid draft may
   // be saved without its fee, but cannot be published without it.
   if (s.is_free) s.fee_cents = null;
   else if (s.fee_cents !== null && s.fee_cents !== undefined && (!Number.isInteger(Number(s.fee_cents)) || Number(s.fee_cents) < 1)) throw new EventChangeError(msg('errors:event.feeInvalid'));
   if (!WHO_CAN_REGISTER.includes(s.who_can_register)) throw new EventChangeError(msg('errors:event.whoCanRegisterInvalid'));
+  if (!Number.isInteger(s.offer_hold_hours) || s.offer_hold_hours < 1 || s.offer_hold_hours > 168) throw new EventChangeError(msg('errors:event.offerHoldInvalid'));
+  if (!PAYMENT_RULES.includes(s.payment_rule)) throw new EventChangeError(msg('errors:event.paymentRuleInvalid'));
+  // A free event asks nothing of the customer's card.
+  if (s.is_free) s.payment_rule = 'no_card';
+  // The fees of the event (part 5c): fixed amounts, both optional. A late-cancel fee says from when it applies.
+  const cents = (v: number | null | undefined) => (v === null || v === undefined || Number(v) === 0 ? null : Number(v));
+  s.late_cancel_fee_cents = cents(s.late_cancel_fee_cents);
+  s.no_show_fee_cents = cents(s.no_show_fee_cents);
+  for (const v of [s.late_cancel_fee_cents, s.no_show_fee_cents]) if (v !== null && (!Number.isInteger(v) || v < 1)) throw new EventChangeError(msg('errors:event.cancelFeeInvalid'));
+  // Paid events only (owner): a free event has neither fee. The no-show fee only when the rule takes a card
+  // without charging it, so a no-show paid nothing up front and their card is held.
+  if (s.is_free) { s.late_cancel_fee_cents = null; s.no_show_fee_cents = null; }
+  if (s.payment_rule !== 'card_required') s.no_show_fee_cents = null;
+  // The late-cancel fee needs a rule that takes a card: "Not required for reservation" cannot charge it (owner).
+  if (s.payment_rule === 'no_card') s.late_cancel_fee_cents = null;
+  if (s.late_cancel_fee_cents === null) s.late_cancel_hours = null;
+  else if (!Number.isInteger(Number(s.late_cancel_hours)) || Number(s.late_cancel_hours) < 1 || Number(s.late_cancel_hours) > 720) throw new EventChangeError(msg('errors:event.lateCancelHoursInvalid'));
+  else s.late_cancel_hours = Number(s.late_cancel_hours);
+  // A paid event always has registration (owner, Dec 2026; and check-in, below); a free one may go without.
+  if (!s.is_free) s.registration_required = true;
   if (!s.title) throw new EventChangeError(msg('errors:event.titleRequired'));
   if (!s.start_time || !s.end_time) throw new EventChangeError(msg('errors:event.timesRequired'));
   if (!(new Date(s.end_time) > new Date(s.start_time))) throw new EventChangeError(msg('errors:event.theEventMustEndAfterIt'));
@@ -209,13 +245,15 @@ export async function insertEvent(
        tenant_id, business_id, category_id, title, slug, description, start_time, end_time,
        place_kind, location_id, place_name, place_address, capacity,
        registration_required, check_in_required, is_free, tax_category_id, cover_image_path, tags,
-       cancellation_policy, created_by, status, schedule_id, occurs_on, fee_cents, who_can_register
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING id`,
+       cancellation_policy, created_by, status, schedule_id, occurs_on, fee_cents, who_can_register, offer_hold_hours, payment_rule,
+       late_cancel_fee_cents, late_cancel_hours, no_show_fee_cents
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31) RETURNING id`,
     [tenantId, businessId, input.category_id || null, s.title, `${generateSlug(s.title)}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
       input.description || null, s.start_time, s.end_time, s.place_kind, s.location_id, s.place_name, s.place_address,
       s.capacity, s.registration_required, s.check_in_required, s.is_free, input.tax_category_id || null,
       input.cover_image_path || null, input.tags || null, input.cancellation_policy || null, userId,
-      session?.status ?? 'draft', session?.scheduleId ?? null, session?.occursOn ?? null, s.fee_cents ?? null, s.who_can_register]);
+      session?.status ?? 'draft', session?.scheduleId ?? null, session?.occursOn ?? null, s.fee_cents ?? null, s.who_can_register, s.offer_hold_hours, s.payment_rule,
+      s.late_cancel_fee_cents, s.late_cancel_hours, s.no_show_fee_cents]);
   const id = rows[0].id as string;
   if (input.staff?.length) await writeStaff(client, tenantId, businessId, id, input.staff);
   if (s.place_kind === 'location' && input.resource_ids?.length) await writeResources(client, tenantId, businessId, id, input.resource_ids);
@@ -322,7 +360,8 @@ export async function updateEvent(id: string, tenantId: string, businessId: stri
     title: s.title, start_time: s.start_time, end_time: s.end_time, place_kind: s.place_kind, location_id: s.location_id,
     place_name: s.place_name, place_address: s.place_address, capacity: s.capacity,
     registration_required: s.registration_required, check_in_required: s.check_in_required, is_free: s.is_free,
-    fee_cents: s.fee_cents ?? null, who_can_register: s.who_can_register,
+    fee_cents: s.fee_cents ?? null, who_can_register: s.who_can_register, offer_hold_hours: s.offer_hold_hours, payment_rule: s.payment_rule,
+    late_cancel_fee_cents: s.late_cancel_fee_cents, late_cancel_hours: s.late_cancel_hours, no_show_fee_cents: s.no_show_fee_cents,
   };
   for (const k of ['description', 'category_id', 'tax_category_id', 'cover_image_path', 'tags', 'cancellation_policy'] as const) {
     if (input[k] !== undefined) columns[k] = input[k] === '' ? null : input[k];

@@ -140,6 +140,11 @@ export const jobRegistry: Record<string, JobHandler> = {
     const { runEventSchedules } = await import('../services/event-schedules.service');
     return { status: 'done', ...(await runEventSchedules()) };
   },
+  // Waiting-list offers (spec 51, gap 6, stage 5b): offers not taken in time expire and the places go to the next people.
+  'event_waitlist_offers': async () => {
+    const { runWaitlistOffers } = await import('../services/event-waitlist.service');
+    return { status: 'done', ...(await runWaitlistOffers()) };
+  },
   'inbox_reminders': async () => {
     const inbox = await import('../services/inbox.service');
     return { status: 'done', ...(await inbox.runReminders()) };

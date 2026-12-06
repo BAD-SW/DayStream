@@ -473,5 +473,20 @@
   "documents.colorPlaceholder": "#RRGGBB (en blanco = predeterminado)",
   "placeholders.event_fee.label": "Tarifa de inscripción",
   "placeholders.event_fee.description": "La tarifa de inscripción y por cuántas personas se paga.",
-  "placeholders.event_fee.sample": "20,00 € × 2"
+  "placeholders.event_fee.sample": "20,00 € × 2",
+  "types.event.waitlist_joined.label": "Lista de espera del evento: inscrito",
+  "types.event.waitlist_joined.description": "Se envía cuando un cliente entra en la lista de espera de un evento completo: está esperando, no inscrito.",
+  "types.event.waitlist_offer.label": "Oferta de la lista de espera del evento",
+  "types.event.waitlist_offer.description": "Se envía cuando se libera una plaza en un evento de pago y se reserva para la siguiente persona de la lista de espera.",
+  "types.event.waitlist_closed.label": "Lista de espera del evento cerrada",
+  "types.event.waitlist_closed.description": "Se envía al empezar un evento a quienes siguen en su lista de espera: no quedó ninguna plaza libre.",
+  "placeholders.waitlist_position.label": "Puesto en la lista",
+  "placeholders.waitlist_position.description": "Su puesto en la lista de espera.",
+  "placeholders.waitlist_position.sample": "3",
+  "placeholders.offer_held_until.label": "Reservada hasta",
+  "placeholders.offer_held_until.description": "Hasta cuándo se le reserva la plaza.",
+  "placeholders.offer_held_until.sample": "jueves 12 de marzo, 14:00",
+  "placeholders.offer_link.label": "Enlace para aceptar",
+  "placeholders.offer_link.description": "Página personal donde acepta la plaza (o la da a la siguiente persona), sin iniciar sesión.",
+  "placeholders.offer_link.sample": "https://app.daystream.app/event-offer/DSCI-4f9a7c21e0b3d58a6c91f02e"
 }

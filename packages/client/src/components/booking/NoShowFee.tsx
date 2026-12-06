@@ -14,14 +14,14 @@ import type { NoShowPreview, NoShowFeeOutcome } from '../../api/bookings';
  */
 
 /** Loads what marking this booking a no-show would charge, and to which card. */
-export function useNoShowPreview(bookingId: string | null, businessId: string) {
+export function useNoShowPreview(bookingId: string | null, businessId: string, load?: (id: string) => Promise<NoShowPreview>) {
   const [preview, setPreview] = useState<NoShowPreview | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setPreview(null); setFailed(false);
     if (!bookingId) return;
     let live = true;
-    bookingsApi.getNoShowPreview(bookingId, businessId)
+    (load ? load(bookingId) : bookingsApi.getNoShowPreview(bookingId, businessId))
       .then((p) => { if (live) setPreview(p); })
       .catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
@@ -91,15 +91,19 @@ export function noShowOutcomeText(fee: NoShowFeeOutcome | undefined): string {
   return fee.order_number ? t('noShow.outcome.unpaidOrder', { why, amount, order: fee.order_number }) : t('noShow.outcome.unpaid', { why, amount });
 }
 
-/** The Bookings list's No-show dialog. */
-export function NoShowModal({ booking, businessId, onClose, onDone }: {
+/**
+ * The Bookings list's No-show dialog. An event registration uses the same dialog (owner, Dec 2026: the same
+ * buttons and logic as an appointment), with `api` pointing it at the event's routes.
+ */
+export function NoShowModal({ booking, businessId, onClose, onDone, api }: {
   booking: { id: string } | null;
   businessId: string;
   onClose: () => void;
   onDone: (result: { ok: boolean; text: string; orderId?: string }) => void;
+  api?: { preview: (id: string) => Promise<NoShowPreview>; mark: (id: string, charge: boolean) => Promise<{ fee?: NoShowFeeOutcome }> };
 }) {
   const { t } = useTranslation('calendar');
-  const { preview, failed } = useNoShowPreview(booking?.id ?? null, businessId);
+  const { preview, failed } = useNoShowPreview(booking?.id ?? null, businessId, api?.preview);
   const [charge, setCharge] = useState(true);
   const [saving, setSaving] = useState(false);
   useEffect(() => { setCharge(true); }, [booking?.id]);
@@ -109,7 +113,7 @@ export function NoShowModal({ booking, businessId, onClose, onDone }: {
     if (!booking) return;
     setSaving(true);
     try {
-      const r = await bookingsApi.noShowBooking(booking.id, businessId, !hasFee || charge);
+      const r = api ? await api.mark(booking.id, !hasFee || charge) : await bookingsApi.noShowBooking(booking.id, businessId, !hasFee || charge);
       onDone({ ok: r.fee?.status !== 'unpaid', text: noShowOutcomeText(r.fee), orderId: r.fee?.status === 'unpaid' ? r.fee.order_id : undefined });
     } catch (e: any) {
       onDone({ ok: false, text: e?.response?.data?.error || t('noShow.markFailed') });

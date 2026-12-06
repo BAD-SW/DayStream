@@ -368,9 +368,12 @@ describe('Events & Workshops', () => {
       const paid = await customerEvents.markRegistrationPaid(reg.body.data.id);
       expect(paid.status).toBe('confirmed');
       expect(paid.amount_paid).toBeGreaterThan(0);
-      const out = await customerEvents.cancelOwnRegistration({ registrationId: reg.body.data.id, tenantId: TENANT_ID, userId: A.ownerId, byCustomer: false });
-      expect(out.status).toBe('cancelled');
-      expect(out.refund?.amount).toBe(paid.amount_paid);
+      // Staff cancelling refund through the same path as a customer (stage 5a).
+      const out = await request('PUT', u(`/registrations/${reg.body.data.id}/cancel`), undefined, A.token);
+      expect(out.statusCode).toBe(200);
+      expect(out.body.data.status).toBe('cancelled');
+      expect(out.body.data.refund?.amount).toBe(paid.amount_paid);
+      expect(out.body.data.refund_amount).toBe(paid.amount_paid);
     });
 
     it('who can register: a customer who may not is told why; staff can still register them', async () => {

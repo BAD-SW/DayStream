@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import { adminPool } from '../db/pool';
-import { promoteFromWaitlist } from './event-waitlist.service';
+import { promoteFromWaitlist, LIVE_OFFER_PLACES } from './event-waitlist.service';
 import { logAudit } from './audit.service';
 import crypto from 'crypto';
 import { msg } from '../i18n';
@@ -19,6 +19,10 @@ interface RegisterInput {
    * they are checked in at once when the event checks in.
    */
   source?: 'registered' | 'door';
+  /** The waiting-list entry whose offer (or place given) this registration takes; its places are not counted twice. */
+  waitlistEntryId?: string;
+  /** The customer's saved card held for the place (Reservation Payment Rule card_required); not charged. */
+  paymentMethodId?: string | null;
 }
 
 /** A registration that takes a place: confirmed, or pending and still held. */
@@ -39,6 +43,18 @@ export function generateReferenceNumber(): string {
   const timestamp = Date.now().toString(36).toUpperCase();
   const random = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `EVT-${timestamp}-${random}`;
+}
+
+/** Whether the event has room now for this many people (live waiting-list offers count, except the one given). */
+export async function hasRoomFor(eventId: string, groupSize: number, waitlistEntryId: string | null): Promise<boolean> {
+  const { rows } = await adminPool.query(
+    `SELECT e.capacity,
+            (SELECT COALESCE(SUM(group_size), 0)::int FROM evt_registrations WHERE event_id = $1 AND ${HOLDS_PLACE}) + ${LIVE_OFFER_PLACES} AS taken
+       FROM evt_events e WHERE e.id = $1`,
+    [eventId, waitlistEntryId],
+  );
+  if (!rows[0]) return false;
+  return rows[0].capacity === null || rows[0].taken + groupSize <= rows[0].capacity;
 }
 
 /** People a registration pays for: all of them, less the member admitted by their membership. */
@@ -87,10 +103,11 @@ export async function registerForEvent(
 
     // Places taken: a group of 3 takes 3 places (it used to count as 1), and a payment
     // hold that ran out no longer takes one.
+    // Places held by waiting-list offers count too (stage 5b), except the offer this registration takes.
     const { rows: countRows } = await client.query(
-      `SELECT COALESCE(SUM(group_size), 0)::int AS count FROM evt_registrations
-       WHERE event_id = $1 AND ${HOLDS_PLACE}`,
-      [eventId],
+      `SELECT (SELECT COALESCE(SUM(group_size), 0)::int FROM evt_registrations
+                WHERE event_id = $1 AND ${HOLDS_PLACE}) + ${LIVE_OFFER_PLACES} AS count`,
+      [eventId, input.waitlistEntryId ?? null],
     );
     // No capacity: no limit on the number of people (criterion 6).
     if (event.capacity !== null && countRows[0].count + groupSize > event.capacity) {
@@ -116,8 +133,9 @@ export async function registerForEvent(
     const { rows } = await client.query(
       `INSERT INTO evt_registrations (
          event_id, customer_id, member_enrollment_id, reference_number,
-         status, group_size, attendee_info, hold_expires_at, pay_at, source, checked_in_at, check_in_method
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         status, group_size, attendee_info, hold_expires_at, pay_at, source, checked_in_at, check_in_method,
+         payment_method_id, card_saved_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        RETURNING *`,
       [
         eventId,
@@ -132,8 +150,15 @@ export async function registerForEvent(
         source,
         checkedInNow ? new Date().toISOString() : null,
         checkedInNow ? 'manual' : null,
+        input.paymentMethodId || null,
+        input.paymentMethodId ? new Date().toISOString() : null,
       ],
     );
+
+    // Taking a waiting-list offer (or a place given from the list): the entry is done.
+    if (input.waitlistEntryId) {
+      await client.query(`UPDATE evt_waitlist SET status = 'confirmed' WHERE id = $1 AND event_id = $2`, [input.waitlistEntryId, eventId]);
+    }
 
     await client.query('COMMIT');
 
@@ -189,34 +214,6 @@ export async function cancelRegistration(id: string, tenantId: string) {
     action: 'event_registration.cancelled',
     resourceType: 'event_registration',
     resourceId: id,
-  });
-
-  return rows[0];
-}
-
-/**
- * Transfer a registration to a new customer.
- */
-export async function transferRegistration(id: string, newCustomerId: string, tenantId: string) {
-  const { rows } = await adminPool.query(
-    `UPDATE evt_registrations er
-     SET customer_id = $2
-     FROM evt_events e
-     WHERE er.id = $1 AND er.event_id = e.id AND e.tenant_id = $3
-       AND er.status = 'confirmed'
-       -- the new person is a customer of the event's business (spec 51, gap 6, criterion 12)
-       AND EXISTS (SELECT 1 FROM cus_customers c WHERE c.id::text = $2 AND c.business_id = e.business_id AND c.status = 'active')
-     RETURNING er.*`,
-    [id, newCustomerId, tenantId],
-  );
-  if (!rows[0]) throw new Error(msg('errors:eventRegistration.registrationNotFoundOrNotConfirmed'));
-
-  await logAudit({
-    tenantId,
-    action: 'event_registration.transferred',
-    resourceType: 'event_registration',
-    resourceId: id,
-    details: { newCustomerId },
   });
 
   return rows[0];
