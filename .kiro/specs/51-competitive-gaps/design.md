@@ -672,9 +672,15 @@ Owner's direction (Dec 2026, stage 4): a simple price, one registration fee per 
 - **Job timing** (part 5d): `event_schedules` runs hourly; with `nightly`, each schedule is done once a night on the first run from 02:00 in its business's time zone (`evt_schedules.nightly_run_on` holds that local date; a run that fails is tried the next hour). The waiting-list offers and reminders jobs run every 15 minutes, which needs no local timing.
 
 ### 6.11 Customers (stage 6)
-
-- The customer's event pages read events by business, with the new place, capacity and price settings.
-- The booking widget gains an Events step listing the business's upcoming events by category, and the website gains an events block for its pages (criterion 21).
+- **Agreed with the owner (Dec 2026)**: consistent across all offerings. An event gets the same "Copy widget snippet" button as a service, package or membership; the business pastes it into its own website and it opens the DayStream booking widget. That is the website part of criterion 21: the CMS pages are not shown publicly by DayStream, so there is no CMS events block. Retail products stay in-person only (gap 7, 15 Nov 2026), so they get no snippet.
+- **Customer's event pages**: already read events by business with the new place, capacity, free or paid, payment rule and waiting list. An event without registration shows "No need to register, just come" and no Register button.
+- **Snippets** (the same `<button data-daystream-product="…" data-daystream-action="…">` as the other offerings, copied by `CopyWidgetSnippetButton`):
+  - In the event window, beside the title: `data-daystream-product="<event id>" data-daystream-action="register"`. For a session of a repeating event the id is the schedule's, and the widget lists its upcoming sessions (a single session's button would stop working once it has passed).
+  - On the Bookings page beside New Event: all events (`data-daystream-product="events"`) or one category (`data-daystream-product="<category id>"`), `data-daystream-action="events"`.
+  - `daystream-widget.js` needs no change: it already passes the product id and action to `/booking-widget`.
+- **Public widget routes** (`/api/v1/widget`, the same business checks as the other widget routes, no sign-in to look): `GET /business/:business_id/events?category_id=&schedule_id=` lists the business's published upcoming events (date, time, place, category, price, places left, whether registration is needed); `GET /business/:business_id/events/:event_id` gives one event as a visitor sees it (fee, payment rule, tax, cancellation terms). Only that business's published events are shown; a draft, cancelled or past event is not found.
+- **Registering from the widget**: signed in (the widget's existing sign-in and customer details steps, which make the customer record at the business), then the same registration as the customer's event page: who may register, the number of people, the payment rule (pay online now, hold a card, or pay at reception), member admission, and the waiting list when full. The server calls the existing registration code, not a copy of it; the confirmation and other event emails go as from the customer's page.
+- **Widget steps for events**: Events (the list, grouped by category; skipped when the snippet is for one event) → Event (price, places left, people) → Sign in → Your details → Payment or card (only when the rule needs it) → Confirmation (registered, place reserved to pay at reception, or on the waiting list).
 
 ### 6.12 Build order for stage 1
 

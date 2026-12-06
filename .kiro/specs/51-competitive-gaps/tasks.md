@@ -212,10 +212,12 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Verify part 5d live with the owner and close stage 5
 
 ### 6.6 Stage 6: Customers (criterion 21; design 6.11)
-- [ ] Client: the customer's event pages read events by business, with the new place, capacity, free or paid, and registration settings; an event without registration shows "just come"
-- [ ] Server and client: the booking widget gets an Events step: the business's upcoming events by category, registering and paying as on the customer's pages
-- [ ] Server and client: a website events block for the business's pages (CMS), listing upcoming events by category with a link to register
-- [ ] Tests: what a customer may see (their businesses only), registering a free and a paid event from the widget, the website block's events
+- [x] ✅ Agreed with the owner (Dec 2026): events get the same "Copy widget snippet" as services, packages and memberships; the website part is the snippet on the business's own site (no CMS events block, the CMS pages are not shown publicly); products stay in-person only (gap 7)
+- [ ] Client: the customer's event pages: an event without registration says there is no need to register, just come, with no Register button (the rest is already by business with the new place, capacity, free or paid, payment rule and waiting list)
+- [ ] Server: public widget routes for events: the business's upcoming events (all, one category or one schedule's sessions) and one event as a visitor sees it; registering (and paying, holding a card, or joining the waiting list) as a signed-in customer with the same rules as the customer's pages
+- [ ] Client: the booking widget opens on events: a list of upcoming events by category (or a schedule's sessions), the event with its price, places left and number of people, sign in, register or pay, confirmation; an event without registration listed as "just come" with no button
+- [ ] Client: "Copy widget snippet" in the event window (one event; a repeating event's snippet opens its upcoming sessions) and on the Bookings page beside New Event (all events or one category); the widget script opens events from the same button attributes
+- [ ] Tests: what a visitor may see (the business's published upcoming events only), registering a free and a paid event from the widget, a full event's waiting list, a schedule's and a category's events
 - [ ] Verify stage 6 live with the owner and close gap 6
 
 ## 7. Retail inventory (Requirement 7)
