@@ -162,30 +162,49 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 ### 6.5 Stage 5: Running (criteria 17-20; design 6.10)
 
 #### 6.5.1 Part 5a: Check-in and staff cancellations
-- [ ] Server: today's registrations of events with check-in in the check-in screens, the kiosk and the customer's phone check-in, beside their appointments
-- [ ] Server: a staff cancellation refunds through the same path as a customer's
-- [ ] Client: check-in screens and kiosk list event places
-- [ ] Tests: check-in from each screen; a staff cancellation refunded
-- [ ] Verify part 5a live with the owner
+- [x] ✅ Server: today's registrations of events with check-in in the check-in screens, the kiosk and the customer's phone check-in, beside their appointments
+- [x] ✅ Server: a staff cancellation refunds through the same path as a customer's
+- [x] ✅ Client: check-in screens and kiosk list event places
+- [x] ✅ Tests: check-in from each screen; a staff cancellation refunded
+- [x] ✅ Verify part 5a live with the owner (the kiosk)
 
 #### 6.5.2 Part 5b: Waiting list
-- [ ] Server: on a paid event, when a place opens the next person is offered it by email and in-app and their place held for the event's offer hold (default 4 hours, never past the start); a job passes an offer not taken to the next person; the group size kept on the waiting-list entry
-- [ ] Server: on a free event, the next person is given the place at once and told
-- [ ] Client: the event window's offer hold field; the waiting list shows offers and when they run out
-- [ ] Tests: an offer sent, held, passed on and taken; a free event's place given at once; a hold never past the start
-- [ ] Verify part 5b live with the owner
+- [x] ✅ Server: on a paid event, when a place opens the next person is offered it by email and in-app and their place held for the event's offer hold (default 4 hours, never past the start); a job passes an offer not taken to the next person; the group size kept on the waiting-list entry
+- [x] ✅ Server: on a free event, the next person is given the place at once and told
+- [x] ✅ Client: the event window's offer hold field; the waiting list shows offers and when they run out; staff give a waiting person the place
+- [x] ✅ Client: the customer's event page shows an offer held for them and takes it by registering, or gives it back
+- [x] ✅ Client: who's coming refreshes itself (on coming back to the window and every 30 seconds), so check-ins from the kiosk or a phone and offers show without reloading
+- [x] ✅ Tests: an offer sent, held, passed on and taken; a free event's place given at once; a hold never past the start
+- [x] ✅ Verify part 5b live with the owner
+
+#### 6.5.2a Part 5b-2: Payment rule, waiting-list emails and accepting an offer
+- [x] ✅ Migration: evt_events payment_rule (no_card default, card_required, charge_at_booking); the waitlist offer code type
+- [x] ✅ Server: the Reservation Payment Rule on registering (card saved, or the fee charged; staff take a charged fee at Checkout); the two card rules need online payments; members admitted never charged
+- [x] ✅ Server: joining the waiting list never charges or takes a card; the rule applies when an offer is accepted
+- [x] ✅ Server: the offer's personal link and a public page to accept (following the rule) or decline without logging in
+- [x] ✅ Server: templates and starters Event Waiting List Joined, Event Waiting-List Offer (with the Accept link placeholder) and Event Waiting List Closed; joining the list sends Joined
+- [x] ✅ Server: when an event starts, its waiting list is closed and those still waiting or offered are told no place came free, once
+- [x] ✅ Client: the event window's Reservation Payment Rule beside the registration fee
+- [x] ✅ Client: the public Accept page (event, people, fee, held until; accept with the rule's step, or no thanks)
+- [x] ✅ Client: the customer's event page follows the rule (no online or reception choice)
+- [x] ✅ Tests: each rule on registering and on accepting; joining the list charges nothing; accepting and declining from the link; a link after the offer ends; the Joined and Closed emails sent once; the list closed at the start
+- [x] ✅ Server and client: a card chosen when joining the waiting list is kept with the entry (not charged) and offered first when accepting; the offer page lists saved cards; No thanks is a clear button
+- [x] ✅ Server and client: a paid event always has registration and check-in; Price is section 5 and Places and registration section 6; Check in with the fee unpaid opens Checkout and paying checks them in; Pay now (on trial) takes the fee only; one To pay badge
+- [x] ✅ Verify part 5b-2 live with the owner
 
 #### 6.5.3 Part 5c: Late-cancel and no-show fees
-- [ ] Migration: evt_events late_cancel_fee_cents, late_cancel_hours and no_show_fee_cents (optional); evt_events offer_hold_hours if not added in 5b
-- [ ] Server: a late cancellation refunds the registration fee less the late-cancel fee, or charges it when nothing was paid (saved card, else an open order); members admitted by their membership never charged
-- [ ] Server: a job marks no-shows after an event with check-in ends, never for an event without check-in; a person who paid up front is only marked (no charge, no refund); for a person who paid nothing up front, staff charge or waive the no-show fee, as with an appointment's No-show
-- [ ] Server: staff cancelling decide whether the late-cancel fee applies (apply it, or waive it for a full refund), as with appointments
-- [ ] Client: the event window's late-cancel fee (with its hours) and no-show fee; repeating sessions copy them and "this and later" changes them
-- [ ] Client: who's coming: charge or waive a no-show fee; the staff cancel choice
-- [ ] Tests: a late cancellation paid ($50 fee, $20 late-cancel fee: $30 refunded) and unpaid; a member never charged; no-shows marked only with check-in; a paid no-show not charged again; a no-show fee charged and waived for an unpaid person; staff applying and waiving the late-cancel fee
-- [ ] Verify part 5c live with the owner
+- [x] ✅ Migration: evt_events late_cancel_fee_cents, late_cancel_hours and no_show_fee_cents (optional)
+- [x] ✅ Server: a late cancellation refunds the registration fee less the late-cancel fee, or charges it when nothing was paid (saved card, else an open order); members admitted by their membership never charged
+- [x] ✅ Server: No-show as for an appointment: nobody is marked automatically; once the event has ended, staff press No-show for someone who did not check in, with the no-show fee offered (paid events with a card held and nothing paid up front) and charged only if they choose
+- [x] ✅ Server: staff cancelling decide whether the late-cancel fee applies (apply it, or waive it for a full refund), as with appointments
+- [x] ✅ Client: the event window's late-cancel fee (with its hours) and no-show fee; repeating sessions copy them and "this and later" changes them
+- [x] ✅ Client: who's coming: No-show after the event ends, with the fee choice as in the appointment window; the staff cancel choice
+- [x] ✅ Tests: a late cancellation paid ($50 fee, $20 late-cancel fee: $30 refunded) and unpaid; a member never charged; no-shows marked only with check-in; a paid no-show not charged again; a no-show fee charged and waived for an unpaid person; staff applying and waiving the late-cancel fee
+- [x] ✅ Client and server: who's coming has exactly the Bookings list's appointment buttons (the shared ActionBtn: Check-in, Cancel, No-show red when late, the same No-show window); Pay now, Copy check-in link and Transfer removed with their routes
+- [x] ✅ Verify part 5c live with the owner
 
 #### 6.5.4 Part 5d: Messages and job timing
+- [ ] Server: the check-in link in the confirmation and place-reserved emails of events with check-in, and a Check-in Link placeholder in those event templates and their starters
 - [ ] Server: messages: confirmation on registering, reminders at the business's Appointment reminders times, and the change and cancellation notices, through the email queue with event email templates; the unfinished messages in event-communications.service.ts replaced; nothing sent for an event without registration
 - [ ] Server: the job that makes repeating events' sessions runs at each business's local night (its time zone), not once at 02:00 UTC; the event jobs of this stage follow the same timing
 - [ ] Client: Business Setup → Templates: the event email templates (confirmation, reminder, change, cancellation, waiting-list offer)
