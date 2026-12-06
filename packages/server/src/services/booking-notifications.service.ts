@@ -357,6 +357,8 @@ const TRANSACTIONAL_TYPES: ReadonlySet<string> = new Set([
   'payment.receipt', 'charge.succeeded', 'invoice.paid', 'payment.refund_confirmation',
   'customer.task_reminder',
   'event.registration_confirmed', 'event.registration_reserved', 'event.registration_cancelled',
+  // A message staff send about an event (such as a change of date, time or place), as an appointment's reschedule.
+  'event.message',
 ]);
 
 export async function processNotificationQueue(): Promise<{ sent: number; failed: number }> {
@@ -468,6 +470,7 @@ const TEMPLATE_OR_PLAIN: ReadonlySet<string> = new Set([
   'booking.reminder', 'booking.reschedule', 'customer.task_reminder',
   'event.registration_confirmed', 'event.registration_reserved', 'event.registration_cancelled',
   'event.waitlist_joined', 'event.waitlist_offer', 'event.waitlist_closed',
+  'event.reminder', 'event.message',
 ]);
 
 async function sendEmail(notification: any): Promise<void> {
@@ -581,10 +584,18 @@ function renderDefaultEmail(type: string, data: Record<string, unknown>, languag
     'event.waitlist_offer': 'title.eventOffer',
     'event.waitlist_joined': 'title.eventWaitlistJoined',
     'event.waitlist_closed': 'title.eventWaitlistClosed',
+    'event.reminder': 'title.eventReminder',
+    'event.message': 'title.eventMessage',
   };
-  const subject = t(titleKey[type] ?? 'title.notification');
+  // A staff message about an event has the subject staff wrote.
+  const subject = type === 'event.message' && typeof data.message_subject === 'string' && data.message_subject.trim()
+    ? data.message_subject.trim() : t(titleKey[type] ?? 'title.notification');
   const name = esc((data.customer_name as string) || '').split(' ')[0];
   const lines: string[] = [`<p>${name ? esc(t('greeting', { name })) : esc(t('greetingNoName'))}</p>`, `<p>${esc(subject)}.</p>`];
+  // What staff wrote, as written (line breaks kept), in place of the title line.
+  if (typeof data.message_body === 'string' && data.message_body.trim()) {
+    lines[1] = `<p>${esc(data.message_body.trim()).replace(/\r?\n/g, '<br>')}</p>`;
+  }
   const field = (label: string, value: string) => lines.push(`<p>${esc(t(label, { value }))}</p>`);
   if (data.service_name) field('service', String(data.service_name));
   if (data.start_time) { const w = when(data.start_time); if (w) field('when', w); }

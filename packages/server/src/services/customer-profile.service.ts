@@ -94,6 +94,7 @@ const MESSAGE_LABELS: Record<string, string> = {
   'event.registration_cancelled': 'Event registration cancelled',
   'event.waitlist_joined': 'Event waiting list joined', 'event.waitlist_offer': 'Event waiting-list offer',
   'event.waitlist_closed': 'Event waiting list closed',
+  'event.reminder': 'Event reminder', 'event.message': 'Event message',
 };
 
 function money(cents: number, currency: string) {

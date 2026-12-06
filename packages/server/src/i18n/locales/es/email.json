@@ -61,5 +61,9 @@
   "types.event.waitlist_joined": "Lista de espera del evento: inscrito",
   "types.event.waitlist_closed": "Lista de espera del evento cerrada",
   "event.noShowFee": "Tarifa por no presentarse",
-  "event.lateCancelFee": "Tarifa por cancelación tardía"
+  "event.lateCancelFee": "Tarifa por cancelación tardía",
+  "plain.title.eventReminder": "Un recordatorio de tu evento",
+  "plain.title.eventMessage": "Un mensaje sobre tu evento",
+  "types.event.reminder": "Recordatorio del evento",
+  "types.event.message": "Mensaje del evento"
 }

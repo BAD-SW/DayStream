@@ -179,6 +179,14 @@ const APPOINTMENT_PLACEHOLDERS: DocumentPlaceholder[] = [
   },
 ];
 
+/** The personal check-in link of an event registration (spec 51, gap 6, part 5d). */
+const EVENT_CHECK_IN_LINK: DocumentPlaceholder = {
+  token: 'check_in_link',
+  label: 'Check-in Link',
+  description: 'Personal page where the customer checks in from their phone when they arrive (events with check-in).',
+  sample: 'https://app.daystream.app/check-in/DSCI-4f9a7c21e0b3d58a6c91f02e',
+};
+
 /** Placeholders of the event registration emails (spec 51, gap 17). */
 const EVENT_PLACEHOLDERS: DocumentPlaceholder[] = [
   { token: 'event_name', label: 'Event', description: 'The event the customer registered for.', sample: 'Breathwork Workshop' },
@@ -548,7 +556,7 @@ export const DOCUMENT_ARTIFACT_TYPES: DocumentArtifactType[] = [
     key: 'event.registration_confirmed',
     label: 'Event Registration',
     description: 'Sent when a customer is registered for an event (paid, or free).',
-    placeholders: [...COMMON_PLACEHOLDERS, ...EVENT_PLACEHOLDERS],
+    placeholders: [...COMMON_PLACEHOLDERS, ...EVENT_PLACEHOLDERS, EVENT_CHECK_IN_LINK],
   },
   {
     key: 'event.registration_reserved',
@@ -557,6 +565,7 @@ export const DOCUMENT_ARTIFACT_TYPES: DocumentArtifactType[] = [
     placeholders: [
       ...COMMON_PLACEHOLDERS,
       ...EVENT_PLACEHOLDERS,
+      EVENT_CHECK_IN_LINK,
       { token: 'event_payment_note', label: 'Amount to Pay', description: 'What is left to pay at reception, as a sentence.', sample: 'To pay at reception: €30.00' },
     ],
   },
@@ -568,6 +577,24 @@ export const DOCUMENT_ARTIFACT_TYPES: DocumentArtifactType[] = [
       ...COMMON_PLACEHOLDERS,
       ...EVENT_PLACEHOLDERS,
       { token: 'event_refund_note', label: 'Refund', description: 'What is refunded and how, as a sentence (empty when nothing is refunded).', sample: '€30.00 will be refunded to your card' },
+    ],
+  },
+  // A reminder before the event, and a message from staff (spec 51, gap 6, part 5d).
+  {
+    key: 'event.reminder',
+    label: 'Event Reminder',
+    description: "Sent before an event at the business's Appointment reminders times, to the people registered.",
+    placeholders: [...COMMON_PLACEHOLDERS, ...EVENT_PLACEHOLDERS, EVENT_CHECK_IN_LINK],
+  },
+  {
+    key: 'event.message',
+    label: 'Event Message',
+    description: 'A message staff send to the people registered for an event, such as a change of date, time or place.',
+    placeholders: [
+      ...COMMON_PLACEHOLDERS,
+      ...EVENT_PLACEHOLDERS.filter((p) => p.token !== 'booking_reference' && p.token !== 'event_fee'),
+      { token: 'message_subject', label: 'Message Subject', description: 'The subject staff wrote.', sample: 'The workshop moves to Studio 2' },
+      { token: 'message_body', label: 'Message', description: 'The message staff wrote.', sample: 'Our Thursday workshop now starts at 19:00 in Studio 2.' },
     ],
   },
   // The waiting list of an event (spec 51, gap 6, part 5b-2).

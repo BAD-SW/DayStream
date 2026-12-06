@@ -486,5 +486,20 @@
   "placeholders.offer_held_until.sample": "Thursday 12 March, 14:00",
   "placeholders.offer_link.label": "Accept Link",
   "placeholders.offer_link.description": "Personal page where they accept the place (or give it to the next person), without logging in.",
-  "placeholders.offer_link.sample": "https://app.daystream.app/event-offer/DSCI-4f9a7c21e0b3d58a6c91f02e"
+  "placeholders.offer_link.sample": "https://app.daystream.app/event-offer/DSCI-4f9a7c21e0b3d58a6c91f02e",
+  "types.event.reminder.label": "Event Reminder",
+  "types.event.reminder.description": "Sent before an event at the business's Appointment reminders times, to the people registered.",
+  "types.event.reminder.placeholders.booking_reference.description": "The registration reference.",
+  "types.event.reminder.placeholders.booking_reference.sample": "EVR-2026-0042",
+  "types.event.message.label": "Event Message",
+  "types.event.message.description": "A message staff send to the people registered for an event, such as a change of date, time or place.",
+  "types.event.registration_confirmed.placeholders.check_in_link.description": "Personal page where the customer checks in from their phone when they arrive (events with check-in).",
+  "types.event.registration_reserved.placeholders.check_in_link.description": "Personal page where the customer checks in from their phone when they arrive (events with check-in).",
+  "types.event.reminder.placeholders.check_in_link.description": "Personal page where the customer checks in from their phone when they arrive (events with check-in).",
+  "placeholders.message_subject.label": "Message Subject",
+  "placeholders.message_subject.description": "The subject staff wrote.",
+  "placeholders.message_subject.sample": "The workshop moves to Studio 2",
+  "placeholders.message_body.label": "Message",
+  "placeholders.message_body.description": "The message staff wrote.",
+  "placeholders.message_body.sample": "Our Thursday workshop now starts at 19:00 in Studio 2."
 }

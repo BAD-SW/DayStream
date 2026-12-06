@@ -442,7 +442,11 @@ export async function liveOfferFor(eventId: string, customerId: string): Promise
   return rows[0] ?? null;
 }
 
-export type EventEmailKind = 'confirmed' | 'reserved' | 'cancelled';
+/**
+ * The registration's emails. 'reminder' is sent before the event at the business's reminder times and
+ * 'message' carries what staff wrote to the people registered (part 5d).
+ */
+export type EventEmailKind = 'confirmed' | 'reserved' | 'cancelled' | 'reminder' | 'message';
 
 /**
  * Event emails to the customer (David, 2026-10-22): registration confirmed, place reserved to
@@ -450,10 +454,12 @@ export type EventEmailKind = 'confirmed' | 'reserved' | 'cancelled';
  * confirmation and covered by the "transactional emails" switch. Dates and times are
  * written in the hosting business's time zone. Never fails the action that sends it.
  */
-export async function queueEventEmail(registrationId: string, kind: EventEmailKind, refund?: { amount: number; to: 'card' | 'credit' } | null, reason?: string | null) {
+export async function queueEventEmail(registrationId: string, kind: EventEmailKind, refund?: { amount: number; to: 'card' | 'credit' } | null, reason?: string | null,
+  message?: { subject: string; body: string } | null): Promise<boolean> {
   try {
     const { rows } = await adminPool.query(
       `SELECT r.id, r.reference_number, r.group_size, r.customer_id, r.event_id, r.member_enrollment_id, e.is_free, e.fee_cents,
+              e.registration_required, e.check_in_required, e.tenant_id,
               o.total_amount, o.status AS order_status,
               e.title, e.start_time, e.end_time, COALESCE((SELECT name FROM sys_locations WHERE id = e.location_id), e.place_name) AS location_name,
               c.business_id, c.email, c.first_name, c.last_name, c.preferred_language
@@ -465,7 +471,9 @@ export async function queueEventEmail(registrationId: string, kind: EventEmailKi
       [registrationId],
     );
     const r = rows[0];
-    if (!r || !r.email) return;
+    if (!r || !r.email) return false;
+    // An event without registration sends nothing (people added at the door included).
+    if (!r.registration_required) return false;
     const hostId = (await hostBusinessId(r.event_id)) || r.business_id;
     const { rows: biz } = await adminPool.query('SELECT timezone, currency FROM sys_businesses WHERE id = $1', [hostId]);
     const tz = biz[0]?.timezone || 'UTC';
@@ -485,14 +493,21 @@ export async function queueEventEmail(registrationId: string, kind: EventEmailKi
       ? [people > 0 ? `${money(fee)}${people > 1 ? ` × ${people}` : ''}` : null,
          r.member_enrollment_id ? msgIn(language, 'email:event.memberAdmission') : null].filter(Boolean).join(' + ')
       : null;
+    // The personal check-in link, on an event with check-in (confirmation, place reserved, reminder).
+    let checkInLink: string | null = null;
+    if (r.check_in_required && kind !== 'cancelled' && kind !== 'message') {
+      const { getRegistrationLinkCode, checkInLinkUrl } = await import('./checkin-qr.service');
+      checkInLink = await getRegistrationLinkCode(r.tenant_id, r.id).then(checkInLinkUrl).catch(() => null);
+    }
     const { queueNotification } = await import('./booking-notifications.service');
     await queueNotification({
       businessId: r.business_id,
-      type: `event.registration_${kind}`,
+      type: kind === 'reminder' || kind === 'message' ? `event.${kind}` : `event.registration_${kind}`,
       recipientId: r.customer_id,
       recipientEmail: r.email,
       data: {
         language,
+        check_in_link: checkInLink,
         customer_name: [r.first_name, r.last_name].filter(Boolean).join(' ').trim() || null,
         event_title: r.title,
         when_text: `${fmt(start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${fmt(start, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}–${fmt(new Date(r.end_time), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`,
@@ -505,10 +520,14 @@ export async function queueEventEmail(registrationId: string, kind: EventEmailKi
         refund_text: kind === 'cancelled' && refund && refund.amount > 0
           ? msgIn(language, refund.to === 'credit' ? 'email:event.refundToCredit' : 'email:event.refundToCard', { amount: money(refund.amount) })
           : null,
+        message_subject: kind === 'message' ? message?.subject ?? null : null,
+        message_body: kind === 'message' ? message?.body ?? null : null,
       },
     });
+    return true;
   } catch (e: any) {
     logger.warn(`Event email ${kind} for registration ${registrationId} not queued: ${e?.message || e}`);
+    return false;
   }
 }
 

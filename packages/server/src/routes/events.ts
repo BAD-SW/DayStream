@@ -750,7 +750,10 @@ eventsRouter.get('/:id/attendees/export', requirePermission('bookings:read'), as
 
 eventsRouter.post('/:id/communications', requirePermission('bookings:*'), async (req: Request, res: Response) => {
   try {
-    const record = await commsService.sendAdHoc(req.params.id, req.body.subject, req.body.content);
+    const subject = typeof req.body?.subject === 'string' ? req.body.subject.trim() : '';
+    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+    if (!subject || !content) return error(res, msg('errors:events.messageNeedsSubjectAndText'), 'VALIDATION_ERROR', 400);
+    const record = await commsService.sendAdHoc(req.params.id, subject.slice(0, 300), content);
     success(res, record, undefined, 201);
   } catch (err: any) { console.error('Failed to send', err?.message || err); error(res, msg('errors:events.failedToSend'), 'INTERNAL_ERROR', 500); }
 });

@@ -60,5 +60,9 @@
   "types.event.waitlist_joined": "Event Waiting List Joined",
   "types.event.waitlist_closed": "Event Waiting List Closed",
   "event.noShowFee": "No-Show Fee",
-  "event.lateCancelFee": "Late-Cancel Fee"
+  "event.lateCancelFee": "Late-Cancel Fee",
+  "plain.title.eventReminder": "A reminder of your event",
+  "plain.title.eventMessage": "A message about your event",
+  "types.event.reminder": "Event Reminder",
+  "types.event.message": "Event Message"
 }

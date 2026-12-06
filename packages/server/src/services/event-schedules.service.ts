@@ -571,16 +571,33 @@ export async function restoreSession(eventId: string, tenantId: string, business
 
 // ─── The daily job ─────────────────────────────────────────────────────────────────────────
 
-/** Make every active schedule's sessions up to 12 weeks ahead; end schedules with nothing left to make. */
-export async function runEventSchedules(now = new Date()): Promise<{ schedules: number; sessions: number; ended: number; failed: number }> {
-  const { rows } = await adminPool.query<{ id: string; business_id: string }>(`SELECT id, business_id FROM evt_schedules WHERE status = 'active' ORDER BY created_at`);
-  let sessions = 0; let ended = 0; let failed = 0;
+/** The local time from which the nightly run makes a business's sessions (minutes after midnight). */
+export const NIGHTLY_RUN_FROM = 2 * 60;
+
+/**
+ * Make every active schedule's sessions up to 12 weeks ahead; end schedules with nothing left to make.
+ * `nightly` (the hourly job, part 5d): a schedule is done once a night, the first run from 02:00 in its
+ * business's time zone (`evt_schedules.nightly_run_on` keeps the local date), and skipped otherwise.
+ */
+export async function runEventSchedules(now = new Date(), opts: { nightly?: boolean; scheduleIds?: string[] } = {}): Promise<{ schedules: number; sessions: number; ended: number; failed: number; waiting: number }> {
+  // (scheduleIds: only these, for tests.)
+  const { rows } = await adminPool.query<{ id: string; business_id: string; nightly_run_on: string | null }>(
+    `SELECT id, business_id, to_char(nightly_run_on, 'YYYY-MM-DD') AS nightly_run_on FROM evt_schedules
+      WHERE status = 'active' AND ($1::uuid[] IS NULL OR id = ANY($1::uuid[])) ORDER BY created_at`, [opts.scheduleIds ?? null]);
+  let sessions = 0; let ended = 0; let failed = 0; let waiting = 0; let done = 0;
   for (const r of rows) {
     try {
-      const schedule = (await loadSchedule(r.id, r.business_id))!;
       const timezone = await timezoneOf(r.business_id);
+      if (opts.nightly) {
+        const local = localParts(now, timezone);
+        if (local.minutes < NIGHTLY_RUN_FROM || (r.nightly_run_on !== null && r.nightly_run_on >= local.date)) { waiting += 1; continue; }
+      }
+      done += 1;
+      const schedule = (await loadSchedule(r.id, r.business_id))!;
       const until = horizonFor(timezone, now);
       sessions += (await makeSessions(schedule, { until })).length;
+      // Done for tonight (a run that failed is tried again the next hour).
+      if (opts.nightly) await adminPool.query('UPDATE evt_schedules SET nightly_run_on = $2::date WHERE id = $1', [r.id, localParts(now, timezone).date]);
       const lastDate = schedule.ends === 'never' ? null : (sessionDates(schedule, schedule.starts_on, addDays(until, 3650)).slice(-1)[0] ?? schedule.starts_on);
       if (lastDate && lastDate < localParts(now, timezone).date) {
         await adminPool.query(`UPDATE evt_schedules SET status = 'ended', updated_at = NOW() WHERE id = $1`, [r.id]);
@@ -590,5 +607,5 @@ export async function runEventSchedules(now = new Date()): Promise<{ schedules: 
       failed += 1;
     }
   }
-  return { schedules: rows.length, sessions, ended, failed };
+  return { schedules: done, sessions, ended, failed, waiting };
 }
