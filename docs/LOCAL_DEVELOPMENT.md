@@ -51,6 +51,14 @@ Three stages of testing:
 - Unit and integration tests are written alongside code as each feature is built
 - System testing is a manual phase conducted by the team
 
+### Booking widget test page
+
+`docs/dev/widget-test.html` stands in for a business's website, so the booking widget can be tried as a customer sees it: a popup over the page, where Done closes it. Opened directly at `/booking-widget`, the widget has no page around it, so Done does nothing.
+
+1. Run `npm run dev` and switch the business's widget on (Settings > Booking widget).
+2. Open the file in a browser. It uses Transcend Health of the development database; add `?business_id=<id>` to the address for another business.
+3. Click **Our events**, or paste a snippet copied from DayStream where the file says "paste here".
+
 ## Prerequisites
 
 - Node.js (installed)
