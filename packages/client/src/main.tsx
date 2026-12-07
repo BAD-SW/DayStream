@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ContextProvider } from './context/ContextManager';
 import { BusinessSettingsProvider } from './context/BusinessSettingsContext';
+import { ModulesProvider } from './context/ModulesContext';
 import { ThemeProvider } from './design-system/themes/ThemeProvider';
 import { App } from './App';
 import { LanguageSync } from './components/LanguageSync';
@@ -29,10 +30,12 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <LanguageSync />
           <FormatsSync />
           <BusinessSettingsProvider>
+            <ModulesProvider>
             <ThemeProvider>
               <App />
               <DialogHost />
             </ThemeProvider>
+            </ModulesProvider>
           </BusinessSettingsProvider>
         </ContextProvider>
       </AuthProvider>

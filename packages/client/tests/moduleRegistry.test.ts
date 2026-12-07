@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getVisibleModules, MODULE_REGISTRY } from '../src/design-system/components/dashboard/moduleRegistry';
+import { getVisibleModules, moduleOffForPath, MODULE_REGISTRY } from '../src/design-system/components/dashboard/moduleRegistry';
 
 describe('Module Registry', () => {
   describe('getVisibleModules', () => {
@@ -108,10 +108,37 @@ describe('Module Registry', () => {
     });
 
     it('a customer in their business context sees customer modules only, never staff ones', () => {
-      const modules = getVisibleModules('customer', ['bookings:read', 'bookings:create'], {}, 'business');
+      const modules = getVisibleModules('customer', ['bookings:read', 'bookings:create'], {}, 'business', new Set(['module.inbox']));
       expect(modules.map(m => m.id)).toEqual(['appointments', 'messages']); // Messages: in-app messages to the business (THE-18)
       expect(modules.some(m => m.id === 'clock')).toBe(false);
       expect(modules.some(m => m.id === 'my-hours')).toBe(false);
+    });
+  });
+
+  // Spec 51, gap 20: a module's menu items show only when the business in view uses it.
+  describe('getVisibleModules — modules in use', () => {
+    const owner = ['*:*'];
+    it('hides the menu items of modules the business does not use, and keeps those always shown', () => {
+      const ids = getVisibleModules('business', owner, {}, 'business', new Set(['module.inbox'])).map(m => m.id);
+      expect(ids).toContain('inbox');
+      expect(ids).toContain('customers');
+      expect(ids).toContain('offerings');
+      for (const off of ['schedule', 'clock', 'timesheets', 'my-hours', 'accounting', 'marketing', 'website', 'community']) expect(ids).not.toContain(off);
+    });
+    it('Time clock is one switch for Time Clock, Timesheets and My Hours', () => {
+      const ids = getVisibleModules('business', owner, {}, 'business', new Set(['module.time_clock'])).map(m => m.id);
+      expect(ids).toEqual(expect.arrayContaining(['clock', 'timesheets', 'my-hours']));
+    });
+    it('with no business in view nothing is filtered', () => {
+      const ids = getVisibleModules('business', owner, {}, 'business', null).map(m => m.id);
+      expect(ids).toEqual(expect.arrayContaining(['inbox', 'accounting', 'marketing', 'clock']));
+    });
+    it('a screen of a module not in use is not opened by its address', () => {
+      expect(moduleOffForPath('/clock/admin', new Set(['module.inbox']))).toBe(true);
+      expect(moduleOffForPath('/payroll', new Set(['module.inbox']))).toBe(true);
+      expect(moduleOffForPath('/inbox', new Set(['module.inbox']))).toBe(false);
+      expect(moduleOffForPath('/customers', new Set())).toBe(false);
+      expect(moduleOffForPath('/clock', null)).toBe(false);
     });
   });
 });

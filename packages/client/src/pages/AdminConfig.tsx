@@ -7,6 +7,7 @@ import { ThemeGallery } from './settings/ThemeGallery';
 import { PaymentProcessorsPanel } from './settings/PaymentProcessorsPanel';
 import { DocumentTemplatesSettings } from './settings/DocumentTemplatesSettings';
 import { apiClient } from '../api/client';
+import { PlatformModulesPanel } from '../components/modules/ModulesUI';
 
 type Tab = 'settings' | 'feature-flags' | 'api-keys' | 'email' | 'storage' | 'notifications' | 'logs' | 'query-history' | 'payment-processors' | 'platform-billing' | 'default-theme' | 'templates';
 
@@ -49,7 +50,7 @@ export function AdminConfig() {
       </div>
 
       {activeTab === 'settings' && <><SettingsPanel /><ProspectSettingsPanel /></>}
-      {activeTab === 'feature-flags' && <FeatureFlagsPanel />}
+      {activeTab === 'feature-flags' && <><PlatformModulesPanel /><FeatureFlagsPanel /></>}
       {activeTab === 'api-keys' && <ApiKeysPanel />}
       {activeTab === 'email' && <EmailServerPanel />}
       {activeTab === 'storage' && <StoragePanel />}

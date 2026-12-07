@@ -671,5 +671,6 @@
   "shared.bookingTypeHelp.resource": "A room or piece of equipment booked on its own, for example access to a gym. Set the resource in the service’s availability rules.",
   "shared.bookingTypeHelp.staff": "Requires Dedicated Staff: when checked, a staff member is needed and is busy for the whole appointment; unchecked, no staff member is needed for the service.",
   "membershipDetail.includesEventAdmission": "Includes event admission",
-  "membershipDetail.includesEventAdmissionHint": "Members register for the business's paid events without paying the registration fee for themselves."
+  "membershipDetail.includesEventAdmissionHint": "Members register for the business's paid events without paying the registration fee for themselves.",
+  "offerings.noneInUse": "None of the Offerings are switched on for this business. They can be switched on in Settings > Features."
 }

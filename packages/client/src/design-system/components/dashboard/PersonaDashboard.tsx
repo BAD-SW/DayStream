@@ -11,6 +11,7 @@ import { Persona } from '@daystream/shared';
 import { apiClient } from '../../../api/client';
 import { useBusinessSettings } from '../../../context/BusinessSettingsContext';
 import { formatDate, formatNumber } from '../../../utils/format';
+import { useModules } from '../../../context/ModulesContext';
 
 /** Cents shown as an amount with two decimals, in the shown language's number format. */
 const money = (cents: number): string => formatNumber(cents / 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -28,6 +29,8 @@ interface DetailModal {
 export function PersonaDashboard() {
   const { t } = useTranslation('nav');
   const { user, featureFlags } = useAuth();
+  // The modules the business in view uses (spec 51, gap 20).
+  const { modules: modulesInUse } = useModules();
   const { activeContext, persona: rawPersona } = useContextManager();
   const [tenantKpis, setTenantKpis] = useState<KpiData[] | null>(null);
   const [systemKpis, setSystemKpis] = useState<KpiData[] | null>(null);
@@ -114,7 +117,7 @@ export function PersonaDashboard() {
   if (!user) return null;
 
   const permissions = getPermissionsFromRole(user.role);
-  const baseModules = getVisibleModules(persona!, permissions, featureFlags, activeContext.contextLevel);
+  const baseModules = getVisibleModules(persona!, permissions, featureFlags, activeContext.contextLevel, modulesInUse);
 
   const { settings: businessSettings } = useBusinessSettings();
   const modules = baseModules.map((mod) => {

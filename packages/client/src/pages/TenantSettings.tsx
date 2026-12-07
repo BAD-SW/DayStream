@@ -5,8 +5,9 @@ import { ProcessorConfigForm } from '../components/ProcessorConfigForm';
 import { Button } from '../design-system/components/actions/Button';
 import * as payApi from '../api/payments';
 import type { TenantBillingAccount } from '../api/payments';
+import { OrganisationModulesPanel } from '../components/modules/ModulesUI';
 
-type SettingsTab = 'appearance' | 'payment-processors' | 'business-billing';
+type SettingsTab = 'appearance' | 'payment-processors' | 'business-billing' | 'features';
 
 export function TenantSettings() {
   const { t } = useTranslation('tenant');
@@ -15,6 +16,7 @@ export function TenantSettings() {
     { key: 'appearance', label: t('settings.tabThemes') },
     { key: 'payment-processors', label: t('settings.tabProcessors') },
     { key: 'business-billing', label: t('settings.tabBilling') },
+    { key: 'features', label: t('settings.tabFeatures') },
   ];
 
   return (
@@ -31,6 +33,7 @@ export function TenantSettings() {
       {activeTab === 'appearance' && <ThemeGallery persona="tenant" />}
       {activeTab === 'payment-processors' && <TenantPaymentProcessorsPanel />}
       {activeTab === 'business-billing' && <TenantBillingAccountPanel />}
+      {activeTab === 'features' && <OrganisationModulesPanel />}
     </div>
   );
 }

@@ -129,6 +129,16 @@ async function seed() {
       [SEED_BUSINESS_ID, SEED_TENANT_ID, 'DayStream', 'daystream', 'active', 'en', 'EUR', 'UTC'],
     );
 
+    // The seed tenant and business have every module but Community (spec 51, gap 20), as the tenants of the time had.
+    await client.query(
+      `INSERT INTO sys_feature_flag_overrides (flag_id, tenant_id, enabled)
+       SELECT id, $1, true FROM sys_feature_flags WHERE kind = 'module' AND key <> 'module.community'
+       ON CONFLICT (flag_id, tenant_id) DO NOTHING`, [SEED_TENANT_ID]);
+    await client.query(
+      `INSERT INTO sys_business_modules (tenant_id, business_id, flag_id, granted, in_use)
+       SELECT $1, $2, id, true, true FROM sys_feature_flags WHERE kind = 'module' AND key <> 'module.community'
+       ON CONFLICT (business_id, flag_id) DO NOTHING`, [SEED_TENANT_ID, SEED_BUSINESS_ID]);
+
     // Hash password with bcrypt (same as auth service)
     const passwordHash = await bcrypt.hash('password123', 12);
     let userCount = 0;

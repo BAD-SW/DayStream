@@ -25,6 +25,8 @@ import { apRouter } from './accounts-payable';
 import { staffRouter } from './staff';
 import { resourcesRouter } from './resources';
 import { queryEditorRouter } from './query-editor';
+import { modulesRouter } from './modules';
+import { requireModules } from '../middleware/require-module';
 import { eventsRouter } from './events';
 import { checkInRouter } from './check-in';
 import { marketingRouter } from './marketing';
@@ -60,6 +62,9 @@ export const router = Router();
 
 // Health check (unversioned — always available, no rate limit)
 router.use('/health', healthRouter);
+// A module that is off for a business refuses new use (spec 51, gap 20).
+router.use(requireModules());
+router.use('/v1/modules', modulesRouter);
 
 // Versioned routes
 router.use('/v1/auth', authLimiter, authRouter);

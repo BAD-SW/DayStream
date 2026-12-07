@@ -74,8 +74,17 @@ export async function getBusinessInfo(businessId: string) {
   };
 }
 
+/** What the widget may offer: only the Offerings the business uses (spec 51, gap 20). */
+async function widgetOfferings(businessId: string): Promise<{ services: boolean; packages: boolean; memberships: boolean }> {
+  const { modulesInUse, moduleChecksOn } = await import('./modules.service');
+  if (!moduleChecksOn()) return { services: true, packages: true, memberships: true };
+  const inUse = await modulesInUse(businessId);
+  return { services: inUse.has('module.services'), packages: inUse.has('module.packages'), memberships: inUse.has('module.memberships') };
+}
+
 export async function getProducts(businessId: string) {
   await requireEnabledWidget(businessId);
+  const offer = await widgetOfferings(businessId);
   const { rows: services } = await adminPool.query(
     `SELECT s.id, s.name, s.short_description, s.booking_type,
             json_agg(json_build_object('id', v.id, 'name', v.name, 'duration', v.duration, 'price', v.price) ORDER BY v.display_order) AS variants
@@ -100,9 +109,9 @@ export async function getProducts(businessId: string) {
     ...s, variants: await localizeOfferings('service_option', Array.isArray(s.variants) ? s.variants : [], lang),
   })));
   return [
-    ...localServices.map((r: any) => ({ ...r, product_type: 'service' })),
-    ...(await localizeOfferings('package', packages, lang)).map((r: any) => ({ ...r, product_type: 'package' })),
-    ...(await localizeOfferings('membership', memberships, lang)).map((r: any) => ({ ...r, product_type: 'membership' })),
+    ...(offer.services ? localServices.map((r: any) => ({ ...r, product_type: 'service' })) : []),
+    ...(offer.packages ? (await localizeOfferings('package', packages, lang)).map((r: any) => ({ ...r, product_type: 'package' })) : []),
+    ...(offer.memberships ? (await localizeOfferings('membership', memberships, lang)).map((r: any) => ({ ...r, product_type: 'membership' })) : []),
   ];
 }
 
@@ -119,6 +128,8 @@ async function widgetAddons(serviceId: string, businessId: string): Promise<Arra
 
 export async function getProductDetail(businessId: string, productId: string) {
   await requireEnabledWidget(businessId);
+  // A snippet of an Offering the business does not use opens nothing (spec 51, gap 20).
+  const offer = await widgetOfferings(businessId);
 
   const { rows: serviceRows } = await adminPool.query(
     `SELECT s.id, s.name, s.description, s.short_description, s.booking_type, s.default_duration
@@ -126,7 +137,7 @@ export async function getProductDetail(businessId: string, productId: string) {
      WHERE s.id = $1 AND s.business_id = $2 AND s.status = 'active' AND s.online_booking_enabled = true`,
     [productId, businessId],
   );
-  if (serviceRows.length > 0) {
+  if (serviceRows.length > 0 && offer.services) {
     const { rows: variants } = await adminPool.query(
       `SELECT id, name, duration, price FROM svc_variants WHERE service_id = $1 AND status = 'active' ORDER BY display_order`,
       [productId],
@@ -141,7 +152,7 @@ export async function getProductDetail(businessId: string, productId: string) {
      WHERE id = $1 AND business_id = $2 AND status = 'active'`,
     [productId, businessId],
   );
-  if (packageRows.length > 0) {
+  if (packageRows.length > 0 && offer.packages) {
     const { rows: items } = await adminPool.query(
       `SELECT pi.item_type, pi.quantity, pi.service_id, s.name AS service_name
        FROM pkg_package_items pi LEFT JOIN svc_services s ON s.id = pi.service_id
@@ -158,7 +169,7 @@ export async function getProductDetail(businessId: string, productId: string) {
      WHERE id = $1 AND business_id = $2 AND status = 'active'`,
     [productId, businessId],
   );
-  if (planRows.length > 0) {
+  if (planRows.length > 0 && offer.memberships) {
     const { rows: items } = await adminPool.query(
       `SELECT pi.quantity_per_period, pi.service_id, s.name AS service_name
        FROM mbr_plan_items pi LEFT JOIN svc_services s ON s.id = pi.service_id

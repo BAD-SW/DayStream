@@ -688,5 +688,6 @@
   "shared.bookingTypeHelp.resource": "Una sala o un equipo que se reserva por sí solo, por ejemplo el acceso a un gimnasio. Indica el recurso en las reglas de disponibilidad del servicio.",
   "shared.bookingTypeHelp.staff": "Requiere personal dedicado: si está marcado, se necesita un miembro del personal, ocupado durante toda la cita; sin marcar, el servicio no necesita personal.",
   "membershipDetail.includesEventAdmission": "Incluye la entrada a eventos",
-  "membershipDetail.includesEventAdmissionHint": "Los miembros se inscriben en los eventos de pago del negocio sin pagar la tarifa de inscripción por sí mismos."
+  "membershipDetail.includesEventAdmissionHint": "Los miembros se inscriben en los eventos de pago del negocio sin pagar la tarifa de inscripción por sí mismos.",
+  "offerings.noneInUse": "Ninguna oferta está activada para este negocio. Se pueden activar en Configuración > Funciones."
 }

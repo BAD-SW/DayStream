@@ -1,7 +1,8 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useContextManager, resolvePersona, getPermissionsFromRole, normalizeRole } from '../context/ContextManager';
-import { mayOpenBusinessPath } from '../design-system/components/dashboard/moduleRegistry';
+import { mayOpenBusinessPath, moduleOffForPath } from '../design-system/components/dashboard/moduleRegistry';
+import { useModules } from '../context/ModulesContext';
 import { LoadingSpinner } from './LoadingSpinner';
 import { AppLayout } from './AppLayout';
 
@@ -26,6 +27,7 @@ interface ProtectedRouteProps {
 export function ProtectedRoute({ children, requiredRole, layout = 'app' }: ProtectedRouteProps) {
   const { isAuthenticated, isLoading, user } = useAuth();
   const { isInitialising: contextInitialising } = useContextManager();
+  const { modules: modulesInUse } = useModules();
   const location = useLocation();
 
   // Wait on ContextManager too, not just AuthContext — otherwise AppLayout can render one
@@ -59,6 +61,10 @@ export function ProtectedRoute({ children, requiredRole, layout = 'app' }: Prote
 
   // Staff roles: a module their role has no permission for is not opened by its address either.
   if (persona === 'business' && !mayOpenBusinessPath(location.pathname, getPermissionsFromRole(user?.role || ''))) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  // Nor a screen of a module the business does not use (spec 51, gap 20), for staff and customers alike.
+  if (moduleOffForPath(location.pathname, modulesInUse)) {
     return <Navigate to="/dashboard" replace />;
   }
 

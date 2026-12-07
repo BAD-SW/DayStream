@@ -31,8 +31,9 @@ import { formatDateTime } from '../utils/format';
 import { DateInput } from '../design-system/components/forms/DateInput';
 import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 import { weekdayOrder } from '../utils/displayFormats';
+import { OwnModulesPanel } from '../components/modules/ModulesUI';
 
-type SettingsTab = 'system' | 'lifecycle' | 'leads' | 'inbox' | 'people-lists' | 'processes' | 'kiosk' | 'notifications' | 'payment-methods' | 'integrations' | 'booking-widget' | 'appearance';
+type SettingsTab = 'system' | 'lifecycle' | 'leads' | 'inbox' | 'people-lists' | 'processes' | 'kiosk' | 'notifications' | 'payment-methods' | 'integrations' | 'booking-widget' | 'appearance' | 'features';
 
 // The tab names come from business.tab.<key>, looked up where the tabs are shown.
 const TABS: { key: SettingsTab; separatorBefore?: boolean }[] = [
@@ -47,7 +48,9 @@ const TABS: { key: SettingsTab; separatorBefore?: boolean }[] = [
   { key: 'booking-widget' },
   // Processes and Appearance act straight away with their own buttons (David, 2026-10-28):
   // they sit apart, after a separator, and are not part of Save changes.
-  { key: 'processes', separatorBefore: true },
+  // The modules the business uses (spec 51, gap 20): each switch applies at once.
+  { key: 'features', separatorBefore: true },
+  { key: 'processes' },
   { key: 'kiosk' },
   { key: 'appearance' },
 ];
@@ -121,6 +124,7 @@ function renderTab(tab: SettingsTab) {
     case 'integrations': return <IntegrationsSettings />;
     case 'booking-widget': return <BookingWidgetSettings />;
     case 'appearance': return <AppearanceSettings />;
+    case 'features': return <FeaturesSettings />;
   }
 }
 
@@ -1447,3 +1451,14 @@ const styles: Record<string, React.CSSProperties> = {
   message: { fontSize: 'var(--font-size-sm)', color: 'var(--color-success)', marginTop: '8px' },
   muted: { fontSize: 'var(--font-size-base)', color: 'var(--color-text-secondary)' },
 };
+
+// ============================================================
+// Features (spec 51, gap 20): the modules the business has been given, switched on or off by the business
+// ============================================================
+
+function FeaturesSettings() {
+  const { activeContext } = useContextManager();
+  const businessId = activeContext.businessId;
+  if (!businessId) return null;
+  return <OwnModulesPanel businessId={businessId} />;
+}

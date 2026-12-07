@@ -13,6 +13,7 @@ import { formatCurrency } from '../utils/currency';
 import { formatPercent } from '../utils/format';
 import { formatDateOnly } from '../utils/date';
 import { useTranslation } from 'react-i18next';
+import { useModules } from '../context/ModulesContext';
 
 const STATUS_VARIANTS: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutral'> = {
   active: 'success', draft: 'neutral', paused: 'warning', archived: 'error', inactive: 'neutral',
@@ -20,12 +21,21 @@ const STATUS_VARIANTS: Record<string, 'success' | 'warning' | 'error' | 'info' |
 
 const VALID_TABS = ['services', 'products', 'memberships', 'packages', 'promotions'] as const;
 type Tab = typeof VALID_TABS[number];
+/** The module each tab belongs to (spec 51, gap 20): a tab shows only when the business uses it. */
+const TAB_MODULE: Record<Tab, string> = {
+  services: 'module.services', products: 'module.products', memberships: 'module.memberships',
+  packages: 'module.packages', promotions: 'module.promotions',
+};
 
 export function Services() {
   const { t } = useTranslation('offerings');
   const [searchParams] = useSearchParams();
   const tabParam = searchParams.get('tab') as Tab | null;
-  const [activeTab, setActiveTab] = useState<Tab>(tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'services');
+  const { isOn } = useModules();
+  const tabs = VALID_TABS.filter((tab) => isOn(TAB_MODULE[tab]));
+  const [chosenTab, setActiveTab] = useState<Tab>(tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'services');
+  // A tab of a module not in use is never shown: the first tab in use instead.
+  const activeTab: Tab | undefined = tabs.includes(chosenTab) ? chosenTab : tabs[0];
 
   return (
     <div style={styles.page}>
@@ -33,7 +43,7 @@ export function Services() {
         <h1 style={styles.title}>{t('offerings.title')}</h1>
       </div>
       <div style={styles.tabBar}>
-        {(['services', 'products', 'memberships', 'packages', 'promotions'] as const).map((tab) => {
+        {tabs.map((tab) => {
           const isActive = activeTab === tab;
           const labels: Record<string, string> = { services: t('offerings.tab.services'), products: t('offerings.tab.products'), memberships: t('offerings.tab.memberships'), packages: t('offerings.tab.packages'), promotions: t('offerings.tab.promotions') };
           return (
@@ -56,6 +66,7 @@ export function Services() {
       {activeTab === 'memberships' && <MembershipsTab />}
       {activeTab === 'packages' && <PackagesTab />}
       {activeTab === 'promotions' && <PromotionsTab />}
+      {!activeTab && <p style={{ color: 'var(--color-text-secondary)' }}>{t('offerings.noneInUse')}</p>}
     </div>
   );
 }

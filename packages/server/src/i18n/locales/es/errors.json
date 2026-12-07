@@ -1669,5 +1669,19 @@
   "eventFees.cannotMarkNoShow": "Solo se puede marcar como no presentado a quien no ha registrado su llegada",
   "events.messageNeedsSubjectAndText": "Un mensaje necesita un asunto y un texto",
   "customerEvents.noNeedToRegister": "No hace falta inscribirse en este evento: ven sin más.",
-  "widgetBooking.eventsNotFound": "Estos eventos ya no están disponibles"
+  "widgetBooking.eventsNotFound": "Estos eventos ya no están disponibles",
+  "modules.moduleOff": "{{module}} no está activado para este negocio",
+  "modules.enabledRequired": "Indica si el módulo está activado (enabled: true o false)",
+  "modules.hasRequired": "Indica si tiene el módulo (has: true o false)",
+  "modules.inUseRequired": "Indica si el negocio usa el módulo (in_use: true o false)",
+  "modules.tenantIdsRequired": "Indica la lista de organizaciones (tenant_ids)",
+  "modules.businessIdsRequired": "Indica la lista de negocios (business_ids)",
+  "modules.businessIdRequired": "Falta business_id",
+  "modules.unknownModule": "Módulo desconocido: {{key}}",
+  "modules.offForPlatform": "{{module}} está desactivado en la plataforma: actívalo primero",
+  "modules.tenantNotFound": "Organización no encontrada",
+  "modules.businessNotFound": "Negocio no encontrado",
+  "modules.notGivenToOrganisation": "{{module}} no está disponible para esta organización",
+  "modules.notGivenToBusiness": "{{module}} no está disponible para este negocio",
+  "auth.tenantHasNoCustomerRole": "La organización {{tenantId}} no tiene el rol Cliente"
 }

@@ -21,6 +21,7 @@ import { BusinessBillingTab } from '../components/BusinessBillingTab';
 import { BusinessChargeHistory } from '../components/BusinessChargeHistory';
 import { BusinessAuditTrail } from '../components/BusinessAuditTrail';
 import { DataMigration } from './settings/DataMigration';
+import { BusinessModulesTab } from '../components/modules/ModulesUI';
 
 const THEME_TO_FORM_FIELD: Record<ThemeField, 'base_theme' | 'primary_color' | 'secondary_color' | 'title_color' | 'font_family' | 'base_font_size' | 'favicon_url'> = {
   baseTheme: 'base_theme',
@@ -302,6 +303,13 @@ export function TenantBusinesses() {
                   label: t('businesses.tabChargeHistory'),
                   content: (
                     <BusinessChargeHistory businessId={selectedBiz.id} />
+                  ),
+                },
+                {
+                  id: 'features',
+                  label: t('businesses.tabFeatures'),
+                  content: (
+                    <BusinessModulesTab businessId={selectedBiz.id} />
                   ),
                 },
                 {

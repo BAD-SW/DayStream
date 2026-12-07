@@ -15,6 +15,7 @@ import { TerritoryPicker } from '../components/TerritoryPicker';
 import { TenantProspectsPanel } from '../components/TenantProspectsPanel';
 import { TenantChargeHistory } from '../components/TenantChargeHistory';
 import { TenantAuditTrail } from '../components/TenantAuditTrail';
+import { TenantModulesTab } from '../components/modules/ModulesUI';
 
 interface Tenant {
   id: string;
@@ -592,6 +593,13 @@ export function Tenants() {
                   label: 'Charge History',
                   content: (
                     <TenantChargeHistory tenantId={selectedTenant.id} />
+                  ),
+                },
+                {
+                  id: 'features',
+                  label: 'Features',
+                  content: (
+                    <TenantModulesTab tenantId={selectedTenant.id} />
                   ),
                 },
                 {

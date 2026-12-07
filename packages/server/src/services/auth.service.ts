@@ -295,7 +295,7 @@ export async function registerUser(
     `SELECT id FROM usr_roles WHERE tenant_id = $1 AND name = 'Customer' ORDER BY is_system DESC, created_at LIMIT 1`,
     [tenantId],
   );
-  if (!roleRows[0]) throw new Error(`The tenant ${tenantId} has no Customer role`);
+  if (!roleRows[0]) throw new Error(msg('errors:auth.tenantHasNoCustomerRole', { tenantId }));
 
   // Use adminPool for writes (RLS requires tenant context for select but admin for insert)
   // usr_users.business_id is NOT NULL (migration 037) — a self-registered customer account

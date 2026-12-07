@@ -20,11 +20,12 @@ let flagCache: FlagRow[] | null = null;
 let flagCacheExpiry = 0;
 const FLAG_CACHE_TTL = 5 * 60 * 1000;
 
+// Technical switches only: modules per business have their own levels (modules.service.ts, spec 51 gap 20).
 async function loadFlags(): Promise<FlagRow[]> {
   if (flagCache && Date.now() < flagCacheExpiry) {
     return flagCache;
   }
-  const { rows } = await adminPool.query('SELECT id, key, scope, enabled, percentage FROM sys_feature_flags');
+  const { rows } = await adminPool.query(`SELECT id, key, scope, enabled, percentage FROM sys_feature_flags WHERE kind = 'flag'`);
   flagCache = rows;
   flagCacheExpiry = Date.now() + FLAG_CACHE_TTL;
   return rows;
