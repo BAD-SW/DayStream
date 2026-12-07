@@ -9,7 +9,8 @@ import { applyTableFilters } from '../../design-system/components/data/Table';
 import type { TableFilters } from '../../design-system/components/data/Table';
 import { useContextManager } from '../../context/ContextManager';
 import * as reportsApi from '../../api/reports';
-import { REPORT_CATALOG } from './reportCatalog';
+import { REPORT_CATALOG, reportModule } from './reportCatalog';
+import { useModules } from '../../context/ModulesContext';
 import { formatReportValue, columnAlign, isNumericType } from './reportFormat';
 import { formatDay, formatNumber } from '../../utils/format';
 import { DateInput } from '../../design-system/components/forms/DateInput';
@@ -119,7 +120,10 @@ export function ReportRunner() {
   const { activeContext } = useContextManager();
   const businessId = activeContext.businessId;
 
-  const entry = findCatalogEntry(reportId);
+  // A report of a module the business does not use is not run by its address (spec 51, gap 20).
+  const { isOn } = useModules();
+  const owner = reportModule(reportId);
+  const entry = owner && !isOn(owner) ? undefined : findCatalogEntry(reportId);
 
   const [fromDate, setFromDate] = useState<string>(isoFirstOfMonth());
   // A report 'as of' one date (catalog asOf) shows one date, today by default (the local day), and

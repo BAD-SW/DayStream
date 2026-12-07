@@ -1174,16 +1174,16 @@ Agreed with the owner on 6 Dec 2026. A module is used by a business only when fo
 
 | Key | Module | Menu items | Also hides (for the business and its customers) |
 |---|---|---|---|
-| `module.inbox` | Inbox | Inbox; the customer's Messages | Inbox notifications |
+| `module.inbox` | Inbox | Inbox; the customer's Messages | Settings > Inbox; the unread count |
 | `module.schedule` | Schedule | Schedule | |
-| `module.accounting` | Accounting | Accounting (books, invoices, accounts payable, payroll pages) | Accounting reports |
-| `module.marketing` | Marketing | Marketing | Campaigns and automations sending |
+| `module.accounting` | Accounting | Accounting (books, invoices, accounts payable, payroll pages) | Reports: the Accounting category and Payroll summary |
+| `module.marketing` | Marketing | Marketing | Setting up campaigns and automations (those already scheduled keep sending, as what is in force carries on); the Marketing reports |
 | `module.website` | Website | Website (CMS) | |
-| `module.time_clock` | Time clock | Time Clock, Timesheets, My Hours | Kiosk clock-in |
+| `module.time_clock` | Time clock | Time Clock, Timesheets, My Hours | The Clock PIN on Profile; the Timesheet report |
 | `module.community` | Community | Community (staff and customers) | |
 | `module.services` | Services | Offerings > Services | New appointments for services (staff and widget), service snippets |
-| `module.products` | Products | Offerings > Products | Products at Checkout, stock reports, purchase orders |
-| `module.memberships` | Memberships | Offerings > Memberships | Selling memberships, the membership widget snippet, memberships on the customer's pages |
+| `module.products` | Products | Offerings > Products | Products at Checkout, the Inventory reports, purchase orders |
+| `module.memberships` | Memberships | Offerings > Memberships | Selling memberships, the membership widget snippet, the Memberships reports |
 | `module.packages` | Packages | Offerings > Packages | Selling packages, the package widget snippet |
 | `module.promotions` | Promotions | Offerings > Promotions | Setting up promotions (those already running keep applying, codes included) |
 

@@ -32,10 +32,14 @@ import { DateInput } from '../design-system/components/forms/DateInput';
 import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 import { weekdayOrder } from '../utils/displayFormats';
 import { OwnModulesPanel } from '../components/modules/ModulesUI';
+import { useModules } from '../context/ModulesContext';
 
 type SettingsTab = 'system' | 'lifecycle' | 'leads' | 'inbox' | 'people-lists' | 'processes' | 'kiosk' | 'notifications' | 'payment-methods' | 'integrations' | 'booking-widget' | 'appearance' | 'features';
 
 // The tab names come from business.tab.<key>, looked up where the tabs are shown.
+/** The module a Settings tab belongs to (spec 51, gap 20). */
+const TAB_MODULE: Partial<Record<SettingsTab, string>> = { inbox: 'module.inbox' };
+
 const TABS: { key: SettingsTab; separatorBefore?: boolean }[] = [
   { key: 'system' },
   { key: 'lifecycle' },
@@ -73,6 +77,10 @@ function SettingsPage() {
   const [activeTab, setActiveTabState] = useState<SettingsTab>(() => (searchParams.get('tab') as SettingsTab) || 'system');
   const setActiveTab = (tab: SettingsTab) => { setActiveTabState(tab); setSearchParams(tab === 'system' ? {} : { tab }, { replace: true }); };
   const { dirtySections, saveAll, saving } = useDraftSections();
+  // A tab of a module the business does not use is not shown (spec 51, gap 20).
+  const { isOn } = useModules();
+  const tabs = TABS.filter((tab) => !TAB_MODULE[tab.key] || isOn(TAB_MODULE[tab.key]!));
+  const shownTab: SettingsTab = tabs.some((tab) => tab.key === activeTab) ? activeTab : 'system';
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const dirty = dirtySections.length > 0;
   const changedTabs = new Set(dirtySections.map((s) => s.tab));
@@ -99,10 +107,10 @@ function SettingsPage() {
           title={t('common:settings')}
           actions={<>{status && <span style={{ fontSize: 'var(--font-size-sm)' }}>{status}</span>}<Button onClick={save} loading={saving} disabled={!dirty}>{t('business.saveChanges')}</Button></>}
         />
-        <TabBar aria-label={t('business.sections')} tabs={TABS.map((tab) => ({ ...tab, label: t(`business.tab.${tab.key}`), changed: changedTabs.has(tab.key) }))} active={activeTab} onChange={setActiveTab} />
+        <TabBar aria-label={t('business.sections')} tabs={tabs.map((tab) => ({ ...tab, label: t(`business.tab.${tab.key}`), changed: changedTabs.has(tab.key) }))} active={shownTab} onChange={setActiveTab} />
       </StickyPageTop>
-      {TABS.map((tab) => (
-        <div key={tab.key} hidden={activeTab !== tab.key}>
+      {tabs.map((tab) => (
+        <div key={tab.key} hidden={shownTab !== tab.key}>
           <DraftTab tab={tab.key}>{renderTab(tab.key)}</DraftTab>
         </div>
       ))}
