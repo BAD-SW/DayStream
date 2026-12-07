@@ -1,137 +1,136 @@
-# DayStream — Product Context
+# DayStream
 
-This file is written for using DayStream **as an application** (clicking through the
-UI, testing flows, exploring data) — not for editing its code. If you're coding
-against this repo, see `AGENTS.md` instead.
+Multi-tenant SaaS booking and business-management platform for service businesses
+(wellness/recovery centers, studios, spas, clinics, gyms). Like Momence/Mindbody,
+aimed at health-optimization businesses. First real customer target: **Transcend
+Health Mallorca**.
 
-## What is DayStream?
-
-A multi-tenant SaaS booking and business-management platform for service-based
-businesses (recovery/wellness centers, yoga studios, spas, clinics, gyms). Think
-Momence/Mindbody, but aimed at health-optimization businesses. The first real
-customer target is **Transcend Health Mallorca**, which is also the seeded demo
-business.
-
-## Running it locally
-
-- Client (UI): **http://localhost:4000**
-- Server (API): **http://localhost:4001** (docs at `/api/docs`)
-- Start both: `npm run dev` from the repo root.
-
-## The persona model — read this first
-
-DayStream has four nested levels of "who is logged in." This is the single most
-important concept for navigating the UI, because the sidebar/dashboard modules
-shown are entirely different per persona.
-
-| Persona | Scope | Analogy |
-|---|---|---|
-| `system` | The whole DayStream platform | DayStream's own staff, managing all tenants |
-| `tenant` | One organization, possibly owning several businesses | "Transcend Health" as a company |
-| `business` | One physical/brand location | "Transcend Mallorca" |
-| `customer` | An end-user booking services | Someone booking a massage |
-
-**Persona is fixed per login** (it's in the JWT). Separately, there's a **context
-switcher** in the UI: a `system` or `tenant` user can switch their active *context*
-to look into a specific tenant/business without changing their underlying persona.
-
-Terminology trap: from the **tenant** persona's perspective, the entities called
-"customers" in the tenant admin UI are actually **businesses** (the tenant's
-clients), not end-user customers. End-user customers only exist under a business.
-
-## Data hierarchy
-
-```
-Platform (DayStream)
-└─ Tenant (e.g. Transcend Health)
-   └─ Business (e.g. Transcend Mallorca)
-      ├─ Locations (e.g. North, East)
-      ├─ Services (e.g. Massage, Float Tank) → variants (duration/price options)
-      ├─ Staff (also a user account — staff always = a login + an HR profile)
-      ├─ Resources (rooms, equipment)
-      └─ Customers (end users who book)
-```
-
-## Test login accounts (all use password `password123`)
-
-| Email | Persona | Role |
-|---|---|---|
-| `system@daystream.test` | system | Platform admin |
-| `tenant@daystream.test` | tenant | Tenant owner |
-| `business@daystream.test` | business | Business owner |
-| `customer@daystream.test` | customer | End-user customer |
-| `owner@transcend.test` | business | Business owner (Transcend Mallorca) |
-| `manager@transcend.test` | business | Manager |
-| `reception@transcend.test` | business | Front desk |
-| `therapist@transcend.test` | business | Staff (service provider) |
-| `trainer@transcend.test` | business | Staff (service provider) |
-| `customer@transcend.test` | customer | Customer of Transcend Mallorca |
-
-The `*@transcend.test` accounts are the richer, populated demo dataset (real
-services, staff, bookings) — use those for realistic UI testing. The
-`*@daystream.test` accounts are thinner, one-per-persona sanity accounts.
-
-## What's in the product (modules by persona)
-
-**Business persona** (the main day-to-day app — most testing happens here):
-- Customers — CRM: profiles, lifecycle stage (lead → trial → active → at_risk →
-  churned → winback), notes, tags, segments, timeline, import/export
-- Appointments — booking calendar and flow
-- Schedule — staff shifts/scheduling
-- Offerings — services, variants, products, memberships, promotions/pricing
-- Business Setup — staff, resources, locations
-- Accounting — accounts payable/receivable, **Payroll** (pay periods, pay
-  frequency, tax profiles, run/finalize)
-- Reports — analytics/insights
-- Marketing — campaigns and automation
-- Website — CMS for the business's public site
-- Events — events/workshops (feature-flagged)
-- Community — engagement features (feature-flagged)
-- Settings — business configuration
-
-**Tenant persona** (managing a portfolio of businesses):
-- Businesses, Prospects (lead-gen for new businesses to onboard), Users, Billing,
-  Reports
-
-**System persona** (DayStream platform operators):
-- Tenants, Coverage Map, Prospect Categories (Google Places types used for lead
-  gen), Users, Configuration, Audit Log, Query Editor (raw DB query tool)
-
-**Customer persona**: booking-focused self-service views (appointments, events).
-
-## Conventions worth knowing while using the UI
-
-- Money is always shown/entered as currency, backed by integer cents — no floats.
-- Every business-scoped screen requires an active business context; there are no
-  "all businesses" fallback views except at the tenant/system level.
-- Staff members are always both a login (user account) and an HR profile —
-  creating a staff member also creates their account.
-- A service can't go live without at least one variant (duration + price).
-- Dark/light mode toggle is available; the whole UI respects it.
-- Design system is custom (not Tailwind/MUI) — visuals may look plain in a few
-  older pages (e.g. Staff pages) that haven't been migrated to it yet.
-
-## Recently added / actively evolving areas (worth exploring)
-
-- **Payroll**: pay frequency settings (weekly/biweekly/semi-monthly/monthly),
-  auto-generated pay periods, current period run/finalize, history, tax profiles
-  (US federal + Spain IRPF supported) — Accounting tab.
-- **Prospect management** (tenant persona): find and categorize potential
-  business customers, including city-based filtering.
-- **Calendar/booking**: capacity-aware calendar and a redesigned booking flow are
-  recent work — good areas to poke at for rough edges.
-
-## Known pre-existing quirk
-
-Availability logic for resource-type services with **no staff assigned** has a
-known bug in the staff-list handling — if a booking/availability flow behaves
-oddly for a resource-only service (e.g. a room with no therapist attached), that's
-a known issue, not a new bug to chase.
+**Before coding, read `AGENTS.md`** (KIRO-maintained conventions; may describe
+target state the code hasn't reached yet).
 
 ## Working rules
 
-General rules for any work on this project:
+- When unsure, ask; don't guess. Any behaviour choice not covered by a decision the
+  owner made (defaults, hiding/showing options, who may do what) is asked in chat
+  before building it.
+- Work only on what was requested.
+- Verify end to end before saying "done": open the change the way a user would
+  (from the sidebar, not a typed URL) and compare it with the design it implements.
+- Implement DayStream Hub designs exactly: same structure, CSS and values. If the app
+  can't match (missing data or model), ask.
+- If a test is blocked for lack of data, create `E2E …` dummy data or enable the
+  setting, then test. Don't report it as Blocked.
+- Commits are authored by `davidmedinaf` alone: no `Co-Authored-By` trailer.
+- Linear (free plan, 250 issues): propose titles before creating; one ticket per
+  area, merged aggressively; all TBD/TBC items in one single ticket; project
+  "Daystream CORE".
 
-- Do not make assumptions.
-- Do not work on items that were not specifically requested.
-- Perform end-to-end tests.
+## End-to-end testing
+
+The test book is `docs/e2e/` (`README.md` = rules, coverage, sync marker;
+`suites/` = test cases; `RUN-LOG.md` = run history). Runners:
+`C:\AI\PROJECTS\_tools\daystream-e2e\` (`fullrun.sh`).
+
+- **Keep the book current, unasked.** After every change of ours and every pull of
+  Bill's work: add, update or retire the test cases it affects, then move the
+  "Synced through commit" marker. A feature without test cases is a gap to fix at
+  once, not later.
+- **Two kinds of run, as David asks:** *updates* = every case touched by the
+  latest changes; *full* = every case in the book, all of it.
+- **Really execute every case.** No skipping, no assuming a case passes, no
+  counting a case as run because a similar one passed. Never decide alone to skip
+  a case.
+- **How a case counts as executed:** run through the API (runners) **and** in the
+  real app in the browser (DayStream Chrome), both. Only one of the two = not
+  executed.
+- **Where:** dev copy :3000 / :3001 (dev DB). Payments use **Stripe test mode**
+  (test cards), not the mock processor.
+- **Blocked = impossible to run, not inconvenient.** Missing data or a setting
+  that is off is not a blocker: create `E2E …` data or enable it. A real blocker is
+  reported to David with: the case, why it can't run, and what is needed to run it.
+- **Time or size problems:** say so before starting and agree phases/blocks with
+  David; never shrink the run on my own.
+- **Report:** every case appears in the result as passed, failed or blocked (with
+  reason). Failures carry a verdict: product defect, rule changed (needs David's
+  decision) or test wrong. Never edit a case just to make it pass. Record each run
+  in `RUN-LOG.md`.
+
+## Product rules
+
+- **Wording:** "business" = DayStream's paying client ("tenant" = an organisation
+  owning several businesses); "customer" = the end user who books.
+- Business users see only business-level modules and data, never tenant/system.
+  An API that lets them reach tenant/platform data is a defect.
+- Times are shown in the business's local time (`sys_businesses.timezone`). UTC on
+  screen is a defect.
+- Business-wide configuration lives under **Settings**; feature screens link to it.
+- Money is integer cents, shown as currency.
+- A service can't go live without at least one variant (duration + price).
+- Staff = a user login + an HR profile; creating one creates both.
+
+## UI standards (apply to every page)
+
+- One Save button per page, in the title row; changed fields, sections and tabs are
+  marked; Save is enabled only when something changed; message: "You have unsaved
+  changes."
+- Leaving with unsaved changes asks "Leave without saving?" with Leave / Stay.
+- Title row and tabs stay sticky under the top bar; little space above the title.
+- No page or table opens with a filter applied. Date lists sort newest first.
+  Filter popovers: Clear beside Cancel / Apply.
+- Tables: column filter = icon beside the sort icon; multi-select with typing,
+  tick then Apply/Cancel; no paging, the page scrolls with title row and table
+  header pinned. Date filters: quick ranges + two-month calendar + typed
+  From/To dd/mm/yyyy; a preset reopens showing its name.
+- Reusable pieces: `components/unsaved/DraftSections.tsx` (useDraft),
+  `components/unsaved/LeaveGuard.tsx`, `StickyPageTop.tsx`, TabBar `changed`.
+- Roll a new UI standard out one module at a time.
+- Custom design system (not Tailwind/MUI); dark/light mode everywhere.
+
+## Personas
+
+Persona is fixed per login (in the JWT). `system` and `tenant` users can switch
+their active *context* to a tenant/business without changing persona.
+
+| Persona | Scope | Main modules |
+|---|---|---|
+| `system` | Whole platform | Tenants, Coverage Map, Prospect Categories, Users, Configuration, Audit Log, Query Editor |
+| `tenant` | One organisation | Businesses, Prospects, Users, Billing, Reports |
+| `business` | One business | Customers (CRM), Appointments, Schedule, Offerings, Business Setup, Accounting (incl. Payroll), Reports, Marketing, Website, Settings |
+| `customer` | End user | Own bookings and events |
+
+Trap: in the tenant admin UI, "customers" means **businesses**.
+
+Hierarchy: Platform → Tenant → Business → Locations, Services (→ variants), Staff,
+Resources, Customers.
+
+## Running locally
+
+- `npm run dev` from the repo root. Ports come from `.env`
+  (`CLIENT_PORT` / `SERVER_PORT`; `.env.example` defaults 4000/4001).
+- David's machine: dev copy **3000 / 3001**; testing copy (worktree
+  `DAYSTREAM-testing`, DB `daystream_testing`) **2000 / 2001**. Never use
+  4000/4001 there: another app runs on them.
+- API docs: `/api/docs` on the API port.
+
+## Test accounts (password `password123`)
+
+| Email | Persona / role |
+|---|---|
+| `system@daystream.test` | system, platform admin |
+| `tenant@daystream.test` | tenant owner |
+| `owner@transcend.test` | business owner |
+| `manager@transcend.test` | business, manager |
+| `reception@transcend.test` | business, front desk |
+| `therapist@transcend.test`, `trainer@transcend.test` | business, staff |
+| `customer@transcend.test` | customer |
+
+`owner@transcend.test` works in business `…0002`, named "DayStream". The
+`*@transcend.test` accounts hold the rich demo data. If the header shows the wrong
+business, clear `sessionStorage.ds_active_context` (THE-13).
+
+## Known issue
+
+Availability for resource-type services with **no staff assigned** has a known bug
+in the staff-list handling (`availability.service.ts`). Not a new bug to chase.
+
+Current status, roadmap and decisions: the **DayStream Hub**, not this file.
