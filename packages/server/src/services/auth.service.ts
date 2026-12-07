@@ -290,9 +290,11 @@ export async function registerUser(
 
   const passwordHash = await hashPassword(password);
 
-  // Each tenant has its own Customer role (a fixed id only existed in the first seed tenant).
+  // The tenant's own Customer role; the first seed tenant uses the shared one (tenant_id NULL),
+  // as staff.service.ts does for staff roles.
   const { rows: roleRows } = await adminPool.query<{ id: string }>(
-    `SELECT id FROM usr_roles WHERE tenant_id = $1 AND name = 'Customer' ORDER BY is_system DESC, created_at LIMIT 1`,
+    `SELECT id FROM usr_roles WHERE name = 'Customer' AND (tenant_id = $1 OR tenant_id IS NULL)
+     ORDER BY (tenant_id IS NULL), is_system DESC, created_at LIMIT 1`,
     [tenantId],
   );
   if (!roleRows[0]) throw new Error(msg('errors:auth.tenantHasNoCustomerRole', { tenantId }));
