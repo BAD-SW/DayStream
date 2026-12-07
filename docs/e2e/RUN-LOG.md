@@ -31,6 +31,66 @@ What was not cleaned up, if anything.
 
 ## Runs
 
+## Run 20261207-1 — suite 00, first run with Playwright (browser half)
+
+- Pull: merge of origin/main (22 commits, to 5b0b8e8) as ddb2655. One conflict in BookingCalendar.tsx Month view: Bill's past-day counts kept together with our THE-23 5 rule ("+N more" counts only services with bookings). Setup: build packages/shared, migrate:dev (203–217 applied).
+- New: Playwright browser tests in `packages/e2e` (first suite: 00). 7 personas log in through /login; 83 browser tests, 2.2 min.
+- Scope: suite 00 only, both halves. The rest of the book is not part of this run.
+
+| Case | API / command line | Browser (Playwright) |
+|---|---|---|
+| PRE-01 | pass (`npm ls`: nothing missing) | no screen |
+| PRE-02 | pass (217 applied) | no screen |
+| PRE-03 | pass | no screen |
+| PRE-04 | pass | pass |
+| PRE-05 | pass | pass |
+| PRE-06 | pass (7 roles) | no screen |
+| PRE-07 | pass (all levels Stripe test) | no screen |
+| PRE-08 | **fail**: 9 of 1716 unit tests (below) | no screen |
+| PRE-09 | pass (server 0 errors; client 19, was 20) | no screen |
+| SMK-01 … SMK-11 | SMK-09 pass (only SMK-09 has an API half) | pass, all 11 |
+
+### Failures
+| Case | Detail | Verdict |
+|---|---|---|
+| PRE-08 | server `auth.test.ts` register/login/refresh (4): 500 "has no Customer role". cc89943 (Bill, 6 Dec) looks for a Customer role with `tenant_id` = the tenant; the seed tenant …0001 uses the shared roles (`tenant_id` NULL, fixed ids). Customer self-sign-up in tenant …0001 is refused. | **product defect** (cc89943) |
+| PRE-08 | shared `supported-languages.test.ts` (4): expects English only; Spanish is now on the list (Bill's language work). | test wrong (Bill's test not updated) |
+| PRE-08 | server `segment-filters` "birthday next month": December fixture. Same as 20261203-1. | test wrong (date-dependent) |
+
+### Script corrections made after this run
+| Case | What changed and why |
+|---|---|
+| SMK-05 | `/customers/import` → `/business?tab=migration` (redirect added by Bill in 0921f79, spec 50); `/check-in` removed (staff screen removed in 180fa14, spec 51 self check-in). |
+| SMK-08 | `/kiosk` added (public self check-in kiosk, 180fa14). |
+| PRE-08, PRE-09 | baselines updated (test counts; client type errors 19). |
+
+### Leftover test data
+None (suite 00 creates no data; SMK-11 restores light mode).
+
+## Run 20261203-1 — Bill's 21 commits (to a99834b) merged locally
+
+- Pull: merge of origin/main (ff3c0bf..a99834b) on top of local db2b660, no conflicts; our Month fix (THE-23 5) kept. Setup: build packages/shared, migrate:dev (180–202 applied); no new packages.
+- Not yet pushed: db2b660 (17 Nov) and the merge commit.
+- Server unit 1281 / 1282 pass. Fail: segment-filters "birthday next month" (Bill, 17d6b20) — date-dependent fixture: in December, Bea's 1 Jan birthday is also "next month". Test defect, not product.
+- Client unit 179 / 179 pass.
+- Full runner set (fullrun.sh): 258 pass, 12 fail (11 scripts).
+  - Now pass: SYS-01, CUS-31 (language support, 38015cf).
+  - Still failing, same as 20261117-1 (decision pending): AUTH-03, BKG-05, BKG-07, CHK-05, PAY-03, OFF-06, SET-17, SET-18, SET-21.
+  - New: INB-04, INB-07 — every staff role now uses the Inbox (17d6b20, code note "owner, 3 Dec 2026"). Rule change; scripts need updating once confirmed.
+
+## Run 20261117-1 — Bill's 4 commits (to ff3c0bf) pulled; Month fixes committed (db2b660)
+
+- Pull: fast-forward to ff3c0bf; one conflict in Calendar.css (Bill's design tokens kept, our inside hover outline added back). Setup: build packages/shared, migrate:dev (174_waiting_room, 175_cancel_stale_checkin_records, 176-179 applied); no new packages.
+- Month (THE-23 5): days without bookings show no service rows; today outline shown whole; hover rule live (checked in the browser).
+- Client unit 159 / 159 pass. Full runner set (fullrun.sh): 258 pass, 12 fail. None in the calendar. All failures follow Bill's changes since 10 Nov and need a decision (rule changed or defect), not fixed:
+  - AUTH-03: new staff get the role "technician", not "staff" (generic roles, fc6f33e).
+  - BKG-05, CHK-05: check-in of a booking on a later day refused (check-in rules, 180fa14 / e4e3a01); the rest of the lifecycle cascades.
+  - BKG-07: staff bookings skip both the minimum notice and the 30-day horizon (skipLeadTime, 180fa14). Notice skip is Bill's "staff same-day booking"; the horizon skip may not be intended.
+  - PAY-03: a paid booking can be checked out a second time (prepaid check-out, ff3c0bf?).
+  - SYS-01, CUS-31: only "en" is accepted as a language (single language list, f6fbd3d).
+  - SET-17, SET-18, SET-21: import behaviour changed (appointment rows now read, header detection, membership columns).
+  - OFF-06: test data — the late booking fell on a day the staff member does not work.
+
 ## Run 20261112-1 — Month Grid totals; merge of Bill's 22 commits (spec 50 Waves 3-4, spec 51)
 
 - Month Grid: empty cells when nothing is booked; top row Total = sum of the service rows (Thu 12: 3, hover "3 booked (2 bookings)"). Verified in the browser.

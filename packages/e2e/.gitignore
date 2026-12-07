@@ -1,0 +1,6 @@
+.auth/
+report/
+results/
+node_modules/
+probe/
+test-results/

@@ -1,0 +1,14 @@
+{
+  "name": "@daystream/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser end-to-end tests (Playwright). One test per test-book case in docs/e2e/suites.",
+  "scripts": {
+    "e2e": "playwright test",
+    "e2e:smoke": "playwright test tests/00-preflight-smoke",
+    "e2e:report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0"
+  }
+}

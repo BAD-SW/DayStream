@@ -28,8 +28,11 @@ target state the code hasn't reached yet).
 ## End-to-end testing
 
 The test book is `docs/e2e/` (`README.md` = rules, coverage, sync marker;
-`suites/` = test cases; `RUN-LOG.md` = run history). Runners:
-`C:\AI\PROJECTS\_tools\daystream-e2e\` (`fullrun.sh`).
+`suites/` = test cases; `RUN-LOG.md` = run history). Two halves:
+- **API:** runners in `C:\AI\PROJECTS\_tools\daystream-e2e\` (`fullrun.sh`).
+- **Browser:** Playwright in `packages/e2e` (`npm run e2e -w packages/e2e`; report
+  in `packages/e2e/report`). One test per case, titled with the case ID.
+  Chrome by hand only to compare a screen with its Hub design.
 
 - **Keep the book current, unasked.** After every change of ours and every pull of
   Bill's work: add, update or retire the test cases it affects, then move the
@@ -41,8 +44,10 @@ The test book is `docs/e2e/` (`README.md` = rules, coverage, sync marker;
   counting a case as run because a similar one passed. Never decide alone to skip
   a case.
 - **How a case counts as executed:** run through the API (runners) **and** in the
-  real app in the browser (DayStream Chrome), both. Only one of the two = not
-  executed.
+  real app in the browser (Playwright), both. Only one of the two = not executed.
+  Cases with no screen (e.g. dependency or migration checks) say so in the book.
+- **Every new or changed case gets its runner check and its Playwright test in
+  the same session.**
 - **Where:** dev copy :3000 / :3001 (dev DB). Payments use **Stripe test mode**
   (test cards), not the mock processor.
 - **Blocked = impossible to run, not inconvenient.** Missing data or a setting

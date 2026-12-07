@@ -2,6 +2,8 @@
 
 The fast gate. Run after every pull and before every push. Preflight proves the environment is fit to test; smoke proves every persona can log in and every major screen opens with data and without errors. Conventions: [README](../README.md).
 
+Browser half: `packages/e2e/tests/00-preflight-smoke.spec.ts` (Playwright). PRE-01, PRE-02, PRE-03, PRE-06, PRE-07, PRE-08 and PRE-09 have no screen: they run from the command line and the API runner `r00` only.
+
 Smoke scripts do not create data. A smoke screen "opens cleanly" when: the page renders its heading and main content, no error boundary or blank page appears, the browser console has no uncaught errors, and no API call made by the page returns 5xx.
 
 ---
@@ -47,13 +49,13 @@ Smoke scripts do not create data. A smoke screen "opens cleanly" when: the page 
 
 ### PRE-08 · Existing automated tests still pass
 `P1` `smoke` · Spec 00 R9 · Status: Verified
-1. `npm run test` from the repo root (server 895, client 186, shared 12 tests at run 20261012-3). The server tests run against `daystream_dev` but, since 2026-10-12, only inside their own `… Test Biz` businesses: they no longer delete the seed tenant's staff, resources, events or check-in records.
+1. `npm run test` from the repo root (server 1435, client 248, shared 33 tests at run 20261207-1). The server tests run against `daystream_dev` but, since 2026-10-12, only inside their own `… Test Biz` businesses: they no longer delete the seed tenant's staff, resources, events or check-in records.
 **Expect:** all Vitest suites pass in client, server and shared. Failures are reported with the failing test names; E2E continues only if the failures are unrelated to the environment.
 
 ### PRE-09 · TypeScript baseline has not grown
 `P2` `smoke` · Status: Verified
 1. Run the server type-check (`npm run build --workspace=packages/server`, which is `tsc --noEmit`).
-**Expect:** 0 errors on the server (the baseline stated in spec 10 tasks). The client baseline is 31 errors (`npx tsc --noEmit` in `packages/client`, measured in run 20261012-1): report the count and whether it grew.
+**Expect:** 0 errors on the server (the baseline stated in spec 10 tasks). The client baseline is 19 errors (`npx tsc --noEmit -p packages/client`, measured in run 20261207-1): report the count and whether it grew.
 
 ---
 
@@ -82,7 +84,7 @@ Smoke scripts do not create data. A smoke screen "opens cleanly" when: the page 
 
 ### SMK-05 · Business secondary screens open
 `P1` `smoke` · As: owner · Status: Verified
-1. Open in turn: `/customers/segments`, `/customers/import`, `/offers/categories`, `/orders`, `/checkout`, `/memberships`, `/memberships/plans`, `/pricing/rules`, `/pricing/codes`, `/payments`, `/staff`, `/staff/leave`, `/staff/calendar`, `/resources`, `/resources/calendar`, `/settings/locations`, `/check-in`, `/reports/scheduled`, `/cms/blog`, `/cms/media`, `/integrations`.
+1. Open in turn: `/customers/segments`, `/business?tab=migration` (customer import moved there with spec 50 data migration, 0921f79; `/customers/import` redirects to it), `/offers/categories`, `/orders`, `/checkout`, `/memberships`, `/memberships/plans`, `/pricing/rules`, `/pricing/codes`, `/payments`, `/staff`, `/staff/leave`, `/staff/calendar`, `/resources`, `/resources/calendar`, `/settings/locations`, `/reports/scheduled`, `/cms/blog`, `/cms/media`, `/integrations`.
 **Expect:** each opens cleanly.
 
 ### SMK-06 · Detail pages open from their lists
@@ -98,7 +100,7 @@ Smoke scripts do not create data. A smoke screen "opens cleanly" when: the page 
 
 ### SMK-08 · Public pages open without login
 `P1` `smoke` · Spec 38 R3 · Status: Verified
-1. In a logged-out browser open `/login`, `/forgot-password`, and `/booking-widget?business_id={businessId}&product_id={serviceId}` (both parameters are required). The widget is enabled for the seed business by a row in `wgt_widget_configs` (inserted directly on 2026-10-12: there is no screen or API to change it yet, see KI-12).
+1. In a logged-out browser open `/login`, `/forgot-password`, `/kiosk` (self check-in kiosk, spec 51; replaced the staff `/check-in` screen in 180fa14), and `/booking-widget?business_id={businessId}&product_id={serviceId}` (both parameters are required). The widget is enabled for the seed business by a row in `wgt_widget_configs` (inserted directly on 2026-10-12: there is no screen or API to change it yet, see KI-12).
 **Expect:** all render; the widget lists the business's bookable offerings.
 
 ### SMK-09 · Protected routes reject anonymous users
