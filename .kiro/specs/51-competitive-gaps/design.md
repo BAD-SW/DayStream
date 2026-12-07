@@ -1185,11 +1185,11 @@ Agreed with the owner on 6 Dec 2026. A module is used by a business only when fo
 | `module.products` | Products | Offerings > Products | Products at Checkout, stock reports, purchase orders |
 | `module.memberships` | Memberships | Offerings > Memberships | Selling memberships, the membership widget snippet, memberships on the customer's pages |
 | `module.packages` | Packages | Offerings > Packages | Selling packages, the package widget snippet |
-| `module.promotions` | Promotions | Offerings > Promotions | Entering promotion codes |
+| `module.promotions` | Promotions | Offerings > Promotions | Setting up promotions (those already running keep applying, codes included) |
 
 Always shown: Dashboard, People, Bookings, Offerings (its page, with the tabs in use), Reports, Business Setup, Settings. The exact pages, server routes and Checkout parts each module hides are listed with the build and checked one by one.
 
-### 20.2 Data model (migration, next free number)
+### 20.2 Data model (migration 217)
 
 - `sys_feature_flags` gains `kind` (`module` or `flag`, default `flag`), `label`, `parent_key` (`offerings` for the Offerings tabs, else null) and `display_order`. The twelve modules are added as `kind = 'module'`, on for the platform except Community.
 - The platform level is `sys_feature_flags.enabled`.
@@ -1215,12 +1215,12 @@ Routes (`/api/v1/modules`, `tenantContext` on all):
 - Tenant (tenant persona, `settings:*`): `GET /tenant` (modules given to the tenant, how many businesses have each); `GET` and `PUT /tenant/:key/businesses`; `GET` and `PUT /businesses/:businessId` (one business of the tenant).
 - Business (`settings:*`, `business_id` required): `GET /business` (modules given, in use, and what would carry on); `PUT /business/:key` (`in_use`).
 
-Refusing new use: a `requireModule(key)` middleware on each module's own routers (for example `/v1/inbox`, `/v1/schedule`, `/v1/marketing`, `/v1/cms`, `/v1/clock`, `/v1/community`, `/v1/merchandise`, `/v1/memberships`, `/v1/packages`, `/v1/promotions`), answering 403 `MODULE_OFF` with the module's name for the business of the request. Reads and jobs that keep what is in force running (renewals, using sessions left at Checkout, posting to the books, existing bookings reading their service) are not refused. Checkout, the customer's pages and the widget check the module before selling or setting up anything new.
+Refusing new use: one `requireModules()` middleware in front of the API (`middleware/require-module.ts`), for each module's own routers (for example `/v1/inbox`, `/v1/schedule`, `/v1/marketing`, `/v1/cms`, `/v1/clock`, `/v1/community`, `/v1/merchandise`, `/v1/memberships`, `/v1/packages`, `/v1/promotions`), answering 403 `MODULE_OFF` with the module's name for the business of the request. Only changes are refused (POST, PUT, PATCH, DELETE); reads stay open and the screens hide them. Also refused: a new appointment without Services (`POST /v1/bookings`), a product, membership or package line at Checkout, and booking, buying a package or a membership in the widget (whose product list and snippets leave out what is not in use). Allowed, as they wind down or use what is in force: cancelling, pausing, resuming a membership and changing its card; using a package's sessions; receiving, billing and closing a purchase order; unsubscribing and delivery reports; a live website's forms; shared tax categories. Jobs (renewals, posting to the books) are not routes and carry on. In tests the checks are off unless a test switches them on (`setModuleChecks`), because tests make businesses without modules.
 
 ### 20.5 Screens
 
 - **Configuration > Feature Flags** (system): the modules first (the Offerings tabs under Offerings), each with its platform switch and an **Apply** button; the technical flags below, as today.
-- **Apply list** (one shared window for tenants and for businesses): ticked where the module is given; search; filters (country or region and status for tenants, location and status for businesses); Select all and Unselect all for the rows shown; Save asks "Switch on for N, off for M?" first.
+- **Apply list** (one shared window for tenants and for businesses, `ApplyModal`): ticked where the module is given; search (for tenants by name, alias or territory, which stands in for the country or region: tenants have no country field); a status filter; Select all and Unselect all for the rows shown; Save asks "Switch on for N, off for M?" first.
 - **Tenants > a tenant's window**, new **Features** tab: each module with a switch (given or not); a module off for the platform is shown greyed with the reason.
 - **Tenant Settings** (`/admin/tenant-settings`), new **Features** tab: the modules the tenant has, how many of its businesses have each, and **Apply** (businesses).
 - **Businesses > a business's window**, new **Features** tab: each module the tenant has, with a switch (given or not).

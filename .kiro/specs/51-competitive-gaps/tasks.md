@@ -377,11 +377,11 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Confirm current state (flags set for the whole platform on Configuration > Feature Flags; a tenant override table and API exist with no screen; no business level; most server routes do not check flags)
 - [x] ✅ Agree requirements with the owner (6 Dec 2026): the main menu and the Offerings tabs as the first list; four levels (platform, tenant, business, the business's own choice); Apply lists for many tenants or businesses; what is in force carries on; today's tenants and businesses keep everything; pricing later
 - [x] ✅ Design (design 20)
-- [ ] Migration: modules on the feature list, the tenant and business levels, today's tenants and businesses kept as they are
-- [ ] Server: the modules service (what a business uses, the levels, the Apply lists, the audit trail), the routes, and refusing new use of a module that is off
-- [ ] Client: Feature Flags with the modules and Apply (tenants); the Features tab of the tenant's window; Tenant Settings > Features with Apply (businesses); the Features tab of the business's window; Settings > Features for the business
-- [ ] Client: menus, dashboard, Offerings tabs, Checkout, the customer's pages and the booking widget follow the modules in use
-- [ ] Tests: the four levels, Apply setting exactly the ticked list, taking away and giving back, what carries on, refused new use, new tenants and businesses start with none
+- [x] ✅ Migration 217: modules on the feature list, the tenant and business levels, today's tenants and businesses kept as they are (the seed too)
+- [x] ✅ Server: the modules service (what a business uses, the levels, the Apply lists, the audit trail), the routes (`/v1/modules`), and refusing new use of a module that is off (`requireModules`)
+- [x] ✅ Client: Feature Flags with the modules and Apply (tenants); the Features tab of the tenant's window; Tenant Settings > Features with Apply (businesses); the Features tab of the business's window; Settings > Features for the business
+- [x] ✅ Client: menus, dashboard, Offerings tabs, Checkout, the customer's pages and the booking widget follow the modules in use; a screen of a module not in use is not opened by its address
+- [x] ✅ Tests: the four levels, Apply setting exactly the ticked list, taking away and giving back, what carries on, refused new use, new tenants and businesses start with none (modules.test.ts, moduleRegistry.test.ts)
 - [ ] Verify live and close with the owner
 ## 21. Open items raised along the way
 - [x] ✅ Decided (owner, 3 Dec 2026): no minimum notice or booking-ahead limit at all. A customer booking online can book any free time, like staff (walk-ins take the first free time; some businesses book repeat visits months ahead). The two service settings (2 hours, 30 days, never on a screen in use) removed with their checks (migration 202), and the unused /services/new page deleted
