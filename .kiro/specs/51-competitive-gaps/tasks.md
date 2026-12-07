@@ -213,12 +213,12 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 
 ### 6.6 Stage 6: Customers (criterion 21; design 6.11)
 - [x] ✅ Agreed with the owner (Dec 2026): events get the same "Copy widget snippet" as services, packages and memberships; the website part is the snippet on the business's own site (no CMS events block, the CMS pages are not shown publicly); products stay in-person only (gap 7)
-- [ ] Client: the customer's event pages: an event without registration says there is no need to register, just come, with no Register button (the rest is already by business with the new place, capacity, free or paid, payment rule and waiting list)
-- [ ] Server: public widget routes for events: the business's upcoming events (all, one category or one schedule's sessions) and one event as a visitor sees it; registering (and paying, holding a card, or joining the waiting list) as a signed-in customer with the same rules as the customer's pages
-- [ ] Client: the booking widget opens on events: a list of upcoming events by category (or a schedule's sessions), the event with its price, places left and number of people, sign in, register or pay, confirmation; an event without registration listed as "just come" with no button
-- [ ] Client: "Copy widget snippet" in the event window (one event; a repeating event's snippet opens its upcoming sessions) and on the Bookings page beside New Event (all events or one category); the widget script opens events from the same button attributes
-- [ ] Tests: what a visitor may see (the business's published upcoming events only), registering a free and a paid event from the widget, a full event's waiting list, a schedule's and a category's events
-- [ ] Verify stage 6 live with the owner and close gap 6
+- [x] ✅ Client: the customer's event pages: an event without registration says there is no need to register, just come, with no Register button (the server refuses a customer's registration for it); the event's payment rule now reaches the page, so a card is asked for when the rule takes one (the rest is already by business with the new place, capacity, free or paid and waiting list)
+- [x] ✅ Server: public widget routes for events: the business's upcoming events (all, one category or one schedule's sessions) and one event as a visitor sees it; registering (and paying, holding a card, or joining the waiting list) as a signed-in customer with the same rules as the customer's pages
+- [x] ✅ Client: the booking widget opens on events: a list of upcoming events by category (or a schedule's sessions), the event with its price, places left and number of people, sign in, register or pay, confirmation; an event without registration listed as "just come" with no button
+- [x] ✅ Client: "Copy widget snippet" in the event window (one event; a repeating event's snippet opens its upcoming sessions) and on the Bookings page beside New Event (all events or one category); the widget script opens events from the same button attributes
+- [x] ✅ Tests: what a visitor may see (the business's published upcoming events only), registering a free and a paid event from the widget, a card held, a full event's waiting list, no registration, a schedule's and a category's events (event-widget.test.ts)
+- [x] ✅ Verify stage 6 live with the owner and close gap 6 (6 Dec 2026)
 
 ## 7. Retail inventory (Requirement 7)
 - [x] ✅ Confirm current state (products and flat variants with SKU and price only; no stock, cost, supplier, reorder level or location; sales and refunds change no stock; AP not linked to products; no stock reports; COGS account unused)

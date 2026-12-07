@@ -28,4 +28,4 @@ Each gap is a requirement here. Gaps that already have their own spec (multi-lan
 
 ---
 
-**Last Updated**: December 3, 2026
+**Last Updated**: December 6, 2026
