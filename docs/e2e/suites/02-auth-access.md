@@ -2,6 +2,8 @@
 
 Covers specs 02 (security), 03 (tenancy, context), 29 (context switcher). These are `P0` by nature: a failure here is a security defect. Conventions: [README](../README.md).
 
+Browser half: `packages/e2e/tests/02-auth-access.spec.ts` (Playwright). AUTH-04, 05, 11, 14, 15, 16, 17 and 21 are API calls only (no screen): runners `r02`, `r02b`, `r02c`.
+
 Mind the login budget (10 auth requests per minute). Reuse sessions from preflight wherever a script does not test the login itself.
 
 ---
@@ -13,7 +15,7 @@ Mind the login budget (10 auth requests per minute). Reuse sessions from preflig
 **Cross-check:** `GET /api/v1/profile` returns this user; `GET /api/v1/admin/my-context` returns the matching tenant and business.
 
 ### AUTH-02 · Login refused with bad credentials
-`P0` `negative` · Spec 02 R1 · Status: Verified
+`P0` `negative` · Spec 02 R1 · Status: Failing
 1. Correct email, wrong password. 2. Unknown email, any password.
 **Expect:** both refused with the **same** generic message (no hint about which part was wrong); no token is issued; the password field is cleared.
 
@@ -42,23 +44,24 @@ Mind the login budget (10 auth requests per minute). Reuse sessions from preflig
 **Expect:** modules shown are exactly Tenants, Coverage Map, Prospect Categories, Reports, Users, Configuration, Processes, Audit Log, Query Editor. No business modules (Customers, Offerings…).
 
 ### AUTH-07 · Sidebar and dashboard match the persona: tenant
-`P0` `regression` · As: tenant · Status: Draft
+`P0` `regression` · As: tenant · Status: Verified
 **Expect:** exactly Businesses, Prospects, Users, Billing, Reports, Processes, Settings. In the tenant UI "customers" means businesses.
 
 ### AUTH-08 · Sidebar matches role within the business persona
-`P0` `regression` · Spec 02 R4 (commit `51cdf6f`, least-privilege nav) · As: owner, manager, reception · Status: Verified
+`P0` `regression` · Spec 02 R4 (commit `51cdf6f`, least-privilege nav) · As: owner, manager, reception · Status: Failing
 **Expect:**
-- Owner: Customers, Bookings/Orders, Schedule, Time Clock, Timesheets, My Hours, Accounting, Reports, Marketing, Offerings, Business Setup, Website, Settings (+ Events / Community only if their feature flags are on).
+- Owner: Inbox, People, Bookings/Orders, Schedule, Offerings, Accounting, Reports, Marketing, Business Setup, Website, Settings, Time Clock, Timesheets, My Hours (+ Events / Community only if their feature flags are on). "Customers" is now "People"; Inbox added by THE-18.
 - Manager: as owner minus Accounting (`reports:*`), Marketing (`marketing:read`), Website (`cms:read`), Settings (`settings:*`).
-- Reception / therapist / trainer (Staff): Customers, Bookings/Orders, Time Clock, My Hours only. No Schedule, Timesheets, Offerings, Business Setup (they lack `staff:read` and `services:read`).
+- Reception (front desk): Inbox, People, Bookings/Orders, Time Clock, My Hours. Therapist / trainer: People, Bookings/Orders, Time Clock, My Hours (no Inbox, THE-18 as approved; Bill's 17d6b20 gives every staff role the Inbox: decision pending).
+- Reception / therapist / trainer (Staff) only those. No Schedule, Timesheets, Offerings, Business Setup (they lack `staff:read` and `services:read`).
 **Cross-check:** the dashboard tiles show the same set as the sidebar for each role.
 
 ### AUTH-09 · Customer persona sees only self-service
 `P0` `regression` · As: customer · Status: Verified
-**Expect:** only booking-focused modules (Bookings/Orders, plus Events / Community when flagged on). No CRM, staff, money or settings modules, and no Time Clock or My Hours (defect D-3, fixed 2026-10-12).
+**Expect:** only booking-focused modules (Bookings/Orders and Messages (THE-18), plus Events / Community when flagged on). No CRM, staff, money or settings modules, and no Time Clock or My Hours (defect D-3, fixed 2026-10-12).
 
 ### AUTH-10 · Hidden is not enough: direct URLs are refused
-`P0` `negative` · Spec 02 R4 · As: reception, then customer · Status: Verified
+`P0` `negative` · Spec 02 R4 · As: reception, then customer · Status: Failing
 1. As reception, type the URLs `/accounting`, `/payroll`, `/settings`, `/marketing`, `/staff`, `/admin/tenants`, `/query-editor`.
 2. As customer, type `/customers`, `/staff`, `/reports`, `/admin/businesses`.
 **Expect:** none of the pages show their data: the user is redirected or sees an access-denied state. Record any page that renders its shell and merely fails to load data: that is a finding (`P1`).
@@ -70,7 +73,7 @@ Mind the login budget (10 auth requests per minute). Reuse sessions from preflig
 **Expect:** 403 for every call (401 only if the token is missing). No partial data.
 
 ### AUTH-12 · Context switcher: system looks into a tenant and a business
-`P0` `regression` · Spec 29 R1–R7, R10 · As: system · Status: Draft
+`P0` `regression` · Spec 29 R1–R7, R10 · As: system · Status: Failing
 1. Open the context switcher; switch to a tenant; then to one of its businesses.
 2. Navigate across three pages; reload; switch back to system.
 **Expect:** the sidebar changes to tenant modules, then to business modules; a breadcrumb shows platform › tenant › business; the context survives navigation and reload; the header never shows a business other than the one selected (KI-2).
@@ -119,7 +122,7 @@ Mind the login budget (10 auth requests per minute). Reuse sessions from preflig
 **Cross-check:** `usr_refresh_tokens` shows the token revoked; nothing but theme preferences remains in local storage.
 
 ### AUTH-20 · Each role can use every module its sidebar offers
-`P0` `regression` · Migration 135 · As: owner, manager, reception · Status: Verified
+`P0` `regression` · Migration 135 · As: owner, manager, reception · Status: Failing
 1. For each role, open every sidebar item and watch the network panel.
 **Expect:** no 403 on any call made by a screen the sidebar offers. Owner reaches Marketing, Website (pages, blog, media), Integrations and Check-In (defect D-1, fixed 2026-10-12); manager and staff reach Check-In; staff get 403 on Marketing if they type the URL.
 **D-8 (fixed 2026-10-12):** `/bookings`, booking create and edit read the business time zone, currency and filter names from `GET /api/v1/bookings/filters`, which every business role may call (customers get 403). Check as reception that the staff and service filters are filled and that a booking stored at 10:00 UTC shows as 12:00 PM for a business in `Europe/Madrid` (summer).

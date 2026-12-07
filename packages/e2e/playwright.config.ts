@@ -1,6 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 import { CLIENT_URL } from './lib/env';
 
+// One run id for the whole run: workers restart after a failure and must keep naming data the same way.
+process.env.RUN ||= new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '').replace(/^(\d{8})/, '$1-');
+
 /**
  * Browser end-to-end tests. One Playwright test per test-book case
  * (docs/e2e/suites/*.md), titled with the case ID (e.g. "SMK-04 · ...").
@@ -14,7 +17,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  timeout: 60_000,
+  timeout: 150_000, // room to wait out one login rate-limit minute (61 s)
   expect: { timeout: 10_000 },
   reporter: [
     ['list'],

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ACCOUNTS, stateFile, type Persona } from '../lib/env';
 import { uiLogin } from '../lib/fixtures';
+import { freshToken } from '../lib/api';
 
 /**
  * Logs in once per persona through the real /login form and saves the session
@@ -11,6 +12,11 @@ import { uiLogin } from '../lib/fixtures';
  */
 for (const p of Object.keys(ACCOUNTS) as Persona[]) {
   setup(`login ${p}`, async ({ page }) => {
+    // REUSE_SESSIONS=1: keep a saved session that still refreshes (no new login; used while the
+    // API runners share the login rate limit). A full run logs every persona in through /login.
+    if (process.env.REUSE_SESSIONS === '1' && fs.existsSync(stateFile(p))) {
+      try { await freshToken(p); return; } catch { /* log in below */ }
+    }
     const loginResponse = page.waitForResponse((r) => r.url().includes('/auth/login') && r.request().method() === 'POST');
     await uiLogin(page, p);
     const body = await (await loginResponse).json();

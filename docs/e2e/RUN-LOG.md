@@ -31,6 +31,50 @@ What was not cleaned up, if anything.
 
 ## Runs
 
+## Run 20261207-2 — suites 02–05 (block by block, both halves)
+
+- Commit: e6c4799 + uncommitted test work · Migrations at: 217 · Processor mode: stripe-test
+- Browser runs get their own RUN id per invocation (minute precision, e.g. 20261207-2023); API runners use RUN=20261207-1.
+- Suite 02: statuses and findings are in the suite file (AUTH-02, 08, 10, 12, 20 failing).
+
+| Suite | API runner | Browser (Playwright) |
+|---|---|---|
+| 03 system admin | r03 + rmods: 26 pass, 1 fail (SYS-08) | 21 passed (incl. SYS-12 ×3), 7 failed, 2 blocked |
+| 04 tenant admin | r03 (TEN) + rmods: all pass (new TEN-06, TEN-08 checks) | 11 passed, 2 failed |
+| 05 billing layers | r05: 16 pass | 11 passed, 3 failed; BILL-15/16 no screen |
+
+### Failures
+| Case | Detail | Verdict |
+|---|---|---|
+| SYS-02 | date fields show MM/DD/YYYY, en-GB browser stores DD/MM; API refusal not shown | product defect |
+| SYS-03 | suspend/activate missing from the tenant's Audit Trail | product defect |
+| SYS-04 | archived business stays listed (marked Archived) | rule changed — David decides (unfiltered tables vs "out of the active list") |
+| SYS-08 | customer/manager/reception 403 on /admin/feature-flags; customer Events module never shows | product defect |
+| SYS-09 | tenant changes not findable in the platform Audit Log (stored under the edited tenant) | product defect |
+| SYS-11 | rejected queries not in History; "status code 400/408" instead of the reason | product defect |
+| SYS-18 | "Connection failed" instead of "SMTP host is required." | product defect |
+| TEN-02 | no logo upload in the business window (favicon URL only); short timezone list | rule changed — David decides |
+| TEN-06 | tenant context switcher opens empty (API returns the businesses) | product defect |
+| BILL-08 | Charge History stale in the same window right after a charge | product defect |
+| BILL-10 | tenant /admin/billing shows none of its platform charges | product defect |
+| BILL-12 | Charge History stale; business Audit Trail lacks the charge | product defect |
+
+### Blocked
+| Case | Reason |
+|---|---|
+| SYS-15 | no Google Places API key configured |
+| SYS-19 | no Google Cloud application-default credentials |
+
+### Script corrections made after this run
+| Case | What changed and why |
+|---|---|
+| SYS-13 | cross-check moved to the tenant window's prospect-generation categories (the tenant Prospects page lost its category menu on 2 Nov) |
+| r05 BILL-12/13 | queried `pay_tenant_billing_charges` (no such table) behind a `.catch` that turned the error into a pass; now `pay_business_billing_charges`, no catch; leftover credits cleared before charging |
+| Browser, billing | money fields take keystrokes (fill() leaves 0.00); network-idle waits capped (Stripe frames) |
+
+### Leftover test data
+E2E tenants, businesses and prospects of each RUN; old "Test Provisioning Tenant" rows; E2E …Cat categories. Cleanup pending at the end of the full run.
+
 ## Run 20261207-1 — suite 00, first run with Playwright (browser half)
 
 - Pull: merge of origin/main (22 commits, to 5b0b8e8) as ddb2655. One conflict in BookingCalendar.tsx Month view: Bill's past-day counts kept together with our THE-23 5 rule ("+N more" counts only services with bookings). Setup: build packages/shared, migrate:dev (203–217 applied).

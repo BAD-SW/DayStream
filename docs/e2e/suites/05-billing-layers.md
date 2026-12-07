@@ -34,6 +34,7 @@ Charging model to keep in mind: a method is vaulted and charged on the **chargin
 2. For a USD tenant choose bank draw: the ACH form (routing, account, holder type, mandate).
 3. For a tenant in a currency with no implemented scheme (GBP → Bacs).
 **Expect:** the form matches the currency in steps 1–2 and cannot be confirmed without accepting the mandate; step 3 shows a clear "not supported" message (HTTP 422), not a SEPA form.
+**Browser note:** the tenant Currency menu offers only USD and EUR, so step 3 cannot arise from the screen; its 422 is checked by `r05`. The browser test checks the SEPA (EUR) and ACH (USD) forms, the mandate gate, and stores a test IBAN.
 
 ---
 
@@ -45,6 +46,7 @@ Charging model to keep in mind: a method is vaulted and charged on the **chargin
 2. Change the flat amount to 120.00 and save again.
 **Expect:** both saves succeed; amounts display as currency; invalid input is refused (negative amounts, percentage above 100, billing day outside 1–31).
 **Cross-check:** `GET /api/v1/pay/platform-billing/{tenantId}/plan-history` shows two versions, the first ended; the Audit Trail shows the flat amount 100.00 → 120.00.
+**Browser note:** the money fields take keystrokes and ignore a minus sign, so a negative amount cannot be typed.
 **Note (KI-3):** percentage of net collections computes on zero until the feed is built; this script asserts the flat and intro parts only.
 
 ### BILL-06 · Intro period, credits and "Charge now" arithmetic
@@ -62,11 +64,12 @@ Charging model to keep in mind: a method is vaulted and charged on the **chargin
 **Expect:** exactly one charge row for that tenant and cycle; no second transaction at the processor.
 
 ### BILL-08 · A declined charge is recorded and retried, never merged
-`P0` `needs-config` · Spec 10 A3 · As: system · Status: Verified
+`P0` `needs-config` · Spec 10 A3 · As: system · Status: Failing
 1. Make the tenant's default method one that declines (Stripe test decline card, or the mock adapter's forced decline). **Charge now** for a new cycle.
 2. Replace the default with a good card. Press **Run now** on `/admin/processes`.
 **Expect:** step 1 leaves the charge `failed` with a reason; step 2 retries that same row and it becomes settled; it is not combined with another cycle's charge.
 **Cross-check:** Billing Activity shows two attempts for the charge (failed, then settled), each linked to its run; the failed-charge report listed it between steps 1 and 2.
+**Run 20261207-2:** product defect: Charge History opened in the same window right after the charge does not show it (shows it after the window is reopened). Decline, reason, failed-charge report and the retry of the same row by Run now all pass.
 
 ### BILL-09 · Platform billing run: schedule, run now, suspended tenants skipped
 `P0` · Spec 10 A3, A6 · As: system · Status: Verified
@@ -76,10 +79,11 @@ Charging model to keep in mind: a method is vaulted and charged on the **chargin
 **Caution:** "Run now" covers every active tenant whose billing day is today, including seeded ones. It is safe only in mock or Stripe test mode (PRE-07).
 
 ### BILL-10 · The tenant sees what it was charged
-`P1` · Spec 10 A5 · As: the E2E tenant owner · Status: Verified
+`P1` · Spec 10 A5 · As: the E2E tenant owner · Status: Failing
 1. Open `/admin/billing`.
 **Expect:** the charges from BILL-06 to BILL-08 with the same amounts, cycles and statuses the system admin sees; the tenant can update its own payment method; it cannot edit its plan or issue itself credits.
 **Cross-check:** `PUT /api/v1/pay/platform-billing/{tenantId}/plan` as tenant returns 403.
+**Run 20261207-2:** product defect: the tenant's /admin/billing still shows the old "Plan Summary" and "No invoices yet"; none of the platform charges the system admin sees are listed.
 
 ---
 
@@ -91,11 +95,12 @@ Charging model to keep in mind: a method is vaulted and charged on the **chargin
 **Expect:** same behaviour as BILL-01, at tenant level, independent of the platform's configuration (changing one does not change the other).
 
 ### BILL-12 · Business billing plan, credit and charge
-`P0` · Spec 10 B1, B3, B4, B5 · As: tenant · Status: Verified
+`P0` · Spec 10 B1, B3, B4, B5 · As: tenant · Status: Failing
 1. `E2E {RUN} Biz` → Billing tab: save plan flat 30.00, billing day 1. Add a payment method for the business. Issue a credit of 5.00.
 2. **Charge now** for last month; press again.
 **Expect:** one charge of 25.00, settled, itemised; no duplicate.
 **Cross-check:** the business's Charge History and Audit Trail tabs show it; the charge was made on the **tenant's** processor connection, not the platform's (check the connection reference on the attempt, or the Stripe test dashboard of the tenant account).
+**Run 20261207-2:** product defect: the charge (25.00, settled) is right, but Charge History in the same window stays "No charges yet." until reopened, and the business Audit Trail lists the plan and the credit but not the charge.
 
 ### BILL-13 · Tenant billing run and activity report
 `P1` · Spec 10 B3, B6 · As: tenant · Status: Verified
@@ -113,9 +118,12 @@ Charging model to keep in mind: a method is vaulted and charged on the **chargin
 1. As tenant: call the platform endpoints for another tenant (`/pay/platform-billing/{otherTenantId}/charges`, `/credits`, `/charge-now`).
 2. As a business owner: call `/pay/tenant-billing/{siblingBusinessId}/charges` and `/pay/platform-billing-runs`.
 **Expect:** 403 / 404 for all; no amounts or card data returned.
+**No screen:** API-only negative checks; run by `r05` only (nothing to do in the browser).
 
 ### BILL-16 · Webhook endpoint verifies signatures
 `P0` `negative` · Spec 10 R0.1; task 2.2 · Status: Verified
 1. `POST /api/v1/pay/webhooks/stripe` with a well-formed event body and (a) no signature, (b) a wrong signature.
 **Expect:** both rejected (4xx); no charge row changes status.
 **Cross-check:** with the mock provider, a correctly signed `charge.succeeded` for a `pending` charge flips it to settled (run only if the mock's signing secret is available locally; otherwise `Blocked`).
+
+**No screen:** API-only negative checks; run by `r05` only (nothing to do in the browser).
