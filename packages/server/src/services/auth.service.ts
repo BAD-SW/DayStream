@@ -290,27 +290,42 @@ export async function registerUser(
 
   const passwordHash = await hashPassword(password);
 
+  // Each tenant has its own Customer role (a fixed id only existed in the first seed tenant).
+  const { rows: roleRows } = await adminPool.query<{ id: string }>(
+    `SELECT id FROM usr_roles WHERE tenant_id = $1 AND name = 'Customer' ORDER BY is_system DESC, created_at LIMIT 1`,
+    [tenantId],
+  );
+  if (!roleRows[0]) throw new Error(`The tenant ${tenantId} has no Customer role`);
+
   // Use adminPool for writes (RLS requires tenant context for select but admin for insert)
   // usr_users.business_id is NOT NULL (migration 037) — a self-registered customer account
   // belongs to the specific business they registered through (spec 38's widget flow).
-  const { rows } = await adminPool.query(
-    `INSERT INTO usr_users (tenant_id, business_id, email, first_name, last_name, password_hash, role, status)
-     VALUES ($1, $2, $3, $4, $5, $6, 'customer', 'active')
-     RETURNING id, tenant_id, business_id, email, first_name, last_name, role, status, created_at`,
-    [tenantId, businessId, email, firstName, lastName, passwordHash],
-  );
-
-  const user = rows[0];
-
-  // Store in password history
-  await addToPasswordHistory(user.id, passwordHash);
-
-  // Assign default Customer role
-  await adminPool.query(
-    `INSERT INTO usr_user_roles (user_id, role_id, tenant_id)
-     VALUES ($1, '00000000-0000-0000-0000-000000000104', $2)`,
-    [user.id, tenantId],
-  );
+  // One transaction: an account is made whole (with its password history and role) or not at all.
+  const client = await adminPool.connect();
+  let user: any;
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `INSERT INTO usr_users (tenant_id, business_id, email, first_name, last_name, password_hash, role, status)
+       VALUES ($1, $2, $3, $4, $5, $6, 'customer', 'active')
+       RETURNING id, tenant_id, business_id, email, first_name, last_name, role, status, created_at`,
+      [tenantId, businessId, email, firstName, lastName, passwordHash],
+    );
+    user = rows[0];
+    // Store in password history
+    await client.query('INSERT INTO usr_password_history (user_id, password_hash) VALUES ($1, $2)', [user.id, passwordHash]);
+    // Assign the tenant's Customer role
+    await client.query(
+      `INSERT INTO usr_user_roles (user_id, role_id, tenant_id) VALUES ($1, $2, $3)`,
+      [user.id, roleRows[0].id, tenantId],
+    );
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
 
   // Generate tokens
   const permissions = await getUserPermissions(user.id, tenantId);
