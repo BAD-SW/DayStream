@@ -32,6 +32,7 @@ import { useContextManager } from '../context/ContextManager';
 import { formatCurrency } from '../utils/currency';
 import { formatNumber, formatClock, formatDay } from '../utils/format';
 import { addDays, dayLabel, hhmm, zonedParts, zonedToIso } from '../utils/zonedTime';
+import { CopyWidgetSnippetButton } from '../components/CopyWidgetSnippetButton';
 import '../components/booking/AppointmentWindow.css';
 import './EventPage.css';
 
@@ -518,6 +519,11 @@ function EventWindow({ mode, eventId, businessId, timezone, back, prefill }: {
       <div className="mk-app">
         <div className="mk-title">
           <span>{mode === 'new' ? t('window.newEvent') : t('window.event')} {mode === 'edit' && <small>{form.title}</small>} {mode === 'edit' && status}</span>
+          {/* The same Copy widget snippet as a service (stage 6); a repeating event's opens its upcoming sessions. */}
+          {mode === 'edit' && event && !readOnly && (
+            <CopyWidgetSnippetButton productId={event.schedule_id || event.id} productName={event.title} action="register"
+              enabled={event.status === 'published'} disabledReason={t('snippet.publishFirst')} />
+          )}
         </div>
         {readOnly && <p className="mk-warn">{deleted ? t('window.readOnlyDeleted') : t('window.readOnlyEnded')}</p>}
         {saved && <EventFigures event={saved} refreshKey={refreshKey} />}

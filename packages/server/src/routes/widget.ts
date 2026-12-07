@@ -7,6 +7,7 @@ import { success, error } from '../utils/response';
 import * as widgetService from '../services/widget-booking.service';
 import { WidgetError } from '../services/widget-booking.service';
 import { msg, isMessage } from '../i18n';
+import * as customerEvents from '../services/customer-events.service';
 
 export const widgetRouter = Router();
 
@@ -55,6 +56,20 @@ widgetRouter.get('/business/:business_id/products/:product_id', ...businessIdChe
     success(res, product);
   } catch (err) {
     handleWidgetError(res, err, 'Failed to load product');
+  }
+});
+
+// Events (spec 51, gap 6, stage 6): what an event snippet opens. `target` is the snippet's id: "events" (or none) for
+// all, a category's, a repeating event's (its upcoming sessions) or one event's. Registering is signed in, through the
+// events API the customer's own event pages use.
+widgetRouter.get('/business/:business_id/events', ...businessIdChecks, async (req: Request, res: Response) => {
+  try {
+    await widgetService.requireEnabledWidget(req.params.business_id);
+    const target = await customerEvents.widgetEventsTarget(req.params.business_id, typeof req.query.target === 'string' ? req.query.target : null);
+    if (!target) { error(res, msg('errors:widgetBooking.eventsNotFound'), 'NOT_FOUND', 404); return; }
+    success(res, { target, events: await customerEvents.eventsForVisitor(req.params.business_id, target) });
+  } catch (err) {
+    handleWidgetError(res, err, 'Failed to load events');
   }
 });
 

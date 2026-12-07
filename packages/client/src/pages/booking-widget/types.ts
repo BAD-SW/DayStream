@@ -7,7 +7,11 @@ export type FlowStep =
   | 'auth'
   | 'customer'
   | 'payment'
-  | 'confirmation';
+  | 'confirmation'
+  // Opened from an event snippet (spec 51, gap 6, stage 6).
+  | 'events'
+  | 'event'
+  | 'register';
 
 /** Requirement 3.2 — the full service booking flow. */
 export const SERVICE_STEP_ORDER: FlowStep[] = [
@@ -28,6 +32,9 @@ export const STEP_LABEL_KEYS: Record<FlowStep, string> = {
   customer: 'step.customer',
   payment: 'step.payment',
   confirmation: 'step.confirmation',
+  events: 'step.events',
+  event: 'step.event',
+  register: 'step.register',
 };
 
 /** Normalized result of a package purchase or membership enrollment — the two API

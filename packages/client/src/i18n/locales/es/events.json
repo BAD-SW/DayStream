@@ -386,5 +386,15 @@
   "people.paidRefund": "Pagado: reembolsar {{amount}}",
   "people.refundToPayment": "Al pago",
   "people.refundAsCredit": "Como saldo a favor",
-  "people.noRefund": "Sin reembolso"
+  "people.noRefund": "Sin reembolso",
+  "snippet.button": "Copiar fragmento de eventos",
+  "snippet.title": "Copiar fragmento del widget",
+  "snippet.intro": "Pega este botón en tu sitio web. Abre el widget de reservas en tus próximos eventos, donde los clientes se inscriben (y pagan) como en sus propias páginas de eventos.",
+  "snippet.which": "Eventos que mostrar",
+  "snippet.all": "Todos los eventos",
+  "snippet.ourEvents": "Nuestros eventos",
+  "snippet.copy": "Copiar",
+  "snippet.copied": "¡Copiado!",
+  "snippet.close": "Cerrar",
+  "snippet.publishFirst": "Publica el evento para usarlo en tu sitio web"
 }

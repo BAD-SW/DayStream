@@ -328,5 +328,8 @@
   "offer.newCard": "Use a new card",
   "offer.acceptWithSavedCard": "Accept my place",
   "eventDetail.lateFeeKept": "This is a late cancellation: a late-cancel fee of {{amount}} is kept from your refund.",
-  "eventDetail.lateFeeCharged": "This is a late cancellation: a late-cancel fee of {{amount}} is charged."
+  "eventDetail.lateFeeCharged": "This is a late cancellation: a late-cancel fee of {{amount}} is charged.",
+  "events.justCome": "No need to register",
+  "eventDetail.justComeTitle": "No need to register",
+  "eventDetail.justComeText": "You do not need to register for this event: just come."
 }

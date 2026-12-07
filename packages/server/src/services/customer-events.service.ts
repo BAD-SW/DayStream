@@ -126,7 +126,7 @@ function whoCanRegisterProblem(whoCanRegister: string | null | undefined, who: S
 async function eventRows(where: string, params: any[]) {
   const { rows } = await adminPool.query(
     `SELECT e.id, e.slug, e.title, e.description, e.start_time, e.end_time, COALESCE(l.name, e.place_name) AS location_name,
-            e.place_kind, e.place_address, e.capacity, e.registration_required, e.is_free, e.fee_cents, e.who_can_register, e.late_cancel_fee_cents, e.late_cancel_hours,
+            e.place_kind, e.place_address, e.capacity, e.registration_required, e.is_free, e.fee_cents, e.who_can_register, e.late_cancel_fee_cents, e.late_cancel_hours, e.payment_rule, e.schedule_id,
             e.status, e.cover_image_path, e.change_refund_until, c.name AS category_name,
             e.business_id AS host_business_id, b.name AS host_business_name, b.timezone AS host_timezone,
             b.currency AS currency,
@@ -178,6 +178,8 @@ function summary(e: any, who: Standing) {
     capacity: e.capacity, places_left: e.capacity === null ? null : Math.max(e.capacity - Number(e.taken || 0), 0),
     // The registration fee per person (design 6.9); null for a free event.
     fee_cents: fee,
+    // What registering asks of the card on a paid event (part 5b-2); nothing on a free one.
+    payment_rule: fee ? (e.payment_rule || 'no_card') : 'no_card',
     who_can_register: e.who_can_register || 'everyone',
     can_register: !problem,
     cannot_register_reason: problem?.message ?? null,
@@ -263,6 +265,42 @@ export async function eventForCustomer(tenantId: string, eventId: string, custom
   };
 }
 
+/** What the booking widget's snippet opens (stage 6): all events, a category's, a repeating event's sessions, or one event. */
+export interface WidgetEventsTarget { kind: 'all' | 'category' | 'schedule' | 'event'; id: string | null; name: string | null }
+
+/** Resolve a snippet's id at a business; null when it names nothing of the business. */
+export async function widgetEventsTarget(businessId: string, target: string | null | undefined): Promise<WidgetEventsTarget | null> {
+  if (!target || target === 'events') return { kind: 'all', id: null, name: null };
+  if (!/^[0-9a-f-]{36}$/i.test(target)) return null;
+  const { rows } = await adminPool.query<{ kind: WidgetEventsTarget['kind']; name: string | null }>(
+    `SELECT 'category' AS kind, name FROM evt_categories WHERE id = $1 AND business_id = $2
+     UNION ALL SELECT 'schedule', settings->>'title' FROM evt_schedules WHERE id = $1 AND business_id = $2
+     UNION ALL SELECT 'event', title FROM evt_events WHERE id = $1 AND business_id = $2 AND deleted_at IS NULL
+     LIMIT 1`,
+    [target, businessId]);
+  return rows[0] ? { kind: rows[0].kind, id: target, name: rows[0].name } : null;
+}
+
+/** An event as a visitor to the booking widget sees it, before signing in: nothing about the person. */
+function visitorView(e: any) {
+  const { can_register: _c, cannot_register_reason: _r, member_admission: _m, ...rest } = summary(e, { member: false, firstTime: true, admitted: false });
+  return rest;
+}
+
+/**
+ * The business's published upcoming events for the booking widget (stage 6): all of them, a category's, or a
+ * repeating event's sessions; one event's snippet gives that event while it is open. Only the business's own.
+ */
+export async function eventsForVisitor(businessId: string, target: WidgetEventsTarget) {
+  await releaseExpiredOnlineHolds();
+  const filter = target.kind === 'category' ? 'AND e.category_id = $2'
+    : target.kind === 'schedule' ? 'AND e.schedule_id = $2'
+    : target.kind === 'event' ? 'AND e.id = $2' : '';
+  const events = await eventRows(
+    `e.business_id = $1 AND e.status = 'published' AND e.start_time > NOW() AND e.deleted_at IS NULL ${filter}`,
+    target.id ? [businessId, target.id] : [businessId]);
+  return events.map(visitorView);
+}
 /** The customer's own registrations and waitlist places, upcoming first. */
 export async function myEvents(tenantId: string, customerIds: string[]) {
   await releaseExpiredOnlineHolds();
@@ -359,9 +397,9 @@ export type EventPaymentRule = 'no_card' | 'card_required' | 'charge_at_booking'
 /** The event as a registration needs it: whether it is paid, its fee per person and its Reservation Payment Rule. */
 export interface RegistrationTerms { paid: boolean; feeCents: number; paymentRule: EventPaymentRule }
 
-async function termsOf(eventId: string): Promise<{ status: string; start_time: string; is_free: boolean; fee_cents: number | null; who_can_register: string; business_id: string; payment_rule: EventPaymentRule } | null> {
+async function termsOf(eventId: string): Promise<{ status: string; start_time: string; is_free: boolean; fee_cents: number | null; who_can_register: string; business_id: string; payment_rule: EventPaymentRule; registration_required: boolean } | null> {
   const { rows } = await adminPool.query(
-    `SELECT start_time, status, is_free, fee_cents, who_can_register, business_id, payment_rule FROM evt_events WHERE id = $1`, [eventId]);
+    `SELECT start_time, status, is_free, fee_cents, who_can_register, business_id, payment_rule, registration_required FROM evt_events WHERE id = $1`, [eventId]);
   return rows[0] ?? null;
 }
 
@@ -380,6 +418,8 @@ export async function registrationTerms(eventId: string): Promise<RegistrationTe
 export async function assertCustomerMayRegister(eventId: string, customerIds: string[]): Promise<void> {
   const e = await termsOf(eventId);
   if (!e || e.status !== 'published') throw new CustomerEventError(msg('errors:customerEvents.thisEventIsNotOpenFor'), 409, 'CONFLICT');
+  // No registration: people just come (stage 6).
+  if (!e.registration_required) throw new CustomerEventError(msg('errors:customerEvents.noNeedToRegister'), 409, 'NO_REGISTRATION');
   if (new Date(e.start_time) <= new Date()) throw new CustomerEventError(msg('errors:customerEvents.thisEventHasAlreadyStarted'), 409, 'CONFLICT');
   if (e.who_can_register === 'everyone') return;
   const who: Standing = {

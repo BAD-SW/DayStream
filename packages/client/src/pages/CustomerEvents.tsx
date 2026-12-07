@@ -146,14 +146,16 @@ export function CustomerEvents() {
                     </div>
                     <div className="cev-side">
                       <span className="cev-price">{!ev.is_free && ev.fee_cents ? t('events.feePerPerson', { price: formatCurrency(ev.fee_cents, ev.currency) }) : t('events.free')}</span>
+                      {/* No registration (stage 6): people just come. */}
+                      {!ev.registration_required ? <span className="cev-spots">{t('events.justCome')}</span> : (
                       <span className={full || (ev.places_left !== null && ev.places_left <= 5) ? 'cev-spots cev-spots--low' : 'cev-spots'}>
                         {full ? t('events.fullWaitlist') : ev.places_left === null ? t('events:customer.noLimit') : t('events.spotsLeft', { count: ev.places_left })}
-                      </span>
+                      </span>)}
                       {ev.my_status === 'registered' ? <Badge variant="success">{t('events.registered')}</Badge>
                         : ev.my_status === 'awaiting_payment' ? <Badge variant="warning">{t('events.awaitingPayment')}</Badge>
                         : ev.my_status === 'waitlisted' ? <Badge variant="info">{t('events.onWaitlist')}</Badge> : null}
-                      <Button size="sm" variant={full ? 'secondary' : 'primary'} onClick={() => navigate(`/events/${ev.id}`)}>
-                        {ev.my_status ? t('events.view') : full ? t('events.joinWaitlist') : t('events.viewRegister')}
+                      <Button size="sm" variant={full || !ev.registration_required ? 'secondary' : 'primary'} onClick={() => navigate(`/events/${ev.id}`)}>
+                        {ev.my_status || !ev.registration_required ? t('events.view') : full ? t('events.joinWaitlist') : t('events.viewRegister')}
                       </Button>
                     </div>
                   </div>

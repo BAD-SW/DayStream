@@ -1,10 +1,24 @@
 import { useState } from 'react';
 import { Button } from '../design-system/components/actions/Button';
 
+/** What the snippet's button does in the widget: book a service, buy a package or membership, or events (spec 51, gap 6, stage 6). */
+export type WidgetSnippetAction = 'book' | 'purchase' | 'register' | 'events';
+
+/** The button a business pastes into its website; the widget script opens the widget for it. */
+export function widgetSnippet(productId: string, action: WidgetSnippetAction, label: string): string {
+  const text = label.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return `<button data-daystream-product="${productId}" data-daystream-action="${action}">${text}</button>`;
+}
+
+/** Copy a snippet to the clipboard; false when the browser refuses. */
+export async function copySnippet(snippet: string): Promise<boolean> {
+  try { await navigator.clipboard.writeText(snippet); return true; } catch { return false; }
+}
+
 interface Props {
   productId: string;
   productName: string;
-  action: 'book' | 'purchase';
+  action: WidgetSnippetAction;
   /** e.g. a service's online_booking_enabled, or a package/plan's active status. */
   enabled: boolean;
   disabledReason: string;
@@ -17,14 +31,11 @@ export function CopyWidgetSnippetButton({ productId, productName, action, enable
   const [copied, setCopied] = useState(false);
 
   async function handleCopy() {
-    const snippet = `<button data-daystream-product="${productId}" data-daystream-action="${action}">${productName}</button>`;
-    try {
-      await navigator.clipboard.writeText(snippet);
+    // Clipboard access can be denied (permissions, insecure context) — fail quietly,
+    // the button's own label already reverts, nothing else to recover here.
+    if (await copySnippet(widgetSnippet(productId, action, productName))) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard access can be denied (permissions, insecure context) — fail quietly,
-      // the button's own label already reverts, nothing else to recover here.
     }
   }
 

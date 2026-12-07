@@ -333,5 +333,8 @@
   "offer.newCard": "Usar una tarjeta nueva",
   "offer.acceptWithSavedCard": "Aceptar mi plaza",
   "eventDetail.lateFeeKept": "Es una cancelación tardía: se retiene de tu reembolso una tarifa de {{amount}}.",
-  "eventDetail.lateFeeCharged": "Es una cancelación tardía: se cobra una tarifa de {{amount}}."
+  "eventDetail.lateFeeCharged": "Es una cancelación tardía: se cobra una tarifa de {{amount}}.",
+  "events.justCome": "Sin inscripción",
+  "eventDetail.justComeTitle": "No hace falta inscribirse",
+  "eventDetail.justComeText": "No hace falta inscribirse en este evento: ven sin más."
 }

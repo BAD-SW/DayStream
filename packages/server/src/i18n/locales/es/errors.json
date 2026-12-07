@@ -1667,5 +1667,7 @@
   "event.cancelFeeInvalid": "Una tarifa por cancelación tardía o por no presentarse debe ser un número entero de céntimos mayor que 0",
   "event.lateCancelHoursInvalid": "Indica desde cuántas horas antes del inicio se aplica la tarifa por cancelación tardía (1 a 720)",
   "eventFees.cannotMarkNoShow": "Solo se puede marcar como no presentado a quien no ha registrado su llegada",
-  "events.messageNeedsSubjectAndText": "Un mensaje necesita un asunto y un texto"
+  "events.messageNeedsSubjectAndText": "Un mensaje necesita un asunto y un texto",
+  "customerEvents.noNeedToRegister": "No hace falta inscribirse en este evento: ven sin más.",
+  "widgetBooking.eventsNotFound": "Estos eventos ya no están disponibles"
 }

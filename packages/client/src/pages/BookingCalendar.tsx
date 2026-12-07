@@ -8,6 +8,7 @@ import { newAppointmentPath, editAppointmentPath } from './AppointmentPage';
 import * as bookingsApi from '../api/bookings';
 import { newEventPath, eventPath } from '../api/events';
 import type { CalendarEvent } from '../api/events';
+import { EventsSnippetButton } from '../components/events/EventsSnippetButton';
 import { CustomerPicker, ServicePicker, OptionChips, ParticipantsField, needsStaff, useBookableServices, useCombos } from '../components/booking/AppointmentWindow';
 import type { AppointmentPrefill, SvcItem } from '../components/booking/AppointmentWindow';
 import { initials } from '../utils/zonedTime';
@@ -624,6 +625,8 @@ export function BookingCalendar() {
           {view === 'month' && seg('mo', monthLayout, [['calendar', t('cal.calendar')], ['grid', t('cal.grid')]], (v) => setMonthLayout(v as any), t('cal.monthLayout'))}
           <button type="button" className="nav" onClick={() => { setDraft(null); openNew({ date: date < zonedParts(new Date(), businessTimezone).date ? undefined : date, serviceId: singleService, locationId: locations.length > 1 ? loc : undefined }); }}>{t('cal.newAppointment')}</button>
           <button type="button" className="nav" onClick={() => { setDraft(null); setChoice(null); openNewEvent({ date: date < zonedParts(new Date(), businessTimezone).date ? undefined : date }); }}>{t('cal.newEvent')}</button>
+          {/* The business's events on its website (spec 51, gap 6, stage 6) */}
+          <EventsSnippetButton className="nav" />
           {/* As on the list: sell without an appointment, and look up past sales */}
           <button type="button" className="nav" onClick={() => navigate('/checkout?new=true')}>{t('cal.newSale')}</button>
           <button type="button" className="nav" onClick={() => navigate('/orders')}>{t('cal.orders')}</button>

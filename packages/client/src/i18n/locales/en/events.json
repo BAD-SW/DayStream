@@ -386,5 +386,15 @@
   "people.paidRefund": "Paid: refund {{amount}}",
   "people.refundToPayment": "To the payment",
   "people.refundAsCredit": "As account credit",
-  "people.noRefund": "No refund"
+  "people.noRefund": "No refund",
+  "snippet.button": "Copy events snippet",
+  "snippet.title": "Copy widget snippet",
+  "snippet.intro": "Paste this button into your website. It opens the booking widget on your upcoming events, where customers register (and pay) as on their own event pages.",
+  "snippet.which": "Events to show",
+  "snippet.all": "All events",
+  "snippet.ourEvents": "Our events",
+  "snippet.copy": "Copy",
+  "snippet.copied": "Copied!",
+  "snippet.close": "Close",
+  "snippet.publishFirst": "Publish the event to use it on your website"
 }

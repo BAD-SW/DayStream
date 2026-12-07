@@ -1667,5 +1667,7 @@
   "event.cancelFeeInvalid": "A late-cancel or no-show fee must be a whole number of cents above 0",
   "event.lateCancelHoursInvalid": "Say from how many hours before the start the late-cancel fee applies (1 to 720)",
   "eventFees.cannotMarkNoShow": "Only someone who has not checked in can be marked a no-show",
-  "events.messageNeedsSubjectAndText": "A message needs a subject and some text"
+  "events.messageNeedsSubjectAndText": "A message needs a subject and some text",
+  "customerEvents.noNeedToRegister": "There is no need to register for this event: just come.",
+  "widgetBooking.eventsNotFound": "These events are no longer available"
 }

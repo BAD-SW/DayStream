@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { newAppointmentPath, editAppointmentPath } from './AppointmentPage';
 import { newEventPath, eventPath, getEvents } from '../api/events';
 import type { Event as ScheduledEvent } from '../api/events';
+import { EventsSnippetButton } from '../components/events/EventsSnippetButton';
 import { addDays, zonedToIso } from '../utils/zonedTime';
 import { useCheckInFormsPrompt } from '../components/forms/useCheckInFormsPrompt';
 import { FormsToCompleteModal } from '../components/forms/FormsToCompleteModal';
@@ -361,6 +362,7 @@ export function Bookings() {
           </div>
           <button style={styles.navBtn} onClick={() => navigate(newAppointmentPath({}, '/bookings/list'))}>{t('bookings.newAppointment')}</button>
           <button style={styles.navBtn} onClick={() => navigate(newEventPath({}, '/bookings/list'))}>{t('bookings.newEvent')}</button>
+          <EventsSnippetButton style={styles.navBtn} />
           <button style={styles.navBtn} onClick={() => navigate('/checkout?new=true')}>{t('bookings.newSale')}</button>
           <button style={styles.navBtn} onClick={() => navigate('/orders')}>{t('bookings.orders')}</button>
         </div>

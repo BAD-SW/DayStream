@@ -21,6 +21,7 @@ import { PurchaseConfirmationStep } from './booking-widget/PurchaseConfirmationS
 import { AppointmentSummary } from './booking-widget/AppointmentSummary';
 import { FlowState, FlowStep, initialFlowState, PACKAGE_STEP_ORDER, PurchaseResult, SERVICE_STEP_ORDER, STEP_LABEL_KEYS } from './booking-widget/types';
 import { sendToParent } from './booking-widget/postMessage';
+import { EventsFlow } from './booking-widget/EventsFlow';
 import './BookingWidget.css';
 
 /** Today on the customer's own computer (the widget does not load the business's time zone). */
@@ -33,6 +34,8 @@ export function BookingWidget() {
   const [params] = useSearchParams();
   const businessId = params.get('business_id') || '';
   const productId = params.get('product_id') || '';
+  // An event snippet (spec 51, gap 6, stage 6): all events, a category's, a repeating event's, or one event.
+  const eventsMode = params.get('action') === 'events' || params.get('action') === 'register';
 
   const [initLoading, setInitLoading] = useState(true);
   const [initError, setInitError] = useState<string | null>(null);
@@ -67,6 +70,7 @@ export function BookingWidget() {
         applyBaseTheme(info.theme?.base_theme);
         applyResolvedTokens(info.theme?.tokens);
         setBusinessInfo(info);
+        if (eventsMode) { sendToParent('daystream:ready'); return; }
 
         const product = await getProductDetail(businessId, productId);
         if (cancelled) return;
@@ -96,7 +100,7 @@ export function BookingWidget() {
   }, []);
 
   useEffect(() => {
-    if (initLoading) return; // wait for the initial 'ready' send so step 1 doesn't race it
+    if (initLoading || eventsMode) return; // wait for the initial 'ready' send so step 1 doesn't race it (events tell their own steps)
     const index = stepOrder.indexOf(step);
     sendToParent('daystream:step_changed', { step: index + 1, stepName: t(STEP_LABEL_KEYS[step], { lng: 'en' }) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -275,6 +279,19 @@ export function BookingWidget() {
 
   if (initLoading) {
     return <div className="dsw-shell" style={{ position: 'relative' }}><PublicLanguageBar languages={businessInfo?.languages} /><div className="dsw-loading">{t('init.loading')}</div></div>;
+  }
+
+  if (eventsMode && businessInfo && !initError) {
+    return (
+      <div className="dsw-shell" style={{ position: 'relative' }}>
+        <PublicLanguageBar languages={businessInfo.languages} />
+        <header className="dsw-header" style={{ paddingRight: '9rem' }}>
+          {businessInfo.logo_url && <img src={businessInfo.logo_url} alt={businessInfo.name} className="dsw-logo" />}
+          <span className="dsw-business-name">{businessInfo.name}</span>
+        </header>
+        <EventsFlow businessId={businessId} businessInfo={businessInfo} target={productId} />
+      </div>
+    );
   }
 
   if (initError || !flow.product) {
