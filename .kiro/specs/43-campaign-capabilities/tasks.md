@@ -2,7 +2,7 @@
 
 ## Overview
 
-Task breakdown to be defined once requirements and design are complete.
+Requirements and design first, with the owner; then the open decisions of design section 10; then the build in the order of design section 11, each part checked live with the owner before the next.
 
 ## Task Status Legend
 
@@ -17,6 +17,57 @@ Task breakdown to be defined once requirements and design are complete.
 ## 1. Requirements & Design
 
 ### 1.1 Discovery
-- [ ] Define campaign types, audiences, and scheduling
-- [ ] Reconcile with Phase 16 (Marketing Automation) and Phase 41 (Email Server)
-- [ ] Document requirements and design
+- [x] ✅ Confirm current state (Phase 16: campaign pages, segments, consent and reachability built; nothing sent, mock adapters, scheduling stub, no unsubscribe, tracking or template editor; sequences without an engine)
+- [x] ✅ The owner's model agreed (7 Dec 2026): Who, When, What, How, and Responses; what Phase 16 built is set aside
+- [x] ✅ Requirements written (requirements.md)
+- [x] ✅ Design written (design.md)
+- [x] ✅ Owner reviewed the requirements and the design (7 Dec 2026)
+
+### 1.2 Open decisions (design section 10)
+- [x] ✅ The language model: switchable, GroqCloud first, Google AI Studio as the fallback; the query re-used for recurring runs
+- [x] ✅ Email connections like card processors (the business's own, or provided by DayStream or the tenant)
+- [x] ✅ Single customers can be added and removed
+- [x] ✅ No shortest interval: the job runs every minute
+- [x] ✅ Email over plain SMTP only
+- [x] ✅ Saved segments are not a criterion (each list is curated from its sentence)
+- [x] ✅ Phase 16 sequences retired
+- [x] ✅ The criteria catalog: design 2.2 at go-live, more fields later
+- [x] ✅ Anyone with Campaigns, for now (one main page, one permission)
+- [x] ✅ Marketing renamed Campaigns, its own module at every level; connections on Settings > Integrations; Leads moved to People
+
+## 2. Sending and providers
+- [ ] Marketing renamed Campaigns: the main menu item and page with tabs (Campaigns, Templates), the module (`module.campaigns`) and the permission (`campaigns:*`); Leads moved to People
+- [ ] Migration: campaigns, templates, versions, runs, deliveries, provider connections, the customer's preferred channel
+- [ ] Providers: email over SMTP (the business's own, or provided by DayStream or the tenant, at platform, tenant and business levels); Settings > Integrations
+- [ ] Sending one delivery; unsubscribe link and header; the public preference page
+- [ ] Tests and live check with the owner
+
+## 3. Templates (What)
+- [ ] Campaign templates with channel and language versions, the editor, placeholders, attachments, channel rules, and a preview of each version with sample data
+- [ ] Test send
+- [ ] Tests and live check with the owner
+
+## 4. Audience (Who)
+- [ ] The criteria catalog, the query builder with its guardrails, the preview with pills and counts by channel
+- [ ] The language model (switchable: GroqCloud, then Google AI Studio): interpreting the sentence, checking its answer, the exchange with the business (questions with choices, answers, pills at each step) until the audience is clear; the stored query re-used for runs; adding and removing single customers
+- [ ] Draft it for me: the "What is this campaign about?" line (required only for a draft), a subject and body per channel and language, changes asked in the business's own words
+- [ ] Tests and live check with the owner
+
+## 5. Schedules (When)
+- [ ] Fixed and recurring runs, the campaign runs job (every minute), pause, resume, switching, the resend rule
+- [ ] Campaigns switched off for a business: recurring campaigns paused and fixed ones held, staying so until the owner resumes, reschedules or sends each one
+- [ ] Tests and live check with the owner
+
+## 6. Results (Responses)
+- [ ] Deliveries and run counts, email open and click tracking, bounces, the results screen
+- [ ] Tests and live check with the owner
+
+## 7. SMS, WhatsApp and post
+- [ ] Twilio for SMS and WhatsApp (with Phase 51 gap 4): sending, status, STOP and opt-outs, WhatsApp template approval, replies into the Inbox
+- [ ] Post: the list and print-ready PDFs
+- [ ] Tests and live check with the owner, and close the phase
+
+---
+
+**Status**: 🟡 In Progress
+**Last Updated**: December 7, 2026

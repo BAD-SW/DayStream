@@ -1,24 +1,31 @@
 # Phase 43: Campaign Capabilities
 
-**Status**: 📋 Planned
-**Dependencies**: Phase 16 (Marketing Automation), Phase 41 (Email Server)
+**Status**: 🟡 In Progress (requirements and design written, for the owner's review)
+**Dependencies**: Phase 16 (Marketing Automation), Phase 41 (Email Server), Phase 44 (Language Support), Phase 46 (People Foundation), Phase 47 (Inbox), Phase 51 gap 20 (modules per business)
 
 ---
 
 ## Documents
 
-- **[requirements.md](./requirements.md)** - Campaign creation, audiences, scheduling, and reporting
-- **[tasks.md](./tasks.md)** - Implementation task breakdown
+- **[requirements.md](./requirements.md)** - Campaigns as Who, When, What, How and Responses, agreed with the owner (7 Dec 2026)
+- **[design.md](./design.md)** - Audience from a plain-English sentence, schedules, campaign templates, channels and providers, responses
+- **[tasks.md](./tasks.md)** - Open decisions, then the build in stages
 
 ---
 
 ## Overview
 
-Campaign Capabilities lets businesses create, target, schedule, and measure outbound marketing campaigns. Builds on Marketing Automation (Phase 16) and depends on production email delivery (Phase 41) for sending.
+A campaign automates a business's outreach to its customers by email, SMS, WhatsApp or post. It is deliberately simple: business owners are not marketing experts, so they describe who they want to reach in a sentence, choose when, write (or have drafted) the message, and DayStream sends it on each customer's channel.
+
+The owner set aside what Phase 16 built for campaigns (7 Dec 2026): this phase is designed from the owner's own model. Phase 16's consent and reachability rules are kept; its campaign pages and sending (which never sent anything) are replaced.
 
 **Core Features**:
-- To be defined during requirements
+- Who: a plain-English sentence turned into known criteria, shown as editable pills with a count and a preview
+- When: fixed (a date and time, or now) or recurring (every N minutes, hours, days, weeks or months), paused and resumed
+- What: campaign templates per channel and language, with placeholders, attachments and a drafted first version
+- How: the customer's preferred channel when the campaign has it, else the campaign's default; the business's own provider accounts
+- Responses: opt-outs, replies into the Inbox, and results
 
 ---
 
-**Last Updated**: October 7, 2026
+**Last Updated**: December 7, 2026

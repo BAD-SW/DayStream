@@ -1,0 +1,252 @@
+# Phase 43: Campaign Capabilities - Design Document
+
+**Date**: December 7, 2026
+**Status**: 🎨 Design Phase (for the owner's review)
+**Dependencies**: Phase 16, Phase 41, Phase 44, Phase 46, Phase 47, Phase 51 (gaps 4 and 20)
+
+---
+
+## Overview
+
+A campaign is Who + When + What + How, with Responses after sending (requirements.md). The business owner fills in the four parts on one campaign page; DayStream works out each run's list, sends each customer the right version on their channel, and collects what comes back.
+
+What Phase 16 built is kept only where it already does the right thing: consent and reachability (`contactability.service.ts`, `mkt_communication_preferences`, `consent.service.ts`). Its campaign tables, pages, mock adapters and stub job are replaced (section 9).
+
+---
+
+## Table of Contents
+
+1. [The campaign](#1-the-campaign)
+2. [Who: from a sentence to a list](#2-who-from-a-sentence-to-a-list)
+3. [When: fixed and recurring runs](#3-when-fixed-and-recurring-runs)
+4. [What: campaign templates](#4-what-campaign-templates)
+5. [How: channels and providers](#5-how-channels-and-providers)
+6. [Responses: opt-outs, replies, results](#6-responses-opt-outs-replies-results)
+7. [Data model](#7-data-model)
+8. [Screens and API](#8-screens-and-api)
+9. [What happens to Phase 16's campaigns](#9-what-happens-to-phase-16s-campaigns)
+10. [Open decisions](#10-open-decisions)
+11. [Build order](#11-build-order)
+
+---
+
+## 1. The campaign
+
+```
+Campaign (one business)
+├── Who      sentence + criteria (JSON) → the list, worked out at each run
+├── When     fixed (send_at | now) or recurring (starts_at, every N unit, ends_at?, resend?)
+├── What     a campaign template: a version per channel, each with a version per language
+├── How      channels used + default channel; each customer's preferred channel decides
+└── Runs     one per send: matched, sent, delivered, failed … and one delivery per customer
+```
+
+Statuses: `draft` → `scheduled` (fixed, waiting) or `active` (recurring) → `paused` ↔ `active`; `completed` (fixed sent, or recurring past its end); `archived`. A draft can be previewed and test-sent; nothing goes to customers before it is scheduled or active.
+
+## 2. Who: from a sentence to a list
+
+### 2.1 The pipeline (owner's design)
+
+```
+"Women who bought a 5-pack and have 1 session left"
+        │
+Step 1  Language model, structured output: only criteria from the catalog (JSON Schema)
+        │   { "gender": "female", "package": { "name": "5-pack", "sessions_left": 1 } }
+Step 1b Check: every criterion known, every value valid; else ask ("What do you mean by VIP?")
+        │   ↺ the exchange (section 2.1b) until every part is matched
+        │
+Step 2  Query builder (DayStream, parameterised SQL) + guardrails it always adds:
+        │   business_id = the business; consent for the customer's channel; reachable on it;
+        │   not archived, merged or anonymised; the resend rule (section 3)
+        │
+Step 3  Preview: "Matched 14 customers" + pills ("Women", "5-pack", "1 session left"),
+            each pill changeable or removable; a preview list; the count by channel
+```
+
+- The model receives the sentence and the catalog (names, types, allowed values), never customer data (requirement 1.7). Its answer is validated against the catalog's JSON Schema; anything outside it is refused.
+- The campaign keeps `audience_prompt` (the sentence), `audience_criteria` (the validated JSON) and `audience_query` (the parameterised query built from it, with its parameters). The model is called only when the sentence is entered or changed; every later preview and every run of a recurring campaign re-uses the stored query (owner, 7 Dec 2026). Pills are the criteria shown in words; changing a pill rebuilds the query from the criteria, without the model.
+- Single customers can be added or removed by hand (`cmp_campaign_members`: `included` or `excluded`), kept for later runs. An added customer still needs consent and reachability on their channel; a removed one stays out until put back.
+
+### 2.1b The exchange with the language model
+
+The business and the language model talk until the audience is clear (owner, 7 Dec 2026: an important part of the product, and a differentiator):
+
+1. The business types the sentence.
+2. The model answers in one structured form: the criteria it could match, and for anything it could not, a question with suggested choices (for example "What do you mean by VIP? Customers who spent over a set amount · Customers with an active membership · Something else").
+3. The criteria understood so far appear as pills at once; the question appears under them.
+4. The business answers by choosing a suggestion or typing; the model is called again with the sentence, the exchange so far and the answer.
+5. Repeat until every part is matched and nothing is asked; then the count and the preview appear, and the business confirms. Only then is the query built and stored.
+
+- The model can only return criteria (from the catalog), questions and suggested choices; anything else in its answer is refused. It never sees customer data, only the sentence, the exchange and the catalog.
+- The exchange (`audience_exchange`: each question, the choices offered and the answer) is kept with the campaign; changing the sentence later starts from it.
+- A long exchange is not cut off, but after a few rounds the screen also offers editing the pills directly.
+
+### 2.1a The language model, switchable
+
+`llm.service.ts` with one interface (`toCriteria(sentence, exchange, catalog)` returning criteria and questions, `draftMessage(brief, channel, language)`) and a provider per adapter: **GroqCloud** first, **Google AI Studio** as the fallback when the first fails or times out (owner, 7 Dec 2026). The providers, their order, models and keys are platform settings (Configuration), so they can be changed without touching campaigns. Every answer is validated against the catalog's JSON Schema whichever provider gave it.
+- The same sentence may also say the channel or topic ("send a WhatsApp message … about an upcoming event"): the model may return `channel` and `topic`, used to suggest the How and the first draft (section 4.4).
+
+### 2.2 The criteria catalog (the go-live list, owner 7 Dec 2026; more fields are added later as needed)
+
+| Group | Criterion | Values |
+|---|---|---|
+| Profile | gender, age (range), birthday (today, this week, this month, in N days), language, customer since (before/after a date or N days), lifecycle stage, tags | from the customer record |
+| Location | city, region / state / province, postcode (or prefix), country | from the customer's address |
+| Visits | last visit (more/less than N days ago, never), number of visits in a period, first visit (N days ago), a service or category booked, staff member seen, upcoming appointment (yes/no) | appointments |
+| Purchases | total spent (in a period), bought a product, service, category, gift card; last purchase (N days ago) | orders |
+| Memberships | has an active membership (any, a plan), membership ends or renews in N days, membership cancelled in a period | memberships |
+| Packages | has a package (any, a package), sessions left (=, ≤ N), package expires in N days | packages |
+| Events | registered for an event or category, attended, on a waiting list | events |
+| Location of service | visited a location of the business | appointments |
+
+"Western New York" style places: the model may return a list of regions or postcodes for a named area; the preview shows the list it chose so the owner can correct it. Only customers with an address can match a location criterion.
+
+### 2.3 The query builder
+
+- One SQL fragment per criterion, parameterised (no text from the model is put into SQL), combined with AND (OR within one criterion's values).
+- Guardrails always added: `c.business_id = $business`, `c.status = 'active'`, and reachability and consent for the channel each customer would receive (section 5.1) through the existing contactability rules, with `purpose = 'marketing'`.
+- Consent is checked again for each customer at the moment their message is sent (requirement 7.1).
+
+## 3. When: fixed and recurring runs
+
+- **Fixed**: `send_at` (business time zone) or now. One run.
+- **Recurring**: `starts_at`, `every_value` + `every_unit` (`minutes`, `hours`, `days`, `weeks`, `months`), optional `ends_at`. `next_run_at` is worked out after each run (months: the same day and time each month).
+- **Resend**: `resend_to_previous` (boolean, recurring only). When false, the list leaves out anyone who has a delivery from this campaign that was sent.
+- **Pause / resume**: paused campaigns are skipped by the job; resuming sets the next run from now.
+- **Switching** fixed ↔ recurring: allowed while not completed; runs and deliveries already made are kept.
+- **Marketing switched off** for the business (Phase 51 gap 20; requirement 7.4): its recurring campaigns are paused automatically (`paused_reason = 'module_off'`) and a fixed campaign due while it is off is held, not sent. When Marketing is switched back on they stay paused or held, shown as "Paused when Marketing was switched off", until the owner resumes, reschedules or sends each one, so nothing goes out unexpectedly. The `campaign_runs` job checks the module before each run as well.
+- **The job** `campaign_runs` (platform job, every minute: a new `every_minute` frequency for the scheduler, owner 7 Dec 2026, so any "every N minutes" is kept): it starts each campaign whose `next_run_at` has come: it runs the stored query (section 2), makes the deliveries, and sends them within each provider's limits. A run that starts late (the server was down) runs once, not once per missed time; a run still sending when the next is due delays the next.
+
+## 4. What: campaign templates
+
+### 4.1 Templates and versions
+
+```
+Campaign template (business)
+└── Channel version: email | sms | whatsapp | post
+    └── Language version: en | es | …   subject (email), body, attachments
+```
+
+- Kept apart from document templates (requirement 3.1), in their own tables and screen, but built from the same parts: the rich text editor (`RichTextEditor`), placeholders, link handling and the business's branding (logo, colours) for email and post.
+- A campaign chooses a template; it uses the channel versions it needs. A template may be shared by several campaigns.
+
+### 4.2 Placeholders
+
+The document-template placeholder machinery, with a campaign catalog: customer (`customer_first_name`, `customer_name`, …), business (`business_name`, address, phone, website), and the campaign's criteria context (`sessions_left`, `package_name`, `membership_name`, `membership_ends`, `last_visit_date`, `next_appointment`, `event_name` …), filled from the row that matched. A placeholder that is empty for a customer disappears with its line, as the check-in link does in event emails.
+
+### 4.3 Channel rules
+
+| Channel | Content | Rules shown in the editor |
+|---|---|---|
+| Email | subject, rich body, images in the body, attachments (PDF, images; a few MB in total) | size; the unsubscribe footer is added automatically |
+| SMS | plain text only | characters and parts counter; "Reply STOP to stop" added automatically |
+| WhatsApp | text, optionally one image or document | must be a template approved by Meta (through the business's Twilio account); only placeholders vary; approval status shown (pending, approved, rejected) |
+| Post | letter or card layout, images | A4 / Letter; the customer's address block in place for window envelopes |
+
+### 4.3a Preview with sample data
+
+As on Business Setup > Templates: each channel and language version has a Preview, filled with each placeholder's sample value (from the campaign placeholder catalog, like the document catalog's `sample`). Email shows the rendered message with branding and the unsubscribe footer; SMS shows the text with its character count and parts and the STOP line; WhatsApp shows the message bubble with its image or document; post shows the printed page (the PDF). A test send (section 8) sends the same preview to the business's own address or number.
+
+### 4.4 The first draft
+
+**Draft it for me** is optional; a business that writes its own message is never asked for anything more (owner, 7 Dec 2026).
+
+- To use it, the business fills in **"What is this campaign about?"** (required only for a draft), for example "20% off any massage until Friday" or "invite them to our open day on 14 March". When the Who sentence already says the purpose ("… about an upcoming event"), the box starts with it for the business to complete.
+- The model receives that line, the audience in words (the pills, never customer data), the channel and language, the business's name and type, and the placeholders it may use; it returns a subject and body for each channel and language the campaign needs, keeping each channel's rules (section 4.3).
+- The business can ask for changes in its own words ("make it shorter", "friendlier", "mention free parking"), and gets a new draft each time, as with the audience exchange (section 2.1b).
+- The draft is a starting point: the business edits it, and it is used only once saved as the template's version.
+
+## 5. How: channels and providers
+
+### 5.1 The channel each customer gets
+
+`preferred_channel` on the customer (new; email, sms, whatsapp, post; empty = none). Each customer gets the campaign on their preferred channel when the campaign has a version for it, else on the campaign's default channel; one channel per customer. Reachability and consent are for that channel, at list time and at send time.
+
+### 5.2 Providers, connected by the business
+
+`msg_provider_connections`, modelled on `pay_processor_connections` and its encrypted secrets (`processor-config.service.ts`): one connection per channel and owner (platform, tenant or business, `owner_level`), with a provider, its settings and its secrets. A business uses its own connection; DayStream (or the tenant) can provide one to a business instead, as with card processors.
+
+| Channel | First provider(s) | Notes |
+|---|---|---|
+| Email | plain SMTP only (owner, 7 Dec 2026): the business's own account (any provider that offers SMTP: Amazon SES, SendGrid, Mailgun, Microsoft 365, Google Workspace), or DayStream's server where DayStream provides it to the business | provided like card processors: owner levels platform, tenant and business, the business using its own, else one provided to it (owner, 7 Dec 2026) |
+| SMS | Twilio (the business's account and number or messaging service) | more providers later behind the same adapter interface |
+| WhatsApp | Twilio (the business's WhatsApp sender, approved templates) | the same Twilio account as SMS and as the Inbox (gap 4) |
+| Post | none: DayStream produces the PDFs | |
+
+The adapter interface (`send`, `status`, `inboundWebhook`) is one per channel; providers plug in behind it, as payment processors do. The connections are set on Settings > Integrations (section 8).
+
+### 5.3 Post
+
+A post run produces the list (CSV) and one PDF (pdfkit, as invoices and signed forms) with one personalised letter or card per customer, ready to print. The deliveries are marked "produced"; the business marks the run "posted" if it wants the date recorded.
+
+## 6. Responses: opt-outs, replies, results
+
+- **Unsubscribe**: every email has a footer link and a `List-Unsubscribe` header (one-click) with a signed, personal token; it opens a public preference page (no sign-in) where the customer stops this channel or all marketing. SMS "STOP" and WhatsApp opt-outs arrive through Twilio's inbound webhook. Each updates `mkt_communication_preferences` through `consent.service.ts` with its source.
+- **Replies**: Twilio inbound messages and replies to campaign emails become Inbox conversations with the customer (Phase 47 / gap 4). Until gap 4 connects Twilio to the Inbox, replies are kept with the delivery and shown on the campaign's results.
+- **Results**: per run and in total: matched, sent, delivered, failed, opened and clicked (email: DayStream's open pixel and link redirect), unsubscribed, bounced (email over plain SMTP: only what the SMTP server refuses at sending; bounce emails arriving later are not read, owner 7 Dec 2026; SMS and WhatsApp: Twilio's status callbacks). Each figure opens the list of customers.
+
+## 7. Data model
+
+New tables, all with `tenant_id` and `business_id`, RLS by tenant (next free migration number):
+
+| Table | Holds |
+|---|---|
+| `cmp_campaigns` | name, status, `audience_prompt`, `audience_exchange` JSONB (questions, choices, answers), `audience_criteria` JSONB, `audience_query` JSONB (SQL and parameters), `schedule_kind` (fixed / recurring), `send_at`, `starts_at`, `every_value`, `every_unit`, `ends_at`, `resend_to_previous`, `next_run_at`, `paused_reason`, `template_id`, `channels` (array), `default_channel`, `created_by`, timestamps |
+| `cmp_templates` | name, status, description, timestamps |
+| `cmp_template_versions` | `template_id`, `channel`, `language`, `subject`, `body`, `attachments` (files in storage), `provider_template_id` and `approval_status` (WhatsApp), timestamps |
+| `cmp_runs` | `campaign_id`, `started_at`, `finished_at`, status, counts (matched, sent, delivered, failed, opened, clicked, unsubscribed, bounced) |
+| `cmp_campaign_members` | `campaign_id`, `customer_id`, `kind` (`included` or `excluded`), `added_by`, timestamps |
+| `cmp_deliveries` | `run_id`, `campaign_id`, `customer_id`, `channel`, `language`, `address`, status (pending, sent, delivered, failed, bounced, produced), `provider_message_id`, `sent_at`, `delivered_at`, `opened_at`, `clicked_at`, `unsubscribed_at`, `error` |
+| `msg_provider_connections` | `owner_level` (platform, tenant, business), `channel`, `provider`, settings, encrypted secrets, status |
+
+`cus_customers` gains `preferred_channel`.
+
+## 8. Screens and API
+
+**One main page, Campaigns** (owner, 7 Dec 2026): everything of the campaign tool is under one menu item, so access is given with one permission. "Marketing" is renamed **Campaigns** everywhere (the menu, the module of Phase 51 gap 20, the permission), because the tool is about reaching customers, not only brand promotion.
+
+- **Campaigns** (`/campaigns`, main menu), with tabs:
+  - **Campaigns**: the list (name, Who in words, When, status, last and next run, results) and New campaign. A campaign's page has four sections in order, with its results below once it has run:
+    1. **Who**: the sentence box, the exchange, the pills, the count and the preview (with adding and removing single customers).
+    2. **When**: Fixed (date and time, or Send now) or Recurring (start, every [N] [unit], optional end, "send again to people who already received it").
+    3. **What**: choose or create a template; the versions the campaign's channels need, with what is missing; Draft it for me; Preview; Send a test.
+    4. **How**: the channels used and the default; how many customers will get each channel.
+    - Actions: Save draft, Schedule / Start, Pause, Resume, Archive.
+  - **Templates**: the campaign templates, each with its channel and language versions, the editor and the preview.
+- **Settings > Integrations** (business): the email (SMTP), SMS and WhatsApp (Twilio) connections, each with a test, beside the Stripe connection (owner, 7 Dec 2026). The Inbox (Phase 51 gap 4) uses the same SMS and WhatsApp connections.
+- **The public preference page** (from the unsubscribe link).
+- **The customer's profile** (People): the preferred channel, with the communication preferences.
+- **Leads**: the Leads tab of today's Marketing page moves to **People**, where leads and customers are already one list (owner, 7 Dec 2026); it follows the People permission, not Campaigns.
+- **The module**: `module.marketing` of Phase 51 gap 20 becomes `module.campaigns` ("Campaigns"), switched on or off at every level like the others; the permission `marketing:*` becomes `campaigns:*`.
+- API under `/api/v1/campaigns` (campaigns, `POST /audience/interpret`, `POST /audience/preview`, runs, results), `/api/v1/campaign-templates`, `/api/v1/messaging-providers`, and public `/api/v1/public/campaign-preferences/:token` and provider webhooks (Twilio status and inbound, email open and click).
+
+## 9. What happens to Phase 16's campaigns
+
+- Kept: consent and preferences, reachability (`contactability.service.ts`), the consent history.
+- Not used: segments (People > Segments). Campaigns do not use saved segments; each list is curated from the campaign's sentence (owner, 7 Dec 2026).
+- Replaced: `mkt_campaigns`, `mkt_campaign_recipients`, `mkt_message_templates`, the campaign pages, `marketing-campaigns.service.ts`, the mock adapters and the `campaign_dispatch` stub. Nothing was ever sent through them; their rows are left in place, no longer shown, and removed in a later clean-up.
+- Retired with the campaigns: sequences (Phase 16's automations); recurring campaigns cover the welcome, birthday and follow-up cases, and anything of value is brought into the new workflow later (owner, 7 Dec 2026).
+
+## 10. Decisions
+
+Taken with the owner (7 Dec 2026):
+
+1. **Language model**: switchable; GroqCloud first, Google AI Studio as the fallback (section 2.1a). Used only to turn the sentence into criteria (and to draft a message); the query built from the criteria is re-used for recurring runs.
+2. **Email for a business**: like card processors: the business enters its own connection, or DayStream (or the tenant) provides one to it (section 5.2).
+3. **Single customers** can be added to and removed from the list (section 2.1).
+4. **Shortest interval**: no 15-minute limit; the job runs every minute (section 3).
+5. **Email over plain SMTP only**; bounces only as refused at sending (section 6).
+7. **Phase 16 sequences**: retired (section 9).
+6. **Saved segments**: not a criterion. Each campaign's list is curated from its own sentence, so a business does not build up many similar saved segments over time.
+8. **The criteria catalog**: the table in section 2.2 is the go-live list; more customer and transaction fields are added later as needed.
+9. **Who may use campaigns**: anyone with Marketing, for now; finer roles may come later.
+
+## 11. Build order
+
+1. Data model, providers (email first: DayStream's server and SMTP), sending one delivery, unsubscribe and the preference page.
+2. Templates: channel and language versions, the editor, placeholders, attachments; test send.
+3. Who: the catalog, the query builder and the preview with pills; then the language model and the draft.
+4. When: fixed and recurring runs, the job, pause and resume, resend rule.
+5. Results: deliveries, open and click tracking, the results screen.
+6. SMS and WhatsApp through Twilio (with gap 4), post PDFs.
+7. Each part checked live with the owner before the next.
