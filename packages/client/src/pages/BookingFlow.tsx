@@ -1,3 +1,4 @@
+import { todayIn } from '../utils/zonedTime';
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +11,7 @@ import type { ServiceVariant, AvailableSlot } from '../api/services';
 import { formatCurrency } from '../utils/currency';
 import { formatDate, formatDateTime, formatTime } from '../utils/format';
 import { formatDuration } from './booking-widget/format';
+import { DateInput } from '../design-system/components/forms/DateInput';
 
 type Step = 'variant' | 'date' | 'slot' | 'staff' | 'confirm' | 'done';
 
@@ -122,8 +124,8 @@ export function BookingFlow() {
       {step === 'date' && (
         <div style={styles.stepContent}>
           <h2 style={styles.subtitle}>{t('flow.selectDate')}</h2>
-          <input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)}
-            min={new Date().toISOString().slice(0, 10)} style={styles.dateInput} />
+          <DateInput value={selectedDate} onChange={(val) => setSelectedDate(val)}
+            min={todayIn()} style={styles.dateInput} />
           <div style={styles.navActions}>
             <Button onClick={() => setStep('variant')}>{t('common:back')}</Button>
             {selectedDate && <Button onClick={() => setStep('slot')}>{t('common:next')}</Button>}

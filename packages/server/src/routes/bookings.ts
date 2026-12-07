@@ -240,6 +240,8 @@ bookingsRouter.get('/calendar', requirePermission('bookings:read'), async (req: 
       staffId: req.query.staff_id as string, resourceId: req.query.resource_id as string,
       serviceIds, status: req.query.status as string,
       locationId: (req.query.location_id as string) || undefined,
+      // The first day of the person's week (0 Sunday, 1 Monday, 6 Saturday); Monday when not given.
+      weekStart: req.query.week_start === '0' ? 0 : req.query.week_start === '6' ? 6 : 1,
     });
     success(res, result);
   } catch (err: any) {

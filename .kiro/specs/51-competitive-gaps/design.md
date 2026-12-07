@@ -39,6 +39,7 @@ Requirements: requirements.md, Requirement 1 (criteria 1-11).
 17. [Starter templates (Requirement 17)](#17-starter-templates-requirement-17)
 18. [Appointment history (Requirement 18)](#18-appointment-history-requirement-18)
 19. [Paying with a membership or package (Requirement 19)](#19-paying-with-a-membership-or-package-requirement-19)
+20. [Features per business, set by the tenant (Requirement 20)](#20-features-per-business-set-by-the-tenant-requirement-20)
 
 ---
 
@@ -507,7 +508,7 @@ The calendar redesign made `/bookings` open the calendar for staff, which hid th
 
 ## 6. Gap 6: Scheduled events (Requirement 6)
 
-Requirements: requirements.md, Requirement 6 (criteria 1-21). An appointment is requested by a customer; an event is started by the business, which sets the time and place and invites customers (owner, 3 Dec 2026). Everything that exists for events today is test data, so tables are changed in place and nothing is converted.
+Requirements: requirements.md, Requirement 6 (criteria 1-22). An appointment is requested by a customer; an event is started by the business, which sets the time and place and invites customers (owner, 3 Dec 2026). Everything that exists for events today is test data, so tables are changed in place and nothing is converted.
 
 ### 6.1 Stages
 
@@ -517,8 +518,8 @@ Each stage is usable on its own and is verified with the owner before the next.
 |-------|----------|----------|
 | 1. Foundation | Events belong to a business; categories; per-event settings (staff, place and resources, capacity, registration, check-in, free or ticket price); events on the Bookings calendar; staff and resource time taken, with clash checks; New Event and the event window; the staff Events pages removed | 3-9, 11-17 (ticket price only) |
 | 2. Repeating | Schedules with several weekdays, sessions made ahead automatically, change or cancel one or later sessions | 10 |
-| 3. Services | The Booking Type replaced by "needs a staff member", resources and "people at the same time"; Group services removed | 1, 2 |
-| 4. Paying | Class passes and packages, membership credits, drop-in at check-in, promo codes | 9 (all ways) |
+| 3. Services | Booking Types kept, each with a short definition; staff needed only when Requires Dedicated Staff is ticked; Max Capacity and the resource's capacity both limit the people booked; open appointments get the room their service uses | 1, 2 |
+| 4. Paying | One registration fee per person in place of ticket tiers; membership plans that include event admission; paying at the door through Checkout; promo codes; no word "ticket" | 9 |
 | 5. Running | Event places in the check-in screens and kiosk; waiting-list offers sent, held and passed on; staff cancellations refunded; late-cancel and no-show rules; confirmations, reminders and change notices | 18-20 |
 | 6. Customers | Events in the booking widget and on the business's website | 21 |
 
@@ -537,7 +538,7 @@ evt_events                       one session: a single event, or one date of a s
     capacity         INTEGER NULL = no limit             (criterion 6; today NOT NULL)
   + registration_required BOOLEAN NOT NULL DEFAULT true  (criterion 7)
   + check_in_required     BOOLEAN NOT NULL DEFAULT true  (criterion 8)
-  + is_free          BOOLEAN NOT NULL DEFAULT true       (criterion 9; false: priced through tiers, and in stage 4 passes and credits)
+  + is_free          BOOLEAN NOT NULL DEFAULT true       (criterion 9; false: a registration fee per person, `fee_cents`, stage 4)
   + headcount        INTEGER NULL                         people counted at an event without registration
   + schedule_id      UUID → evt_schedules                 (stage 2; replaces recurrence_id)
   + occurs_on        DATE                                 the schedule's date this session is for (stage 2)
@@ -554,9 +555,9 @@ evt_event_resources  event_id, resource_id → res_resources      (criterion 5: 
 
 evt_registrations  as today (status, group_size, checked_in_at, order_id, pay_at, hold_expires_at)
   + source           'registered' | 'door'      a person recorded at the door of an event without registration (criterion 7)
-  + benefit_use_id   → pay_benefit_uses          the pass or credit that paid for it (stage 4)
+  + member_enrollment_id → mbr_enrollments      the membership that admitted the member (stage 4)
 
-evt_ticket_tiers   as today; a free event has none
+evt_ticket_tiers   removed in stage 4: one registration fee per person on the event (`fee_cents`)
 
 evt_schedules      (stage 2; replaces evt_recurring_templates)
                    business_id, the event settings to copy (title, category, place, capacity, registration,
@@ -581,8 +582,10 @@ Event times are stored in UTC and shown and repeated in the business's time zone
 One helper, `busyTimes(businessId, from, to)` in a new `services/busy-times.service.ts`, returns every block of time a staff member or resource is taken: confirmed appointments (as the conflict queries in `booking.service.ts` and `availability.service.ts` read them today) and events not cancelled, through `evt_event_staff` and `evt_event_resources`.
 
 - **Appointments** (criterion 14): availability (`getAvailabilityCombinations`) and the booking checks (`checkAndSaveBooking`, the staff and resource conflict queries) use `busyTimes`, so no appointment time is offered or saved over an event's staff or resources.
-- **Events**: saving an event (or a schedule's sessions) checks its staff and resources against `busyTimes` and the location's opening hours. A clash is returned as a warning listing what clashes; staff can save anyway (criterion 14 warns, it does not refuse), and the warning is recorded in the event's history.
+- **Events**: saving an event (or a schedule's sessions) checks its staff and resources against `busyTimes` and the location's opening hours. A clash is returned as a warning listing what clashes; staff can save anyway (criterion 14 warns, it does not refuse), and the warning is recorded in the event's history. Confirmed by the owner (Dec 2026, stage 3 testing): a clash with a resource or staff member stays a warning; staff manage it.
 - An outside event takes its staff's time but no resource.
+- An event that uses a resource takes all of it while it runs, whatever the event's capacity: no appointment can use the resource then (confirmed by the owner, Dec 2026, after the Zumba Class in the Gym case; it is the usual practice of class software, a class blocking its room). Considered and left for later, if businesses ask: an event taking only its capacity's places of a shared space, and releasing unregistered places a set time before the event.
+- Its capacity is limited by that resource (criterion 6): at most what the resource holds, never no limit (the Zumba Class in the Gym takes up to 10). With several resources the limit is the one that holds the most, so a sound system (1) does not cap a class in the Gym. The server refuses a capacity above it or no limit when an event, a repeating event or its later sessions are saved (`assertCapacityFitsResources` in `event.service.ts`); the event window sets the capacity to the resource's when one is chosen, offers no No limit, and says what the resource holds.
 
 ### 6.5 The calendar
 
@@ -609,30 +612,76 @@ One helper, `busyTimes(businessId, from, to)` in a new `services/busy-times.serv
 - A daily job (`event_schedules` in `jobs/job-registry.ts`) makes the sessions up to 12 weeks ahead, in the business's time zone, copying the schedule's settings, staff, resources and ticket tiers, and moves `made_until` forward. Saving a schedule makes its first sessions at once.
 - **This session**: changing or cancelling one session marks it `changed_from_schedule`. **This and later**: changes the schedule from that date (splitting it in two when its earlier sessions differ) and remakes the later sessions that have no registrations; sessions with registrations are changed in place and their people told (the change notice of 6.6).
 - Cancelling a schedule from a date cancels its later sessions, with the refunds of a cancelled event.
+- Built (Dec 2026): `evt_schedules` (migration 204) keeps the settings to copy as `settings` (JSONB), with `staff`, `resource_ids`, `tiers` and the rule; `evt_events` gains `schedule_id`, `occurs_on` and `changed_from_schedule`, one session per schedule and date. Repeat is set in the event window: the saved event becomes the first session (`POST /events/schedules` with `from_event_id`); `POST /events/schedules/preview` lists the sessions of the next 12 weeks with their clash warnings before saving.
+- Sessions start as drafts, as a single event does; Publish, Unpublish, Cancel and Save ask "this session" or "this and later sessions" (`scope`). Publishing "this and later" also makes the schedule's future sessions published; sessions remade by a "this and later" change come as the session changed is (published when it is).
+- A session deleted on its own is never made again. "This and later" splits the schedule when it has earlier sessions (the old one ends the day before; "after N sessions" carries on with those left), moves later sessions nobody registered for to the new days (removing those no longer on the pattern), and changes sessions with people registered in place on their own date, listing those whose time or place changed so their people can be told.
 
 ### 6.8 Services (stage 3)
 
-- `svc_services` gains `needs_staff BOOLEAN NOT NULL DEFAULT true`; `max_capacity` becomes "people at the same time" (default 1); the resources a service needs stay in `svc_resource_requirements` (criterion 1).
-- `booking_type` is removed with its 71 uses on the server and 24 in the client (availability, booking, calendar, widget, catalogue, templates, imports): `resource` is `needs_staff = false` with a required resource; `shared` is a capacity above 1; `group` (a time the business sets) is now an event, so the Group sessions logic in availability goes.
+Owner's direction (Dec 2026, stage 3): the four Booking Types stay, Group included; nothing is replaced. Stage 3 makes the existing settings work as the owner reads them and explains each type.
+
+- **Definitions**, in a help button (?) next to the Booking Type label where it is chosen (Service Details, Add service), in English and Spanish:
+  - **Individual**: one customer at a time with a staff member, for example a massage.
+  - **Shared**: several customers, each with their own booking, at the same time, up to Max Capacity, for example a trainer with up to 3 bookings.
+  - **Group**: one booking for a party of several people, up to Max Capacity, for example a family lesson.
+  - **Resource**: a room or piece of equipment booked on its own, for example access to a gym; set the resource in the service's availability rules.
+  - **Requires Dedicated Staff** (under the definitions): when checked, a staff member is needed and is busy for the whole appointment; unchecked, no staff member is needed for the service.
+- **Staff**: Requires Dedicated Staff ticked means a staff member is needed and is busy for the whole appointment; unticked means no staff member is needed, whatever the type. Availability, the booking checks, the calendar's staff columns and counts, the staff working list and New Appointment decide this from the checkbox instead of from the Resource type (every existing service already matches: Resource services are unticked, the others ticked). The booking checks hold a Shared or Group staff member to this too: their other appointments and events refuse the booking, while the other people of the same session do not (Shared: the same service at the same moment; Group: at the same start time). Before stage 3 the booking checks only did this for Individual services; availability already did it for all.
+- **Resources**: the rooms and equipment named in a service's availability rules, where the owner sets them; the Resources page requirements keep working as they do. Each person takes one place, and a resource's capacity limits every service using it (the Gym holds 10 across Personal Training and Private Gym Access).
+- **People**: Max Capacity limits a service's people at the same time beside its resource's capacity. Today a Resource service's Max Capacity is ignored and only the room counts; it now applies. An Individual service without staff still takes one customer at a time. A new service starts with Requires Dedicated Staff ticked, except a Resource service (Add service and service templates), so a room booked on its own needs no staff unless the business ticks it. One module (services/booking-type-rules.ts) holds these rules for availability, the booking checks and the calendar.
+- **Migration 205**: a Resource service whose Max Capacity is above what its rooms hold is lowered to what they hold (Fire & Ice 4 → 1; nothing more could be booked before); open appointments of a service whose availability rules name one room, with no room recorded, get that room (Personal Training and Private Gym Access appointments booked before the Gym was added). Raising a Max Capacity is the business's choice, so the migration does not do it: Private Gym Access stays at 1 (owner), and Float Therapy was set to 3 in the development data by hand, its Float Tank holding 3.
+- **Not in stage 3**: a service that takes the whole resource (Private Gym Access keeping everyone else out of the Gym); with the existing settings, Private Gym Access takes one Gym place and one booking of it at a time (owner: the existing settings are enough for now). Group issues in the appointment process, to be raised by the owner.
 
 ### 6.9 Paying (stage 4)
 
-- **Class passes and packages**: a package item can name an event category (`pkg_package_items.item_type = 'event'`, `category_id`), so "10 yoga classes" pays for any event in the Yoga category. A membership plan item can do the same (`mbr_plan_items`).
-- `benefits.service.ts` accepts an event registration as a target (`BenefitTarget.itemType = 'event'`), holding a use when the customer registers, using it when the event takes place or the place is paid, and releasing it on a cancellation within the rules (criterion 19).
-- **Drop-in**: checking in someone with nothing paid opens Checkout for the event line, as Take payment does today.
-- **Promo codes** apply to an event line like any other order line.
+Owner's direction (Dec 2026, stage 4): a simple price, one registration fee per person per event; no ticket tiers, no pricing rules, no packages for events, and no word "ticket" anywhere. A paid event is paid with the business's payment methods, or is free for a member whose plan includes event admission. This replaces the class passes, packages and membership credits first planned here.
+
+- **The fee**: `evt_events.fee_cents INTEGER` (cents, per person), required above 0 for a paid event (`is_free = false`) and null for a free one; publishing a paid event needs it. A repeating event's sessions copy it (`evt_schedules.settings`), and "this and later" can change it. The event window's Ticket prices list becomes one **Registration fee** field (the design system's `CurrencyInput`).
+- **Ticket tiers removed**: `evt_ticket_tiers`, `evt_registrations.ticket_tier_id`, the waiting list's tier, `evt_schedules.tiers`, the tier routes (`/:id/tickets`) and `event-tickets.service.ts`, and per-tier quantities; the event's capacity is the only limit. Who may register moves from the tiers to the event (below). Existing tier data is test data: migration 206 sets each paid event's fee from its lowest tier price, then drops the tiers.
+- **Membership admission**: `mbr_plans.includes_event_admission BOOLEAN NOT NULL DEFAULT false`, a checkbox on the membership plan ("Includes event admission"). A customer with an active enrollment in such a plan at the event's business registers for any of its paid events without paying for themselves; there is no limit and no per-event opt-out (owner). The enrollment is kept on the registration (`evt_registrations.member_enrollment_id`) for the history and reports.
+- **What a registration costs**: the fee × its people, less one fee when the member is admitted by their membership (a group of 3 with a member pays 2 fees). One order line (`item_type = 'event'`, unit price the fee, quantity the people charged), paid online when registering, at reception or at Checkout as today; refunds work on that line as they do now. A member registering alone has nothing to pay and is confirmed at once.
+- **At the door**: checking in a registration with its fee unpaid opens Checkout for its event line, as Take payment does today; a member admitted by their membership is just checked in. A person added at the door of a paid event without registration is a registration with its fee to pay.
+- **Promo codes** apply to the event line like any other order line.
+- **Who can register** (owner, Dec 2026): a setting of the event, not of its price: `evt_events.who_can_register` = `everyone` (default), `members` (an active membership at the business, any plan) or `first_time` (no earlier visit or purchase there). It applies to free and paid events alike. In the event window it is the first field of section 3, renamed **Who, when and where**. A customer who may not register is told why and cannot register themselves; staff can still register them. Migration 206 sets it from each event's tiers (`members` or `first_time` when all its tiers had that rule, else `everyone`).
+- **Wording**: "registration fee" in every staff and customer screen, message and email; the event email templates' `ticket` placeholder becomes `fee` (the system templates and their translations).
 
 ### 6.10 Running (stage 5)
 
 - **Check-in**: today's registrations of events with check-in appear in the check-in screens, the kiosk and the customer's phone check-in beside their appointments (criterion 17).
-- **Waiting list**: when a place opens, the next person gets an email and in-app offer and their place is held (a registration `pending` with `hold_expires_at`, the hold length a business setting, default 4 hours). A job passes an offer not taken to the next person. The group size is kept on the waiting-list entry (criterion 18).
-- **Cancellation**: a staff cancellation refunds through the same path as a customer's (`cancelOwnRegistration`, generalised); late-cancel and no-show rules for events (a fee, or keeping the pass or credit) are business settings beside the appointment ones; no-shows are marked by a job after an event with check-in ends, never for events without check-in (criterion 19).
-- **Messages**: confirmation on registering, reminders at the business's Appointment reminders times (Settings → System), and the change and cancellation notices, through the email queue with the event email templates (criterion 20). The `TODO`s in `event-communications.service.ts` are replaced by these.
+- **Build order** (owner, Dec 2026): 5a check-in screens and staff cancellations refunding like a customer's; 5b waiting-list offers; 5b-2 the Reservation Payment Rule, the waiting-list emails and accepting an offer from a link; 5c late-cancel and no-show fees; 5d messages and the jobs at each business's local night. Each part is checked live before the next.
+- **Part 5b-2: payment rule, waiting-list emails and accepting an offer** (owner, Dec 2026; criteria 18, 18a), after 5b and before 5c:
+  - **Reservation Payment Rule** on a paid event: `evt_events.payment_rule` with the service options (`no_card` default, `card_required`, `charge_at_booking`, migration 178's values), beside the registration fee in the event window. The two card rules need the business to take payments online, as for services. The customer no longer chooses online or reception: the rule decides. `no_card`: registered, the fee paid at reception or Checkout. `card_required`: a card is saved when registering (or accepting), the fee paid at reception; the card is the one 5c's fees are charged to. `charge_at_booking`: the fee charged when registering; staff registering someone take it at Checkout at once. A member admitted by their membership is never charged.
+  - **Waiting list and money** (owner): joining the waiting list never charges or takes a card. The rule applies only when the person accepts an offer.
+  - **Accepting from a link**: the offer email carries a personal link (as the check-in link: long, random, valid only while the offer lasts; `apt_check_in_qr_codes.code_type = 'waitlist_offer'` with the entry). It opens a public page with the event, the people, the fee and until when the place is held, and one action following the rule: Accept (pay at reception); Accept with a card (saved, not charged); Pay and accept; or Accept with nothing to pay (a free place or a member admitted). "No thanks" gives the place to the next person. Accepting registers them as taking the offer in the app does.
+  - **Templates** (Business Setup → Templates, each with a starter and the event placeholders): **Event Waiting List Joined** (waiting, not registered, their position), **Event Waiting-List Offer** (held until when, with an `{{offer_link}}` Accept placeholder), **Event Waiting List Closed** (no place came free).
+  - **Paid events always register and check in** (owner, Dec 2026): a paid event always has registration and check-in (the switches are locked on, migration 211 set existing paid events); a free event may have both, either or neither. In the event window Price is section 5, before Places and registration (6), as Paid or Free decides what section 6 offers. In who's coming, Check in on a place with its fee still to pay opens Checkout, and paying checks the person in (`evt_registrations.check_in_on_payment`); a smaller **Pay now** takes the fee without checking in (paying before the day), on trial with the owner. A place still to pay shows one badge, To pay.
+  - **Closing**: when an event starts, the entries still waiting or offered are closed (`expired`) and those people get Event Waiting List Closed, once. Done by the waiting-list job.
+- **Waiting list** (criterion 18): when a place opens on a **paid** event, the next person gets an email and in-app offer and their place is held by their waiting-list entry (`status = 'notified'` until `expires_at`; live offers count against the capacity like registrations, so nobody else can take the places). The next people in line are offered in turn while their whole group fits; a group that does not fit stops the line. The hold is set on the event (`evt_events.offer_hold_hours`, default 4) and never runs past the event's start. They take it by paying online or choosing to pay at reception; a member admitted by their membership is confirmed when they accept. A job passes an offer not taken to the next person. On a **free** event the next person is given the place at once (confirmed) and told, with no step to accept. The group size is kept on the waiting-list entry.
+- **Fees on the event** (owner, Dec 2026: like a service variant's no-show fee, so a business applies them to some events and not others) (criterion 19): `evt_events.late_cancel_fee_cents` with `late_cancel_hours` (from how many hours before the start it applies), and `evt_events.no_show_fee_cents`; fixed amounts, both optional (null: none), set in the event window with the design system's `CurrencyInput`. A repeating event's sessions copy them, and "this and later" changes them. There is no business-level default; the hidden `svc_cancellation_policies` table is not used for events.
+  - **Late cancellation** (within `late_cancel_hours` of the start): a paid registration is refunded less the late-cancel fee (never more than was paid); one with nothing paid gets a "Late-Cancel Fee" order, charged to the customer's saved card or left open to collect, as the appointment no-show fee is.
+  - **No-show**: a job marks the people not checked in as no-shows after an event with check-in ends, never for an event without check-in. A person who paid up front is only marked: they are not charged again and nothing is refunded (owner). The no-show fee applies only to a person who paid nothing up front (a free event, or a fee still to pay at reception): staff charge or waive it for each person from who's coming, as with an appointment's No-show (a "No-Show Fee" order, to the saved card or left open). Example: fee $50, late-cancel fee $20: a late cancellation is refunded $30; a no-show who paid the $50 keeps no refund and pays nothing more.
+  - **Members** admitted by their membership are never charged either fee (owner); a registration admitted by a membership has neither fee, for the people with them too.
+  - **Paid events only** (owner, Dec 2026; migration 213): a free event has neither fee (the fields are hidden). The no-show fee only for a paid event whose Reservation Payment Rule is "Taken but not charged for reservation", so a no-show paid nothing up front and their card is held. The late-cancel fee only with a rule that takes a card ("Taken but not charged" or "Charged at reservation"; migration 214): "Not required for reservation" has no way to charge it, so the fees are hidden with that rule. Nobody is a no-show before the event ends (they may arrive late); charging is always staff's decision.
+  - **As built** (migration 212): a refund keeps the late-cancel fee with `refundOrderLines({ keepCents })` (the event line returned, refunded less the fee, the order left partly refunded); a fee charged is an order with one fee line (`item_type = 'no_show_fee'`, "Late-Cancel Fee" or "No-Show Fee", no tax, 4600), to the card held for the place or the default card, else open. Staff cancelling see the fee and choose Apply or Waive; a business cancelling an event refunds in full; after a date, time or place change no fee applies. **No-show as for an appointment** (owner, Dec 2026; migration 215 removed the no-show job): nobody is marked automatically. Each person in who's coming has Check in, Cancel and, once the event has ended and they did not check in, No-show. No-show opens the appointment's fee choice (the fee and the card it would go to; charge it or not) and marks them; an unpaid order of the place is voided. The fee is offered only when it applies (a paid event holding a card, nothing paid up front, not a member admitted). The fields are in section 5 (Price), the no-show fee only while check-in is on.
+- **Staff cancellation**: refunds through the same path as a customer's (`cancelOwnRegistration`, generalised). As with appointments, staff decide whether the late-cancel fee applies: they see what it would keep (or charge) and apply it or waive it, the waived case being a full refund.
+- **The same buttons as an appointment** (owner, Dec 2026: consistency, so the same-looking buttons do the same thing): each person in who's coming who has not checked in has exactly the Bookings list's appointment buttons, the shared `ActionBtn` with the same text and rules: **Check-in** (on an event with check-in; opens Checkout first when the fee is unpaid), **Cancel** (cancelled straight away; the late-cancel fee applies as an appointment's cancellation policy does, the refund where the business set it) and **No-show** (any time, red with "More than 15 minutes late" from 15 minutes after the start; the same No-show window, `NoShowModal`, with the fee choice). Pay now, Copy check-in link and Transfer were removed with their routes (`/registrations/:rid/self-link`, `/registrations/:rid/transfer`, `/registrations/:rid/cancel-preview`); the check-in link goes in the event emails (part 5d).
+- **Messages** (part 5d, as built; criterion 20): every event email goes through the email queue with an event email template (a business template, else the system starter, else the plain email), and none for an event without registration (`queueEventEmail` returns early).
+  - Confirmation, place reserved and cancelled: queued where the registration changes, as before. The confirmation, place-reserved and reminder emails carry the personal check-in link on an event with check-in (`{{check_in_link}}`, added to the starters by migration 216); on an event without check-in the line holding the link is left out of the email.
+  - Reminders: the `event_reminders` job (every 15 minutes, `runEventReminders`) sends an Event Reminder at each of the hosting business's Appointment reminders times (Settings → System, `reminderHoursFor`). Each time is sent once (`evt_registrations.reminded_hours`, marked before sending); several times due at once give one email; a time already past when the person registered is not sent (as an appointment booked late); someone who switched reminders off gets none (`canContact(..., { reminder: true })`); people already checked in are skipped.
+  - Staff messages and change notices: the Messages panel and the change notice after a new date, time or place call `sendAdHoc`, which queues an Event Message (`{{message_subject}}`, `{{message_body}}`, written as text with line breaks kept) to each confirmed or pending registration and keeps the record with how many it went to (`evt_communications.recipient_count`). The route needs a subject and a message. Event Message is covered by the transactional switch, as an appointment's reschedule.
+  - The unfinished messages in `event-communications.service.ts` (confirmation, reminder, preparation, follow-up, cancellation notice with `TODO`s) were removed; nothing called them.
+- **Job timing** (part 5d): `event_schedules` runs hourly; with `nightly`, each schedule is done once a night on the first run from 02:00 in its business's time zone (`evt_schedules.nightly_run_on` holds that local date; a run that fails is tried the next hour). The waiting-list offers and reminders jobs run every 15 minutes, which needs no local timing.
 
 ### 6.11 Customers (stage 6)
-
-- The customer's event pages read events by business, with the new place, capacity and price settings.
-- The booking widget gains an Events step listing the business's upcoming events by category, and the website gains an events block for its pages (criterion 21).
+- **Agreed with the owner (Dec 2026)**: consistent across all offerings. An event gets the same "Copy widget snippet" button as a service, package or membership; the business pastes it into its own website and it opens the DayStream booking widget. That is the website part of criterion 21: the CMS pages are not shown publicly by DayStream, so there is no CMS events block. Retail products stay in-person only (gap 7, 15 Nov 2026), so they get no snippet.
+- **Customer's event pages**: already read events by business with the new place, capacity, free or paid and waiting list. An event without registration shows "No need to register, just come" and no Register button, and the server refuses a customer's registration for it (`NO_REGISTRATION`). The event's payment rule was missing from what the page receives; it is now sent, so the page asks for a card when the rule takes one. The registration panel (`EventRegisterPanel`) is shared by the customer's event page and the widget: the same wording, rules and buttons, each reaching the server through its own API client.
+- **Snippets** (the same `<button data-daystream-product="…" data-daystream-action="…">` as the other offerings, copied by `CopyWidgetSnippetButton`):
+  - In the event window, beside the title: `data-daystream-product="<event id>" data-daystream-action="register"`. For a session of a repeating event the id is the schedule's, and the widget lists its upcoming sessions (a single session's button would stop working once it has passed).
+  - On the Bookings list and calendar beside New Event ("Copy events snippet", a small window to choose and copy): all events (`data-daystream-product="events"`) or one category (`data-daystream-product="<category id>"`), `data-daystream-action="events"`.
+  - `daystream-widget.js` needs no change: it already passes the product id and action to `/booking-widget`.
+- **Public widget routes** (`/api/v1/widget`, the same business checks as the other widget routes, no sign-in to look): `GET /business/:business_id/events?category_id=&schedule_id=` lists the business's published upcoming events (date, time, place, category, price, places left, whether registration is needed); `GET /business/:business_id/events/:event_id` gives one event as a visitor sees it (fee, payment rule, tax, cancellation terms). Only that business's published events are shown; a draft, cancelled or past event is not found.
+- **Registering from the widget**: signed in (the widget's existing sign-in and customer details steps, which make the customer record at the business), then the same registration as the customer's event page: who may register, the number of people, the payment rule (pay online now, hold a card, or pay at reception), member admission, and the waiting list when full. The server calls the existing registration code, not a copy of it; the confirmation and other event emails go as from the customer's page.
+- **Widget steps for events**: Events (the list, grouped by category, with category chips for all events; skipped when the snippet is for one event) → Event (date, place, places left, price; "just come" with no button when there is no registration) → Sign in → Your details → Register (the shared panel: number of people, totals with tax, the payment rule's card or online payment, the waiting list when full, a place offered from it) → Confirmation (registered, place reserved to pay at reception, or on the waiting list).
 
 ### 6.12 Build order for stage 1
 
@@ -929,8 +978,8 @@ Added to the shared catalog with their placeholders and samples, and to the send
 | Key | Label | Placeholders (besides business and customer) |
 |-----|-------|------|
 | `booking.reschedule` | Appointment Rescheduled | service, previous date and time, new date and time, staff, booking reference, add to calendar, check-in link |
-| `event.registration_confirmed` | Event Registration | event, when, location, ticket, booking reference |
-| `event.registration_reserved` | Event Place Reserved | event, when, location, ticket, booking reference, amount to pay |
+| `event.registration_confirmed` | Event Registration | event, when, location, fee (was ticket; spec 51 gap 6 stage 4), booking reference |
+| `event.registration_reserved` | Event Place Reserved | event, when, location, fee (was ticket; spec 51 gap 6 stage 4), booking reference, amount to pay |
 | `event.registration_cancelled` | Event Registration Cancelled | event, when, booking reference, refund |
 | `customer.task_reminder` | Task Reminder | task, task details, due date |
 
@@ -1116,3 +1165,73 @@ CREATE TABLE pay_benefit_uses (
 3. New Appointment price box with the choice; payment step and quote follow it.
 4. Checkout: benefit per line, change, used on completion; refund releases.
 5. Receipt lines; verification live with the owner.
+
+## 20. Features per business, set by the tenant (Requirement 20)
+
+Agreed with the owner on 6 Dec 2026. A module is used by a business only when four levels have it on; each level gives only what it has.
+
+### 20.1 The modules
+
+| Key | Module | Menu items | Also hides (for the business and its customers) |
+|---|---|---|---|
+| `module.inbox` | Inbox | Inbox; the customer's Messages | Settings > Inbox; the unread count |
+| `module.schedule` | Schedule | Schedule | |
+| `module.accounting` | Accounting | Accounting (books, invoices, accounts payable, payroll pages) | Reports: the Accounting category and Payroll summary |
+| `module.marketing` | Marketing | Marketing | Setting up campaigns and automations (those already scheduled keep sending, as what is in force carries on); the Marketing reports |
+| `module.website` | Website | Website (CMS) | |
+| `module.time_clock` | Time clock | Time Clock, Timesheets, My Hours | The Clock PIN on Profile; the Timesheet report |
+| `module.community` | Community | Community (staff and customers) | |
+| `module.services` | Services | Offerings > Services | New appointments for services (staff and widget), service snippets |
+| `module.products` | Products | Offerings > Products | Products at Checkout, the Inventory reports, purchase orders |
+| `module.memberships` | Memberships | Offerings > Memberships | Selling memberships, the membership widget snippet, the Memberships reports |
+| `module.packages` | Packages | Offerings > Packages | Selling packages, the package widget snippet |
+| `module.promotions` | Promotions | Offerings > Promotions | Setting up promotions (those already running keep applying, codes included) |
+
+Always shown: Dashboard, People, Bookings, Offerings (its page, with the tabs in use), Reports, Business Setup, Settings. The exact pages, server routes and Checkout parts each module hides are listed with the build and checked one by one.
+
+### 20.2 Data model (migration 217)
+
+- `sys_feature_flags` gains `kind` (`module` or `flag`, default `flag`), `label`, `parent_key` (`offerings` for the Offerings tabs, else null) and `display_order`. The twelve modules are added as `kind = 'module'`, on for the platform except Community.
+- The platform level is `sys_feature_flags.enabled`.
+- The tenant level is `sys_feature_flag_overrides` (one row per tenant and module; `enabled` = given), with `updated_by` and `updated_at` added. For a module, no row means not given (a module never falls back to the platform setting).
+- The business level is a new table `sys_business_modules`: `id`, `tenant_id`, `business_id`, `flag_id`, `granted` (given by the tenant), `in_use` (the owner's choice, true when given), `updated_by`, `created_at`, `updated_at`; unique `(business_id, flag_id)`; RLS by `tenant_id`.
+- Today's tenants and businesses: every module except Community is given to every tenant and every business and in use, so nothing changes for them. New tenants and businesses get no rows, so no switchable module until given.
+- The flags replaced by modules (`feature.memberships`, `feature.packages`, `feature.community`) are removed; the other flags stay on Feature Flags as technical switches.
+
+### 20.3 The rule
+
+- Available to a business: platform on, given to its tenant, and given to the business.
+- In use: available and `in_use`.
+- Taking a module away at a level changes no row below it: the lower levels' choices are kept and come back when the module is given back.
+- A level can only give what it has: the server refuses giving a tenant a module that is off for the platform, and a business one its tenant does not have.
+
+### 20.4 Service and API
+
+`modules.service.ts`: the module list, what a business has and uses (cached briefly, cleared on every change), the setters for each level, the Apply lists (set exactly the ticked tenants or businesses, in one transaction) and what carries on when a module is switched off (counts per module, for example active memberships, packages with sessions left, promotion codes in force). Every change is written to the audit trail.
+
+Routes (`/api/v1/modules`, `tenantContext` on all):
+- `GET /mine?business_id=`: the modules in use for the active business (any signed-in user of it, customers included).
+- System administrator (`*:*`): `GET /platform` (modules, platform state, how many tenants have each); `PUT /platform/:key`; `GET /platform/:key/tenants` (every tenant: name, country, status, has it); `PUT /platform/:key/tenants` (`tenant_ids`, the exact list); `GET` and `PUT /tenants/:tenantId` (one tenant).
+- Tenant (tenant persona, `settings:*`): `GET /tenant` (modules given to the tenant, how many businesses have each); `GET` and `PUT /tenant/:key/businesses`; `GET` and `PUT /businesses/:businessId` (one business of the tenant).
+- Business (`settings:*`, `business_id` required): `GET /business` (modules given, in use, and what would carry on); `PUT /business/:key` (`in_use`).
+
+Refusing new use: one `requireModules()` middleware in front of the API (`middleware/require-module.ts`), for each module's own routers (for example `/v1/inbox`, `/v1/schedule`, `/v1/marketing`, `/v1/cms`, `/v1/clock`, `/v1/community`, `/v1/merchandise`, `/v1/memberships`, `/v1/packages`, `/v1/promotions`), answering 403 `MODULE_OFF` with the module's name for the business of the request. Only changes are refused (POST, PUT, PATCH, DELETE); reads stay open and the screens hide them. Also refused: a new appointment without Services (`POST /v1/bookings`), a product, membership or package line at Checkout, and booking, buying a package or a membership in the widget (whose product list and snippets leave out what is not in use). Allowed, as they wind down or use what is in force: cancelling, pausing, resuming a membership and changing its card; using a package's sessions; receiving, billing and closing a purchase order; unsubscribing and delivery reports; a live website's forms; shared tax categories. Jobs (renewals, posting to the books) are not routes and carry on. In tests the checks are off unless a test switches them on (`setModuleChecks`), because tests make businesses without modules.
+
+### 20.5 Screens
+
+- **Configuration > Feature Flags** (system): the modules first (the Offerings tabs under Offerings), each with its platform switch and an **Apply** button; the technical flags below, as today.
+- **Apply list** (one shared window for tenants and for businesses, `ApplyModal`): ticked where the module is given; search (for tenants by name, alias or territory, which stands in for the country or region: tenants have no country field); a status filter; Select all and Unselect all for the rows shown; Save asks "Switch on for N, off for M?" first.
+- **Tenants > a tenant's window**, new **Features** tab: each module with a switch (given or not); a module off for the platform is shown greyed with the reason.
+- **Tenant Settings** (`/admin/tenant-settings`), new **Features** tab: the modules the tenant has, how many of its businesses have each, and **Apply** (businesses).
+- **Businesses > a business's window**, new **Features** tab: each module the tenant has, with a switch (given or not).
+- **Settings** (`/settings`), new **Features** tab: the modules the business has been given, each with an on/off switch; switching one off first says what will carry on.
+- The client loads `/modules/mine` with the user and again when the active business changes; the menu, the dashboard, the Offerings tabs, Checkout, the customer's pages and the widget use it. A system administrator or tenant viewing a business sees what that business sees.
+
+### 20.6 Build order
+
+1. Migration and the modules service, with tests of the rule.
+2. Routes, the audit trail and `requireModule` on the module routers.
+3. Feature Flags with Apply; the tenant's Features tab.
+4. Tenant Settings > Features with Apply; the business window's Features tab.
+5. Settings > Features; menus, dashboard, Offerings tabs, Checkout, customer pages and widget following the modules in use.
+6. Verification live with the owner.

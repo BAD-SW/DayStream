@@ -4,6 +4,7 @@ import { Table, applyTableFilters } from '../design-system/components/data/Table
 import type { TableFilters } from '../design-system/components/data/Table';
 import { formatCurrency } from '../utils/currency';
 import * as payApi from '../api/payments';
+import { formatDateTime } from '../utils/format';
 
 /**
  * PlatformBillingActivity — the billing-run reporting: a date-ranged list of
@@ -103,7 +104,7 @@ export function PlatformBillingActivity() {
               activeRowId={openRunId}
               clientSort
               columns={[
-                { key: 'startedAt', header: 'Started', sortable: true, filter: 'date' as const, render: (v: string) => (v ? new Date(v).toLocaleString() : '—') },
+                { key: 'startedAt', header: 'Started', sortable: true, filter: 'date' as const, render: (v: string) => (v ? formatDateTime(v) : '—') },
                 { key: 'status', header: 'Status', sortable: true, render: (v: string) => <span style={{ color: v === 'success' ? 'var(--color-success, #17794A)' : v === 'failed' ? 'var(--color-error, #C4291C)' : 'var(--color-text)' }}>{v}</span> },
                 { key: 'newCharges', header: 'New', align: 'right' as const, sortable: true, filter: 'number' as const, filterValue: (r: payApi.PlatformBillingRun) => r.summary?.newCharges ?? '', render: (_: any, r: payApi.PlatformBillingRun) => r.summary?.newCharges ?? '—' },
                 { key: 'settled', header: 'Set.', align: 'right' as const, sortable: true, filter: 'number' as const, filterValue: (r: payApi.PlatformBillingRun) => r.summary?.settled ?? '', render: (_: any, r: payApi.PlatformBillingRun) => r.summary?.settled ?? '—' },

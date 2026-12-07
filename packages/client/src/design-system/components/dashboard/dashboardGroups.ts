@@ -43,7 +43,7 @@ export const DASHBOARD_GROUPS: DashboardGroupConfig[] = [
     icon: TagIcon,
     // 'events' and 'community' only appear once their feature flags are on and
     // getVisibleModules includes them — no code change needed when that happens.
-    moduleIds: ['marketing', 'offerings', 'website', 'events', 'community'],
+    moduleIds: ['marketing', 'offerings', 'website', 'community'],
   },
   {
     id: 'admin',

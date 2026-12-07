@@ -2,7 +2,7 @@
 
 ## Overview
 
-One section per requirement, each worked as confirm, specify, build, verify. The tasks came from Phase 51 (gaps 8, 9, 12 and 13) with their progress and notes (owner, 3 Dec 2026).
+One section per requirement, each worked as confirm, specify, build, verify. The tasks came from Phase 51 (gaps 8, 9, 12 and 13, owner, 3 Dec 2026; gap 10, owner, 6 Dec 2026) with their progress and notes.
 
 ## Task Status Legend
 
@@ -38,7 +38,15 @@ One section per requirement, each worked as confirm, specify, build, verify. The
 - [ ] Build
 - [ ] Verify live and close with the owner
 
+## 5. Payroll payout (Requirement 5, formerly Phase 51 gap 10)
+- [x] ✅ Confirm current state (6 Dec 2026: pay runs work out gross, deductions and net, tips included, and post wages owed to Payroll Payable; tax profiles, tables and W-2 / 1099 records are US-only data; no payslips, staff bank details, payment, "paid" step or filing; nothing for Spain)
+- [ ] Decide with the owner: build (payslips, bank payment file, paid step, export for the accountant) or a payroll provider, and which countries first (for Spain: DayStream works out IRPF and Social Security, or records what the gestoría works out)
+- [ ] Agree requirements
+- [ ] Design
+- [ ] Build
+- [ ] Verify live and close with the owner
+
 ---
 
 **Status**: 📋 Planned
-**Last Updated**: December 3, 2026
+**Last Updated**: December 6, 2026

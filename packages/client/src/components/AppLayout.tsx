@@ -5,6 +5,7 @@ import { useContextManager, getPermissionsFromRole } from '../context/ContextMan
 import { useBusinessSettings } from '../context/BusinessSettingsContext';
 import { getVisibleModules } from '../design-system/components/dashboard/moduleRegistry';
 import { AppShell, NavIconName, ShellNavGroup, ShellNavItem } from './AppShell';
+import { useModules } from '../context/ModulesContext';
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -54,7 +55,7 @@ type GroupDef = { label: string; ids: string[] };
 /** Sidebar groups per context level (THE-7 / THE-11); labels are nav translation keys. Unlisted modules fall into a final unlabelled group. */
 const NAV_GROUPS: Record<'business' | 'tenant' | 'system', GroupDef[]> = {
   business: [
-    { label: 'sidebar.group.daily_work', ids: ['dashboard', 'inbox', 'customers', 'appointments', 'schedule', 'events'] },
+    { label: 'sidebar.group.daily_work', ids: ['dashboard', 'inbox', 'customers', 'appointments', 'schedule'] },
     { label: 'sidebar.group.business', ids: ['offerings', 'accounting', 'reports', 'marketing', 'community'] },
     { label: 'sidebar.group.admin', ids: ['business', 'website', 'business-settings', 'clock', 'timesheets', 'my-hours'] },
   ],
@@ -72,13 +73,15 @@ const NAV_GROUPS: Record<'business' | 'tenant' | 'system', GroupDef[]> = {
 
 export function AppLayout({ children }: AppLayoutProps) {
   const { user, featureFlags } = useAuth();
+  // The modules the business in view uses (spec 51, gap 20).
+  const { modules: modulesInUse } = useModules();
   const { persona, activeContext } = useContextManager();
 
   // Get modules visible to this user for the sidebar, scoped to the active context level
   // (not just the raw JWT persona) so a system admin who has switched into a business
   // context sees business-level modules rather than system admin modules.
   const permissions = user ? getPermissionsFromRole(user.role) : [];
-  const baseModules = getVisibleModules(persona, permissions, featureFlags, activeContext.contextLevel);
+  const baseModules = getVisibleModules(persona, permissions, featureFlags, activeContext.contextLevel, modulesInUse);
 
   // Get scheduling mode from shared context
   const { settings: businessSettings } = useBusinessSettings();

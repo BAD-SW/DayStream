@@ -1,16 +1,23 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { newAppointmentPath, editAppointmentPath } from './AppointmentPage';
+import { newEventPath, eventPath, getEvents } from '../api/events';
+import type { Event as ScheduledEvent } from '../api/events';
+import { EventsSnippetButton } from '../components/events/EventsSnippetButton';
+import { addDays, zonedToIso } from '../utils/zonedTime';
 import { useCheckInFormsPrompt } from '../components/forms/useCheckInFormsPrompt';
 import { FormsToCompleteModal } from '../components/forms/FormsToCompleteModal';
 import { Table } from '../design-system/components/data/Table';
 import type { TableFilters } from '../design-system/components/data/Table';
 import { Badge } from '../design-system/components/data/Badge';
+import { Icon } from '../design-system/components/icons/Icon';
 import { ConfirmDialog } from '../design-system/components/feedback/ConfirmDialog';
 import { NoShowModal } from '../components/booking/NoShowFee';
+import { ActionBtn, LATE_MINUTES } from '../components/booking/ActionBtn';
 import { formatCurrency } from '../utils/currency';
 import { formatDateTime, formatTime } from '../utils/format';
+import { DateInput } from '../design-system/components/forms/DateInput';
 import * as bookingsApi from '../api/bookings';
 import type { Booking } from '../api/bookings';
 import { useContextManager } from '../context/ContextManager';
@@ -18,6 +25,51 @@ import { useContextManager } from '../context/ContextManager';
 const STATUS_VARIANTS: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutral'> = {
   pending: 'neutral', confirmed: 'info', checked_in: 'success', in_progress: 'warning', completed: 'success', cancelled: 'error', no_show: 'error',
 };
+const EVENT_STATUS_VARIANTS: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutral'> = {
+  draft: 'neutral', published: 'info', completed: 'success', cancelled: 'error',
+};
+
+/**
+ * A line of the staff list: an appointment, or one of the business's events beside them (spec 51,
+ * gap 6, criterion 22). An event line has no check-in, cancel or no-show buttons; clicking it opens the
+ * event. Its fields under the appointment column keys let the table sort both kinds together.
+ */
+type AppointmentRow = Booking & { kind: 'appointment' };
+interface EventRow {
+  kind: 'event'; id: string; event: ScheduledEvent;
+  booking_reference: string; customer_first_name: string; service_name: string; start_time: string; status: string; staff_first_name: string;
+}
+type ListRow = AppointmentRow | EventRow;
+type Show = 'both' | 'appointments' | 'events';
+
+function eventRow(e: ScheduledEvent): EventRow {
+  return {
+    kind: 'event', id: e.id, event: e, booking_reference: '', customer_first_name: '', service_name: e.title,
+    start_time: e.start_time, status: e.status, staff_first_name: e.staff.map((s) => s.name || '').join(', '),
+  };
+}
+
+/**
+ * Whether an event passes the list's column filters: the dates and the staff apply to events too;
+ * a filter on what only appointments have (reference, customer, service, status) leaves events out.
+ */
+export function eventMatchesFilters(e: ScheduledEvent, filters: TableFilters, timezone: string): boolean {
+  for (const key of ['booking_reference', 'customer_first_name', 'service_name', 'status']) {
+    const f = filters[key];
+    if (f && ((f.values && f.values.length > 0) || f.contains)) return false;
+  }
+  const staff = filters.staff_first_name;
+  if (staff?.values && staff.values.length > 0) {
+    const ids = e.staff.map((s) => s.user_id);
+    if (!(ids.some((id) => staff.values!.includes(id)) || (ids.length === 0 && staff.values.includes('')))) return false;
+  }
+  const when = filters.start_time;
+  if (when && (when.from || when.to)) {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(e.start_time));
+    if ((when.from && day < when.from) || (when.to && day > when.to)) return false;
+  }
+  return true;
+}
 
 export function Bookings() {
   const { t } = useTranslation('portal');
@@ -53,6 +105,9 @@ export function Bookings() {
   // Forms to complete for a waiting customer, in a window over this page.
   const [formsFor, setFormsFor] = useState<bookingsApi.WaitingEntry | null>(null);
   const [overrideFor, setOverrideFor] = useState<{ booking: Booking; reason: string } | null>(null);
+  // The business's events in the same days, shown with the appointments unless only one kind is chosen.
+  const [events, setEvents] = useState<ScheduledEvent[]>([]);
+  const [show, setShow] = useState<Show>('both');
 
   const businessId = localStorage.getItem('business_id') || '';
 
@@ -115,6 +170,20 @@ export function Bookings() {
 
   useEffect(() => { fetchBookings(); }, [fetchBookings]);
 
+  // Events in the chosen days (all of them when no days are chosen), in the business's time zone.
+  const fetchEvents = useCallback(async () => {
+    if (!businessId || isCustomer || !rangeReady) return;
+    try {
+      const result = await getEvents({
+        from: dateFrom ? zonedToIso(dateFrom, '00:00', businessTimezone) : undefined,
+        to: dateTo ? zonedToIso(addDays(dateTo, 1), '00:00', businessTimezone) : undefined,
+        limit: 200,
+      });
+      setEvents(result.data);
+    } catch { /* the list keeps the events it has */ }
+  }, [businessId, isCustomer, rangeReady, dateFrom, dateTo, businessTimezone]);
+  useEffect(() => { fetchEvents(); }, [fetchEvents]);
+
   // The list refreshes itself, so a customer who checked in on their own phone or at the kiosk shows
   // as checked in here without anyone pressing anything. Only the first page is replaced, and only
   // when staff have not scrolled for more, so nobody loses their place in a long list.
@@ -148,10 +217,10 @@ export function Bookings() {
   }, [businessId, isCustomer]);
   useEffect(() => {
     fetchWaiting();
-    const refresh = window.setInterval(() => { if (!document.hidden) { fetchWaiting(); refreshQuietly(); } }, 10000);
+    const refresh = window.setInterval(() => { if (!document.hidden) { fetchWaiting(); refreshQuietly(); fetchEvents(); } }, 10000);
     const tick = window.setInterval(() => setNow(Date.now()), 30000);
     return () => { window.clearInterval(refresh); window.clearInterval(tick); };
-  }, [fetchWaiting, refreshQuietly]);
+  }, [fetchWaiting, refreshQuietly, fetchEvents]);
 
   const filterOptions = useCallback(async (key: string) => {
     const values = await bookingsApi.getBookingColumnValues(businessId, key, tableFilters);
@@ -207,13 +276,35 @@ export function Bookings() {
     const mins = Math.max(0, Math.floor((now - new Date(since).getTime()) / 60000));
     return mins < 1 ? t('bookings.waited.justArrived') : mins < 60 ? t('bookings.waited.minutes', { n: mins }) : t('bookings.waited.hours', { h: Math.floor(mins / 60), m: mins % 60 });
   };
+  // Appointments and events together, newest first as the appointments come. While more appointments
+  // are still to load, events older than the last one loaded wait for them, so the order stays right.
+  const rows = useMemo<ListRow[]>(() => {
+    const appointments: ListRow[] = show === 'events' ? [] : bookings.map((b) => ({ ...b, kind: 'appointment' as const }));
+    if (isCustomer || show === 'appointments') return appointments;
+    const more = bookings.length < total;
+    const oldest = bookings.length ? bookings[bookings.length - 1].start_time : null;
+    const shown = events
+      .filter((e) => eventMatchesFilters(e, tableFilters, businessTimezone))
+      .filter((e) => show === 'events' || !more || !oldest || e.start_time >= oldest)
+      .map(eventRow);
+    return [...appointments, ...shown].sort((a, b) => b.start_time.localeCompare(a.start_time));
+  }, [bookings, events, show, total, tableFilters, businessTimezone, isCustomer]);
+
+  const eventPlaces = (e: ScheduledEvent) => !e.registration_required
+    ? (e.headcount !== null ? t('bookings.event.headcount', { count: e.headcount }) : t('bookings.event.noRegistration'))
+    : e.capacity === null ? t('bookings.event.registeredNoLimit', { count: e.registered }) : t('bookings.event.registered', { count: e.registered, capacity: e.capacity });
+
   const allColumns = [
-    { key: 'booking_reference', header: t('bookings.col.ref'), width: '120px', sortable: true },
+    { key: 'booking_reference', header: t('bookings.col.ref'), width: '120px', sortable: true,
+      render: (v: string, row: ListRow) => (row.kind === 'event' ? <Badge variant="info">{t('bookings.event.tag')}</Badge> : v) },
     {
       key: 'customer_first_name', header: t('bookings.col.customer'), sortable: true,
-      render: (_: any, row: Booking) => row.customer_first_name ? `${row.customer_first_name} ${row.customer_last_name}` : (row as any).walk_in_name || t('bookings.walkIn'),
+      render: (_: unknown, row: ListRow) => row.kind === 'event' ? <span style={styles.eventMeta}>{eventPlaces(row.event)}</span>
+        : row.customer_first_name ? `${row.customer_first_name} ${row.customer_last_name}` : row.walk_in_name || t('bookings.walkIn'),
     },
-    { key: 'service_name', header: t('bookings.col.service'), sortable: true, render: (v: string, row: Booking) => (row.addon_names
+    { key: 'service_name', header: t('bookings.col.service'), sortable: true, render: (v: string, row: ListRow) => (row.kind === 'event'
+      ? <span>{v}{row.event.schedule_id && <span role="img" aria-label={t('bookings.event.repeats')} title={t('bookings.event.repeats')} style={styles.repeatMark}><Icon name="Repeat" size="sm" /></span>}{row.event.category_name && <span style={styles.eventMeta}> · {row.event.category_name}</span>}</span>
+      : row.addon_names
       // with add-ons: a plus after the service; the add-ons show on hover and to screen readers
       ? <span title={t('bookings.addOnsTitle', { names: row.addon_names })} aria-label={t('bookings.addOnsAria', { service: v, names: row.addon_names })}>{v} +</span>
       : v) },
@@ -223,15 +314,19 @@ export function Bookings() {
     },
     {
       key: 'status', header: t('bookings.col.status'), sortable: true,
-      render: (val: string) => <Badge variant={STATUS_VARIANTS[val] || 'neutral'}>{t(`bookings.status.${val}`, { defaultValue: val.replace('_', ' ') })}</Badge>,
+      render: (val: string, row: ListRow) => row.kind === 'event'
+        ? <Badge variant={EVENT_STATUS_VARIANTS[val] || 'neutral'}>{t(`bookings.event.status.${val}`, { defaultValue: val })}</Badge>
+        : <Badge variant={STATUS_VARIANTS[val] || 'neutral'}>{t(`bookings.status.${val}`, { defaultValue: val.replace('_', ' ') })}</Badge>,
     },
     {
       key: 'staff_first_name', header: t('bookings.col.staff'), sortable: true,
-      render: (_: any, row: Booking) => row.staff_first_name ? `${row.staff_first_name} ${row.staff_last_name}` : '—',
+      render: (_: unknown, row: ListRow) => row.kind === 'event' ? (row.staff_first_name || '—')
+        : row.staff_first_name ? `${row.staff_first_name} ${row.staff_last_name}` : '—',
     },
     {
       key: 'actions', header: '', filter: false as const,
-      render: (_: any, row: Booking) => (
+      // An event line has no buttons: it is opened to review or change it.
+      render: (_: unknown, row: ListRow) => row.kind === 'event' ? null : (
         <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
           {row.status === 'pending' && <ActionBtn label={t('common:confirm')} onClick={() => handleAction('confirm', row)} />}
           {row.status === 'confirmed' && <ActionBtn label={t('bookings.action.checkIn')} onClick={() => handleAction('check-in', row)} />}
@@ -246,7 +341,7 @@ export function Bookings() {
   ];
   const customerActions = {
     key: 'actions', header: '', filter: false as const,
-    render: (_: any, row: Booking) => customerMayCancel(row)
+    render: (_: unknown, row: ListRow) => row.kind === 'appointment' && customerMayCancel(row)
       ? <ActionBtn label={t('common:cancel')} onClick={() => setToCancel(row)} />
       : null,
   };
@@ -266,6 +361,8 @@ export function Bookings() {
             <button type="button" aria-pressed={true} style={{ ...styles.segBtn, background: 'var(--color-primary)', color: 'var(--color-primary-contrast)', cursor: 'default' }}>{t('bookings.list')}</button>
           </div>
           <button style={styles.navBtn} onClick={() => navigate(newAppointmentPath({}, '/bookings/list'))}>{t('bookings.newAppointment')}</button>
+          <button style={styles.navBtn} onClick={() => navigate(newEventPath({}, '/bookings/list'))}>{t('bookings.newEvent')}</button>
+          <EventsSnippetButton style={styles.navBtn} />
           <button style={styles.navBtn} onClick={() => navigate('/checkout?new=true')}>{t('bookings.newSale')}</button>
           <button style={styles.navBtn} onClick={() => navigate('/orders')}>{t('bookings.orders')}</button>
         </div>
@@ -302,7 +399,7 @@ export function Bookings() {
                     <span style={styles.waitMeta}>{w.staff_name ? t('bookings.waiting.withStaff', { service: w.service_name, staff: w.staff_name }) : w.service_name}</span>
                   </div>
                   <div style={styles.waitTags}>
-                    <span style={styles.waitTime} title={t('bookings.waiting.checkedInAt', { time: formatTime(w.checked_in_at, businessTimezone, { hour: '2-digit' }) })}>
+                    <span style={styles.waitTime} title={t('bookings.waiting.checkedInAt', { time: formatTime(w.checked_in_at, businessTimezone) })}>
                       {t('bookings.waiting.waiting', { time: waitedFor(w.checked_in_at) })}
                     </span>
                     {w.forms_outstanding > 0 && w.customer_id && (
@@ -332,20 +429,29 @@ export function Bookings() {
             <h2 id="appointments-title" style={styles.paneTitle}>{t('bookings.title.staff')}</h2>
             <div style={styles.range}>
               <label style={styles.rangeLabel}>{t('bookings.range.from')}
-                <input type="date" style={styles.dateInput} value={dateFrom} max={dateTo || undefined} onChange={(e) => setDateFrom(e.target.value)} />
+                <DateInput style={styles.dateInput} value={dateFrom} max={dateTo || undefined} onChange={(v) => setDateFrom(v)} />
               </label>
               <label style={styles.rangeLabel}>{t('bookings.range.to')}
-                <input type="date" style={styles.dateInput} value={dateTo} min={dateFrom || undefined} onChange={(e) => setDateTo(e.target.value)} />
+                <DateInput style={styles.dateInput} value={dateTo} min={dateFrom || undefined} onChange={(v) => setDateTo(v)} />
               </label>
               <button type="button" style={styles.actionBtn} onClick={() => {
                 const d = new Intl.DateTimeFormat('en-CA', { timeZone: businessTimezone }).format(new Date());
                 setDateFrom(d); setDateTo(d);
               }}>{t('bookings.range.today')}</button>
               <button type="button" style={styles.actionBtn} onClick={() => { setDateFrom(''); setDateTo(''); }}>{t('bookings.range.allDates')}</button>
+              <div role="group" aria-label={t('bookings.show.label')} style={styles.seg}>
+                {(['both', 'appointments', 'events'] as const).map((v) => (
+                  <button key={v} type="button" aria-pressed={show === v} onClick={() => setShow(v)}
+                    style={show === v ? { ...styles.segBtn, background: 'var(--color-primary)', color: 'var(--color-primary-contrast)' } : styles.segBtn}>
+                    {t(`bookings.show.${v}`)}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}
-      <Table columns={columns} data={bookings} loading={loading} emptyMessage={t('bookings.empty')} mobileCardMode clientSort onRowClick={isCustomer ? undefined : (row) => navigate(editAppointmentPath(row.id, '/bookings/list'))}
+      <Table columns={columns} data={rows} loading={loading} emptyMessage={t('bookings.empty')} mobileCardMode clientSort
+        onRowClick={isCustomer ? undefined : (row) => navigate(row.kind === 'event' ? eventPath(row.id, '/bookings/list') : editAppointmentPath(row.id, '/bookings/list'))}
         filters={tableFilters} onFiltersChange={setTableFilters} filterOptions={filterOptions}
         onLoadMore={loadMore} hasMore={bookings.length < total} loadingMore={loadingMore} />
       </section>
@@ -391,17 +497,6 @@ export function Bookings() {
 }
 
 /** A confirmed customer who is this many minutes past their start time and not checked in. */
-const LATE_MINUTES = 15;
-
-function ActionBtn({ label, onClick, danger }: { label: string; onClick: () => void; danger?: boolean }) {
-  const { t } = useTranslation('portal');
-  return (
-    <button onClick={(e) => { e.stopPropagation(); onClick(); }} style={danger ? { ...styles.actionBtn, ...styles.lateBtn } : styles.actionBtn}
-      title={danger ? t('bookings.lateTitle', { n: LATE_MINUTES }) : undefined}>
-      {label}
-    </button>
-  );
-}
 
 const styles: Record<string, React.CSSProperties> = {
   page: { padding: 'var(--space-lg)', maxWidth: '1200px', margin: '0 auto' },
@@ -413,12 +508,10 @@ const styles: Record<string, React.CSSProperties> = {
   navBtn: { display: 'inline-flex', alignItems: 'center', background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--button-radius)', height: 'var(--button-height-sm)', padding: '0 var(--space-md)', color: 'var(--color-text)', cursor: 'pointer', fontFamily: 'var(--font-family)', fontSize: 'var(--font-size-sm)', fontWeight: 'var(--button-font-weight)' as any, whiteSpace: 'nowrap' },
   seg: { display: 'inline-flex', border: '1px solid var(--color-border)', borderRadius: 'var(--button-radius)', overflow: 'hidden', background: 'var(--color-surface)' },
   segBtn: { display: 'inline-flex', alignItems: 'center', background: 'var(--color-surface)', border: 0, height: 'calc(var(--button-height-sm) - 2px)', padding: '0 var(--space-md)', fontSize: 'var(--font-size-sm)', fontWeight: 'var(--button-font-weight)' as any, color: 'var(--color-text)', cursor: 'pointer', fontFamily: 'var(--font-family)' },
-  actionBtn: { background: 'none', border: '1px solid var(--color-border)', borderRadius: 'var(--button-radius)', padding: '2px 8px', fontSize: 'var(--font-size-xs)', color: 'var(--color-text-secondary)', cursor: 'pointer', fontFamily: 'var(--font-family)', minHeight: 'var(--button-height-sm)' },
   // Both panes keep a useful depth even when empty (the waiting list scrolls inside its own limit).
   waitPane: { minHeight: '260px' },
   apptPane: { minHeight: '420px' },
   // Filled red with light text, like the design system's destructive button.
-  lateBtn: { background: 'var(--color-error)', color: 'var(--color-text-inverse)', borderColor: 'var(--color-error)', fontWeight: 700 },
   formsBtn: { background: 'var(--color-warning-bg)', border: '1px solid var(--color-warning)', borderRadius: 'var(--radius-full)', padding: '2px 10px', fontSize: 'var(--font-size-xs)', fontWeight: 600, color: 'var(--color-text)', cursor: 'pointer', fontFamily: 'var(--font-family)' },
   pane: { border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-surface)', padding: 'var(--space-md)', marginBottom: 'var(--space-lg)' },
   paneHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-md)', flexWrap: 'wrap', marginBottom: 'var(--space-sm)' },
@@ -433,6 +526,8 @@ const styles: Record<string, React.CSSProperties> = {
   range: { display: 'flex', alignItems: 'flex-end', gap: 'var(--space-sm)', flexWrap: 'wrap' },
   rangeLabel: { display: 'flex', flexDirection: 'column', gap: '2px', fontSize: 'var(--font-size-xs)', color: 'var(--color-text-secondary)' },
   dateInput: { background: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '6px 10px', color: 'var(--color-text)', fontFamily: 'var(--font-family)', fontSize: 'var(--font-size-sm)' },
+  eventMeta: { color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)' },
+  repeatMark: { display: 'inline-flex', verticalAlign: 'middle', marginLeft: 'var(--space-xs)', color: 'var(--color-text-secondary)' },
   policy: { margin: '0 0 var(--space-md)', fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' },
   empty: { color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-sm)', textAlign: 'center', padding: 'var(--space-lg)' },
   modalOverlay: { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 },

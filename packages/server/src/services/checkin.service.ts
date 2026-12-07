@@ -53,7 +53,7 @@ const digitsOf = (s: string) => String(s || '').replace(/\D/g, '');
  * The SQL condition that matches a customer (alias `c`) by the phone number or email address given,
  * adding its values to `params`. Null when neither is usable. Never matches on a name.
  */
-function contactMatch(input: { phone?: string; email?: string }, params: any[]): string | null {
+export function contactMatch(input: { phone?: string; email?: string }, params: any[]): string | null {
   const phone = digitsOf(input.phone || '');
   const email = String(input.email || '').trim().toLowerCase();
   const hasPhone = phone.length >= 7;

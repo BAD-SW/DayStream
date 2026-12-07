@@ -95,10 +95,11 @@ export async function applyTemplate(businessId: string, businessType: string, us
     if (nameCheck.length > 0) continue; // Skip existing
 
     const { rows: svcRows } = await adminPool.query(
-      `INSERT INTO svc_services (business_id, category_id, name, slug, description, short_description, booking_type, default_duration, status, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9)
+      // A Resource service needs no staff member (Requires Dedicated Staff unticked; spec 51 gap 6 stage 3).
+      `INSERT INTO svc_services (business_id, category_id, name, slug, description, short_description, booking_type, default_duration, status, created_by, requires_dedicated_staff)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)
        RETURNING id`,
-      [businessId, categoryId, template.name, candidate, template.description, template.short_description, template.booking_type, template.default_duration, userId],
+      [businessId, categoryId, template.name, candidate, template.description, template.short_description, template.booking_type, template.default_duration, userId, template.booking_type !== 'resource'],
     );
 
     const serviceId = svcRows[0].id;

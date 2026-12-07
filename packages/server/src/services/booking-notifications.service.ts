@@ -357,6 +357,8 @@ const TRANSACTIONAL_TYPES: ReadonlySet<string> = new Set([
   'payment.receipt', 'charge.succeeded', 'invoice.paid', 'payment.refund_confirmation',
   'customer.task_reminder',
   'event.registration_confirmed', 'event.registration_reserved', 'event.registration_cancelled',
+  // A message staff send about an event (such as a change of date, time or place), as an appointment's reschedule.
+  'event.message',
 ]);
 
 export async function processNotificationQueue(): Promise<{ sent: number; failed: number }> {
@@ -467,6 +469,8 @@ export async function processNotificationQueue(): Promise<{ sent: number; failed
 const TEMPLATE_OR_PLAIN: ReadonlySet<string> = new Set([
   'booking.reminder', 'booking.reschedule', 'customer.task_reminder',
   'event.registration_confirmed', 'event.registration_reserved', 'event.registration_cancelled',
+  'event.waitlist_joined', 'event.waitlist_offer', 'event.waitlist_closed',
+  'event.reminder', 'event.message',
 ]);
 
 async function sendEmail(notification: any): Promise<void> {
@@ -577,10 +581,21 @@ function renderDefaultEmail(type: string, data: Record<string, unknown>, languag
     'event.registration_confirmed': 'title.eventConfirmed',
     'event.registration_reserved': 'title.eventReserved',
     'event.registration_cancelled': 'title.eventCancelled',
+    'event.waitlist_offer': 'title.eventOffer',
+    'event.waitlist_joined': 'title.eventWaitlistJoined',
+    'event.waitlist_closed': 'title.eventWaitlistClosed',
+    'event.reminder': 'title.eventReminder',
+    'event.message': 'title.eventMessage',
   };
-  const subject = t(titleKey[type] ?? 'title.notification');
+  // A staff message about an event has the subject staff wrote.
+  const subject = type === 'event.message' && typeof data.message_subject === 'string' && data.message_subject.trim()
+    ? data.message_subject.trim() : t(titleKey[type] ?? 'title.notification');
   const name = esc((data.customer_name as string) || '').split(' ')[0];
   const lines: string[] = [`<p>${name ? esc(t('greeting', { name })) : esc(t('greetingNoName'))}</p>`, `<p>${esc(subject)}.</p>`];
+  // What staff wrote, as written (line breaks kept), in place of the title line.
+  if (typeof data.message_body === 'string' && data.message_body.trim()) {
+    lines[1] = `<p>${esc(data.message_body.trim()).replace(/\r?\n/g, '<br>')}</p>`;
+  }
   const field = (label: string, value: string) => lines.push(`<p>${esc(t(label, { value }))}</p>`);
   if (data.service_name) field('service', String(data.service_name));
   if (data.start_time) { const w = when(data.start_time); if (w) field('when', w); }
@@ -596,9 +611,16 @@ function renderDefaultEmail(type: string, data: Record<string, unknown>, languag
   if (data.event_title) field('event', String(data.event_title));
   if (data.when_text) field('when', String(data.when_text));
   if (data.location) field('where', String(data.location));
-  if (data.ticket_text) field('ticket', String(data.ticket_text));
+  if (data.fee_text) field('fee', String(data.fee_text));
   if (data.amount_text) lines.push(`<p>${esc(data.amount_text)}</p>`);
   if (data.refund_text) lines.push(`<p>${esc(data.refund_text)}</p>`);
+  // A waiting-list offer (spec 51, gap 6, stage 5b): until when the place is held, and where to take it.
+  if (data.message_text) lines.push(`<p>${esc(data.message_text)}</p>`);
+  if (data.fee_text && data.offer_text) field('fee', String(data.fee_text));
+  if (data.offer_text) lines.push(`<p>${esc(data.offer_text)}</p>`);
+  if (typeof data.offer_link === 'string' && /^https?:\/\//.test(data.offer_link)) {
+    lines.push(`<p><a href="${esc(data.offer_link)}">${esc(data.offer_link)}</a></p>`);
+  }
   const html = lines.join('\n');
   const text = lines.map((l) => l.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')).join('\n');
   return { subject, html, text };

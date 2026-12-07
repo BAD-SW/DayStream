@@ -1,4 +1,5 @@
 import { FormField } from './FormField';
+import { DateInput } from './DateInput';
 
 interface DatePickerProps {
   label: string;
@@ -16,12 +17,11 @@ interface DatePickerProps {
 export function DatePicker({ label, name, value, onChange, error, helperText, required, disabled, min, max }: DatePickerProps) {
   return (
     <FormField label={label} name={name} error={error} helperText={helperText} required={required}>
-      <input
+      <DateInput
         id={name}
         name={name}
-        type="date"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={onChange}
         required={required}
         disabled={disabled}
         min={min}

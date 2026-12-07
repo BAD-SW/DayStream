@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { Trans, useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import i18n, { currentLocale } from '../../../i18n';
+import { weekStart, weekdayOrder } from '../../../utils/displayFormats';
+import { parseDate, showDate } from '../forms/DateInput';
 import { formatDay, formatDate, formatNumber } from '../../../utils/format';
 import { formatCurrency, getCurrencySymbol } from '../../../utils/currency';
 import './TableFilters.css';
@@ -214,17 +216,14 @@ const toDay = (t: number) => dayOf(t)!;
 const fromDay = (d: string) => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).getTime(); };
 const monthStart = (t: number, add = 0) => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth() + add, 1).getTime(); };
 const showDay = (d: string) => formatDay(d, { day: '2-digit', month: 'short', year: 'numeric' });
-/** Two-letter weekday headings, Monday first, in the language shown. */
-const weekdayHeadings = (): string[] => Array.from({ length: 7 }, (_, i) => {
-  const name = new Intl.DateTimeFormat(currentLocale(), { weekday: 'short' }).format(new Date(2024, 0, 1 + i)).slice(0, 2);
+/** Two-letter weekday headings, starting on the person's first day of the week, in the language shown. */
+const weekdayHeadings = (): string[] => weekdayOrder().map((dow) => {
+  const name = new Intl.DateTimeFormat(currentLocale(), { weekday: 'short' }).format(new Date(2024, 0, 7 + dow)).slice(0, 2);
   return name.charAt(0).toLocaleUpperCase(currentLocale()) + name.slice(1);
 });
-const dmy = (d: string) => { const [y, m, dd] = d.split('-'); return `${dd}/${m}/${y}`; };
-const parseDmy = (s: string): string | null => {
-  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s.trim()); if (!m) return null;
-  const t = new Date(+m[3], +m[2] - 1, +m[1]); return t.getMonth() === +m[2] - 1 ? toDay(t.getTime()) : null;
-};
-
+/** A day written in the person's date order, and read back the same way. */
+const dmy = (d: string) => showDate(d);
+const parseDmy = (s: string): string | null => parseDate(s);
 export function DateFilter({ anchor, title, current, countFor, onApply, onClose }: {
   anchor: HTMLElement; title: string; current?: ColumnFilter;
   /** How many rows a range would match, when the table can tell (rows it holds). */
@@ -265,7 +264,7 @@ export function DateFilter({ anchor, title, current, countFor, onApply, onClose 
   const summary = !from ? t('tableFilter.anyDate') : preset ? t(preset) : (end && end !== from ? t('tableFilter.range', { from: showDay(from), to: showDay(end) }) : showDay(from));
 
   const month = (start: number, side: 'left' | 'right') => {
-    const d0 = new Date(start); const blanks = (d0.getDay() + 6) % 7; const n = new Date(d0.getFullYear(), d0.getMonth() + 1, 0).getDate();
+    const d0 = new Date(start); const blanks = (d0.getDay() - weekStart() + 7) % 7; const n = new Date(d0.getFullYear(), d0.getMonth() + 1, 0).getDate();
     const cells: ReactNode[] = [];
     for (let i = 0; i < blanks; i++) cells.push(<span key={`b${i}`} />);
     for (let i = 1; i <= n; i++) {
@@ -305,11 +304,11 @@ export function DateFilter({ anchor, title, current, countFor, onApply, onClose 
         <div style={{ flex: '1 1 380px', minWidth: 0, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
             <label style={pop.fld}>{t('tableFilter.from')}
-              <input style={{ ...pop.input, ...(bad === 'from' ? pop.inputBad : {}) }} placeholder={t('tableFilter.dateFormat')} value={typedFrom}
+              <input style={{ ...pop.input, ...(bad === 'from' ? pop.inputBad : {}) }} placeholder={showDate(toDay(today))} value={typedFrom}
                 onChange={(e) => setTypedFrom(e.target.value)} onBlur={(e) => typed('from', e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') typed('from', (e.target as HTMLInputElement).value); }} />
             </label>
             <label style={pop.fld}>{t('tableFilter.to')}
-              <input style={{ ...pop.input, ...(bad === 'to' ? pop.inputBad : {}) }} placeholder={t('tableFilter.dateFormat')} value={typedTo}
+              <input style={{ ...pop.input, ...(bad === 'to' ? pop.inputBad : {}) }} placeholder={showDate(toDay(today))} value={typedTo}
                 onChange={(e) => setTypedTo(e.target.value)} onBlur={(e) => typed('to', e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') typed('to', (e.target as HTMLInputElement).value); }} />
             </label>
           </div>

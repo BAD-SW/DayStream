@@ -1,5 +1,6 @@
 import { requiredResourceAlternatives, loadMaintenance, underMaintenance, loadResourceHours, resourceOpen, endOfDayMinutes } from './required-resources.service';
 import { peakParticipants } from './session-capacity';
+import { serviceRules } from './booking-type-rules';
 import { localSlotMinutes } from '../utils/business-time';
 import { adminPool } from '../db/pool';
 
@@ -167,7 +168,10 @@ export async function getAvailabilityCombinations(query: AvailabilityQuery): Pro
     eligibleStaff = allBusinessStaff;
   }
 
-  const needsStaff = bookingType !== 'resource';
+  // What the Booking Type and settings mean (spec 51, gap 6, stage 3): a staff member only when Requires
+  // Dedicated Staff is ticked; Shared, Group and Resource services take up to Max Capacity people.
+  const rules = serviceRules(service);
+  const needsStaff = rules.needsStaff;
   if (needsStaff && eligibleStaff.length === 0) return { timezone: businessTimezone, slots: [] };
 
   // 5. Calculate date boundaries
@@ -228,6 +232,28 @@ export async function getAvailabilityCombinations(query: AvailabilityQuery): Pro
     );
     for (const r of resources) {
       resourceCapacities.set(r.id, r.capacity || 1);
+    }
+  }
+
+  // 7c. Events take the time of their staff and resources (spec 51, gap 6, criterion 14): they join the
+  // lists above as time taken, an event taking the whole of a resource.
+  {
+    const { eventBlocks } = await import('./busy-times.service');
+    const blocks = await eventBlocks({
+      from: new Date(dateFrom).toISOString(), to: new Date(dateTo + 'T23:59:59Z').toISOString(),
+      staffIds, resourceIds: ruleResourceIds,
+    });
+    for (const b of blocks) {
+      for (const userId of b.user_ids) {
+        if (staffIds.includes(userId)) {
+          existingBookings.push({ staff_id: userId, service_id: null, participant_count: 1, start_time: b.start_time, end_time: b.end_time, buffer_before: 0, buffer_after: 0 });
+        }
+      }
+      for (const resId of b.resource_ids) {
+        if (ruleResourceIds.includes(resId)) {
+          resourceBookings.push({ resource_id: resId, start_time: b.start_time, end_time: b.end_time, participant_count: Number.MAX_SAFE_INTEGER });
+        }
+      }
     }
   }
 
@@ -341,17 +367,22 @@ export async function getAvailabilityCombinations(query: AvailabilityQuery): Pro
         // A shared or group session takes several bookings at the same start time. People
         // already in it do not make the provider busy for the next person; they use up places.
         // (Such a session used to disappear from the slots as soon as it had its first booking.)
-        const isSession = bookingType === 'shared' || bookingType === 'group';
-        // Shared rooms (CAL-17): sessions can start at any time; places = people in the room at the
+        // A Resource service's Max Capacity limits its people at the same time too, beside its room (stage 3).
+        const isSession = rules.limitsPeople;
+        // Shared rooms (CAL-17) and Resource services: bookings can start at any time; places = people at the
         // same moment during this slot. Group sessions: bookings at the same start time.
-        const inThisSession = (bk: any) => bk.service_id === service.id && (bookingType === 'shared'
+        const overlaps = rules.overlaps;
+        const inThisSession = (bk: any) => bk.service_id === service.id && (overlaps
           ? new Date(bk.start_time).getTime() < slotEnd.getTime() && new Date(bk.end_time).getTime() > slotStart.getTime()
           : new Date(bk.start_time).getTime() === slotStart.getTime());
-        const sessionTaken = !isSession ? 0 : bookingType === 'shared'
+        const sessionTaken = !isSession ? 0 : overlaps
           ? peakParticipants(existingBookings.filter(inThisSession), slotStart, slotEnd)
           : existingBookings.filter(inThisSession).reduce((sum: number, bk: any) => sum + (bk.participant_count || 1), 0);
         if (isSession && sessionTaken >= capacity) continue;
-        const bookingsForStaffCheck = isSession ? existingBookings.filter((bk: any) => !inThisSession(bk)) : existingBookings;
+        // People in the same Shared or Group session do not make its staff member busy for the next person;
+        // a staff member attending a Resource service is busy for the whole appointment.
+        const sharedStaff = rules.sharedStaff;
+        const bookingsForStaffCheck = sharedStaff ? existingBookings.filter((bk: any) => !inThisSession(bk)) : existingBookings;
 
         // Determine available staff for this slot (check conflicts, working hours, etc.)
         const availableStaffForSlot = needsStaff
@@ -360,7 +391,7 @@ export async function getAvailabilityCombinations(query: AvailabilityQuery): Pro
               bookingsForStaffCheck, activeHolds, dayOfWeek, currentDateStr,
               schedulingMode, staffWorkingData, staffOverrides,
               locationHours, locationHourOverrides,
-              service.requires_dedicated_staff !== false,
+              true, // a staff member who is needed is busy for the whole appointment
               businessTimezone,
             )
           : windowEligibleStaff;
@@ -372,7 +403,7 @@ export async function getAvailabilityCombinations(query: AvailabilityQuery): Pro
         // A hold taken without choosing a provider (the booking widget does this) reserves one
         // of the providers who could take the slot: when as many are held as are free, the slot
         // is gone. (Such holds were ignored, so a held slot stayed on offer.)
-        if (needsStaff && !isSession) {
+        if (needsStaff && !sharedStaff) {
           const unassignedHolds = activeHolds.filter((h: any) => !h.staff_id && h.service_id === service.id
             && new Date(h.start_time) < slotEnd && new Date(h.end_time) > slotStart).length;
           if (unassignedHolds >= availableStaffForSlot.length) continue;

@@ -255,5 +255,7 @@
   "businesses.brandDiscover": "Descubrir",
   "businesses.expiry": "Expiración",
   "businesses.expiryPlaceholder": "MM/AAAA",
-  "businesses.saveChanges": "Guardar cambios"
+  "businesses.saveChanges": "Guardar cambios",
+  "settings.tabFeatures": "Funciones",
+  "businesses.tabFeatures": "Funciones"
 }

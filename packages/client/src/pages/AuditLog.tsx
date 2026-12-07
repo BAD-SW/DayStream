@@ -1,3 +1,4 @@
+import { formatDateTime } from '../utils/format';
 import { showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useCallback } from 'react';
 import { Table } from '../design-system/components/data/Table';
@@ -101,7 +102,7 @@ export function AuditLog() {
   const columns = [
     {
       key: 'created_at', header: 'Date/Time', sortable: true,
-      render: (val: string) => <span style={{ whiteSpace: 'nowrap' }}>{new Date(val).toLocaleString()}</span>,
+      render: (val: string) => <span style={{ whiteSpace: 'nowrap' }}>{formatDateTime(val)}</span>,
     },
     {
       key: 'action', header: 'Action', sortable: true,
@@ -160,7 +161,7 @@ export function AuditLog() {
               <button style={styles.closeBtn} onClick={() => setSelectedEntry(null)}>&times;</button>
             </div>
             <div style={styles.detailBody}>
-              <DetailRow label="Date/Time" value={new Date(selectedEntry.created_at).toLocaleString()} />
+              <DetailRow label="Date/Time" value={formatDateTime(selectedEntry.created_at)} />
               <DetailRow label="Action" value={selectedEntry.action} />
               <DetailRow label="Resource Type" value={selectedEntry.resource_type || '—'} />
               <DetailRow label="Resource ID" value={selectedEntry.resource_id || '—'} />

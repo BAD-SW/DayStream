@@ -4,6 +4,7 @@ import { formatDateTime } from '../utils/format';
 import { Button } from '../design-system/components/actions/Button';
 import { TIMEZONES } from '../utils/timezones';
 import * as payApi from '../api/payments';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 
 /**
  * TenantBillingScheduleCard — the tenant's billing run schedule (B6) plus a manual
@@ -63,7 +64,7 @@ export function TenantBillingScheduleCard() {
         <div style={styles.row}>
           <div style={styles.group}>
             <label style={styles.label}>{t('schedule.runTime')}</label>
-            <input style={styles.input} type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+            <QuarterTimeInput style={styles.input} aria-label={t('schedule.runTime')} value={time} onChange={(v) => setTime(v)} />
           </div>
           <div style={styles.group}>
             <label style={styles.label}>{t('schedule.timezone')}</label>

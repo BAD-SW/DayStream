@@ -251,9 +251,16 @@ export function buildTokenMap(
     event_name: str(data.event_title),
     event_when: str(data.when_text),
     event_location: str(data.location),
-    event_ticket: str(data.ticket_text),
+    event_fee: str(data.fee_text),
     event_payment_note: str(data.amount_text),
     event_refund_note: str(data.refund_text),
+    // The waiting list (spec 51, gap 6, part 5b-2).
+    waitlist_position: str(data.waitlist_position),
+    offer_held_until: str(data.until_text),
+    offer_link: str(data.offer_link),
+    // A message staff send to the people registered (spec 51, gap 6, part 5d); written into the body as text.
+    message_subject: str(data.message_subject),
+    message_body: str(data.message_body),
     // Task reminder.
     task_title: str(data.task_title),
     task_details: str(data.task_description),
@@ -288,7 +295,9 @@ export function substitute(text: string | null | undefined, tokens: Record<strin
 }
 
 /** Link placeholders whose value is a web address; in an email body they become clickable links. */
-const LINK_TOKENS = new Set(['check_in_link', 'manage_link', 'payment_link', 'update_payment_link', 'redeem_link']);
+const LINK_TOKENS = new Set(['check_in_link', 'manage_link', 'payment_link', 'update_payment_link', 'redeem_link', 'offer_link']);
+/** Placeholders holding what staff typed; escaped in an email body. */
+const TEXT_TOKENS = new Set(['message_subject', 'message_body']);
 
 /**
  * Like substitute, for an email body (HTML): a link placeholder written as plain text becomes a clickable
@@ -297,11 +306,18 @@ const LINK_TOKENS = new Set(['check_in_link', 'manage_link', 'payment_link', 'up
  */
 export function substituteBodyHtml(text: string | null | undefined, tokens: Record<string, string>): string {
   if (!text) return '';
-  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, key: string, offset: number) => {
+  // A line that only gives the check-in link goes when there is none (an event without check-in), with the empty line after it.
+  if (!tokens.check_in_link) {
+    text = text.replace(/<(div|p)>(?:(?!<\/?(?:div|p)\b)[\s\S])*\{\{\s*check_in_link\s*\}\}(?:(?!<\/?(?:div|p)\b)[\s\S])*<\/\1>(?:<div><br\s*\/?><\/div>)?/gi, '');
+  }
+  const source = text;
+  return source.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, key: string, offset: number) => {
     if (key === DETAILS_TABLE_TOKEN) return `{{${DETAILS_TABLE_TOKEN}}}`;
     const value = Object.prototype.hasOwnProperty.call(tokens, key) ? tokens[key] : '';
+    // What staff wrote is text: shown as written, line breaks kept.
+    if (TEXT_TOKENS.has(key)) return escapeHtml(value).replace(/\r?\n/g, '<br>');
     if (!LINK_TOKENS.has(key) || !/^https?:\/\//i.test(value)) return value;
-    const before = text.slice(0, offset);
+    const before = source.slice(0, offset);
     const insideAttribute = /=\s*["']$/.test(before.slice(-12));
     // Already inside a link the author wrote: leave the address as plain text.
     const insideLink = before.toLowerCase().lastIndexOf('<a ') > before.toLowerCase().lastIndexOf('</a>');

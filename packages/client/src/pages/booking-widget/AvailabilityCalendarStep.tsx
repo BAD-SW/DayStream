@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DayStatus, getAvailabilityDays, WidgetApiError } from '../../api/widget';
 import { formatDate } from '../../utils/format';
+import { weekStart, weekdayOrder } from '../../utils/displayFormats';
 
 interface Props {
   businessId: string;
@@ -30,9 +31,9 @@ function monthLabel(month: string): string {
 
 const minSelectableMonth = currentMonth();
 
-/** Single-letter weekday names, Sunday first, in the language shown. */
+/** Single-letter weekday names in the person's week order, in the language shown. */
 function weekdayInitials(): string[] {
-  return Array.from({ length: 7 }, (_, i) => formatDate(new Date(2026, 0, 4 + i), { weekday: 'narrow' }));
+  return weekdayOrder().map((wd) => formatDate(new Date(2026, 0, 4 + wd), { weekday: 'narrow' }));
 }
 
 export function AvailabilityCalendarStep({ businessId, serviceId, variantId, selectedDate, onSelectDate, onBack }: Props) {
@@ -57,7 +58,7 @@ export function AvailabilityCalendarStep({ businessId, serviceId, variantId, sel
     if (!days) return [];
     const dates = Object.keys(days).sort();
     if (dates.length === 0) return [];
-    const firstWeekday = new Date(`${dates[0]}T00:00:00`).getDay();
+    const firstWeekday = (new Date(`${dates[0]}T00:00:00`).getDay() - weekStart() + 7) % 7;
     return [...Array(firstWeekday).fill(null), ...dates];
   }, [days]);
 

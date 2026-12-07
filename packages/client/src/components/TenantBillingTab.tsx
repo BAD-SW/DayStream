@@ -5,6 +5,7 @@ import { PaymentMethods } from './PaymentMethods';
 import { formatCurrency } from '../utils/currency';
 import * as payApi from '../api/payments';
 import type { TenantCredit } from '../api/payments';
+import { DateInput } from '../design-system/components/forms/DateInput';
 
 /**
  * TenantBillingTab — Section A (DayStream → Tenant) billing for a single tenant,
@@ -196,7 +197,7 @@ export function TenantBillingTab({ tenantId, currency }: Props) {
               <input style={styles.input} value={billingDay} onChange={(e) => setBillingDay(e.target.value.replace(/\D/g, '').slice(0, 2))} inputMode="numeric" />
             </Field>
             <Field label="Plan start date">
-              <input style={styles.input} type="date" value={planStartDate} onChange={(e) => setPlanStartDate(e.target.value)} />
+              <DateInput style={styles.input} value={planStartDate} onChange={(v) => setPlanStartDate(v)} />
             </Field>
           </div>
           <p style={styles.help}>The intro period counts from the plan start date. Defaults to today if left blank.</p>

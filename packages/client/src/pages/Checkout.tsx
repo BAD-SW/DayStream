@@ -24,6 +24,15 @@ import { LineBenefitPicker } from '../components/LineBenefitPicker';
 import { getLocations } from '../api/locations';
 import type { Location } from '../api/locations';
 import { getLocationStock } from '../api/inventory';
+import { DateInput } from '../design-system/components/forms/DateInput';
+import { useModules } from '../context/ModulesContext';
+
+/** What a line can be at Checkout, and the module each belongs to (spec 51, gap 20). */
+const ITEM_TYPES = ['service', 'product', 'membership', 'package', 'gift_card'] as const;
+type ItemType = typeof ITEM_TYPES[number];
+const ITEM_TYPE_MODULE: Record<ItemType, string | null> = {
+  service: 'module.services', product: 'module.products', membership: 'module.memberships', package: 'module.packages', gift_card: null,
+};
 
 /** On hand of a tracked product (or variant) at the order's location; null when stock is not tracked. */
 type StockInfo = { onHand: number; low: boolean };
@@ -1012,7 +1021,10 @@ function InlineAddItem({ orderId, offerings, staffList, customerId, stockOf, max
   onCancel: () => void;
 }) {
   const { t } = useTranslation('checkout');
-  const [itemType, setItemType] = useState<'service' | 'product' | 'membership' | 'package' | 'gift_card'>('product');
+  // Only what the business uses can be sold (spec 51, gap 20); gift cards are not a module.
+  const { isOn } = useModules();
+  const typeOptions = ITEM_TYPES.filter((ty) => !ITEM_TYPE_MODULE[ty] || isOn(ITEM_TYPE_MODULE[ty]!));
+  const [itemType, setItemType] = useState<ItemType>(() => (typeOptions.includes('product') ? 'product' : typeOptions[0]));
   const [selectedId, setSelectedId] = useState('');
   const [variants, setVariants] = useState<any[]>([]);
   const [selectedVariantId, setSelectedVariantId] = useState('');
@@ -1162,12 +1174,8 @@ function InlineAddItem({ orderId, offerings, staffList, customerId, stockOf, max
     return (
       <div style={{ ...styles.lineItem, background: 'var(--color-background)', borderRadius: 'var(--radius-md)', padding: '12px' }}>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-          <select style={styles.inlineSelect} value={itemType} onChange={(e) => { setItemType(e.target.value as any); setSelectedId(''); }}>
-            <option value="service">{t('co.add.type.service')}</option>
-            <option value="product">{t('co.add.type.product')}</option>
-            <option value="membership">{t('co.add.type.membership')}</option>
-            <option value="package">{t('co.add.type.package')}</option>
-            <option value="gift_card">{t('co.add.type.gift_card')}</option>
+          <select style={styles.inlineSelect} value={itemType} onChange={(e) => { setItemType(e.target.value as ItemType); setSelectedId(''); }}>
+            {typeOptions.map((ty) => <option key={ty} value={ty}>{t(`co.add.type.${ty}`)}</option>)}
           </select>
           <label style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>{t('takePayment.amount')}
             <span style={{ marginLeft: '4px', display: 'inline-block' }}>
@@ -1178,7 +1186,7 @@ function InlineAddItem({ orderId, offerings, staffList, customerId, stockOf, max
           <input style={{ ...styles.inlineSelect, minWidth: '180px' }} placeholder={t('co.add.recipientEmail')} value={giftRecipientEmail} onChange={(e) => setGiftRecipientEmail(e.target.value)} />
           <label style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)', display: 'flex', alignItems: 'center', gap: '4px' }}>
             {t('co.add.expires')}
-            <input type="date" style={{ ...styles.inlineSelect, minWidth: '150px' }} value={giftExpiry} onChange={(e) => setGiftExpiry(e.target.value)} />
+            <DateInput style={{ ...styles.inlineSelect, minWidth: '150px' }} value={giftExpiry} onChange={(val) => setGiftExpiry(val)} />
           </label>
           <div style={{ display: 'flex', gap: '4px' }}>
             <Button size="sm" onClick={handleAdd} loading={saving} disabled={giftAmount <= 0}>{t('co.add.add')}</Button>
@@ -1195,12 +1203,8 @@ function InlineAddItem({ orderId, offerings, staffList, customerId, stockOf, max
   return (
     <div style={{ ...styles.lineItem, background: 'var(--color-background)', borderRadius: 'var(--radius-md)', padding: '12px' }}>
       <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr auto 45px 120px auto', gap: '6px', alignItems: 'center' }}>
-        <select style={styles.inlineSelect} value={itemType} onChange={(e) => { setItemType(e.target.value as any); setSelectedId(''); }}>
-          <option value="service">{t('co.add.type.service')}</option>
-          <option value="product">{t('co.add.type.product')}</option>
-          <option value="membership">{t('co.add.type.membership')}</option>
-          <option value="package">{t('co.add.type.package')}</option>
-          <option value="gift_card">{t('co.add.type.gift_card')}</option>
+        <select style={styles.inlineSelect} value={itemType} onChange={(e) => { setItemType(e.target.value as ItemType); setSelectedId(''); }}>
+          {typeOptions.map((ty) => <option key={ty} value={ty}>{t(`co.add.type.${ty}`)}</option>)}
         </select>
         <select style={styles.inlineSelect} value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>
           <option value="">{t('co.add.selectItem')}</option>

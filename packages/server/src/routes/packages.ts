@@ -242,7 +242,7 @@ packagesRouter.post('/:id/purchase', requirePermission('services:*'), async (req
     });
     success(res, purchase, undefined, 201);
   } catch (err: any) {
-    if (messageHas(err.message, 'not found') || (isMessage(err.message, 'errors:cms.thisFormIsNotAvailable', 'errors:events.payingOnlineIsNotAvailableFor', 'errors:booking.theResourceIsNotAvailableAt', 'errors:customerEvents.thisTicketIsNotAvailable', 'errors:formCompletion.thatFormIsNotAvailable', 'errors:package.packageIsNotAvailableForPurchase', 'errors:paymentMethods.isNotAvailableYet', 'errors:widgetBooking.anAddOnChosenIsNot') || err.message.includes('not available'))) {
+    if (messageHas(err.message, 'not found') || (isMessage(err.message, 'errors:cms.thisFormIsNotAvailable', 'errors:events.payingOnlineIsNotAvailableFor', 'errors:booking.theResourceIsNotAvailableAt', 'errors:formCompletion.thatFormIsNotAvailable', 'errors:package.packageIsNotAvailableForPurchase', 'errors:paymentMethods.isNotAvailableYet', 'errors:widgetBooking.anAddOnChosenIsNot') || err.message.includes('not available'))) {
       error(res, err.message, 'VALIDATION_ERROR', 400);
     } else { error(res, msg('errors:packages.failedToPurchasePackage'), 'INTERNAL_ERROR', 500); }
   }

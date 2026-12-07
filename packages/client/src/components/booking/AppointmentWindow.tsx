@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation, Trans } from 'react-i18next';
 import i18n from '../../i18n';
-import { formatDay, formatDate } from '../../utils/format';
+import { formatDay, formatDate, formatClock, formatClockMinutes } from '../../utils/format';
+import { weekStart, weekdayOrder } from '../../utils/displayFormats';
 import * as bookingsApi from '../../api/bookings';
 import * as servicesApi from '../../api/services';
 import * as customersApi from '../../api/customers';
@@ -37,7 +38,7 @@ import { getSelfCheckInLink } from '../../api/selfCheckIn';
 // - Services in pages of 6 (3 rows × 2), with search; options as chips; participants for shared rooms.
 // ============================================================
 
-export interface SvcItem { id: string; name: string; category_name?: string; booking_type: string; max_capacity: number | null; default_chart_group_id?: string | null; payment_rule: servicesApi.PaymentRule; variants: ServiceVariant[] }
+export interface SvcItem { id: string; name: string; category_name?: string; booking_type: string; max_capacity: number | null; /** Requires Dedicated Staff ticked (stage 3); left out: every type but Resource. */ needs_staff?: boolean; default_chart_group_id?: string | null; payment_rule: servicesApi.PaymentRule; variants: ServiceVariant[] }
 export interface Combo { start_time: string; end_time: string; location_id: string | null; location_name: string | null; staff_id?: string; staff_first_name?: string; staff_last_name?: string; capacity_remaining?: number }
 export interface AppointmentPrefill { date?: string; time?: string | null; serviceId?: string; variantId?: string; staffId?: string; locationId?: string; customer?: any; customerId?: string; walkIn?: boolean; walkInName?: string; participants?: number }
 
@@ -46,6 +47,8 @@ const dayLabel = (date: string, o: Intl.DateTimeFormatOptions = { weekday: 'shor
 const custName = (c: any) => (c ? `${c.first_name || ''} ${c.last_name || ''}`.trim() || c.display_name || c.email || c.phone || i18n.t('calendar:appt.noNameYet') : '');
 const staffName = (c: Combo) => `${c.staff_first_name || ''} ${c.staff_last_name || ''}`.trim();
 const places = (s?: SvcItem) => !!s && (s.booking_type === 'shared' || s.booking_type === 'group') && (s.max_capacity || 1) > 1;
+/** A staff member is needed only when Requires Dedicated Staff is ticked, whatever the type (spec 51, gap 6, stage 3). */
+export const needsStaff = (s: SvcItem) => s.needs_staff ?? s.booking_type !== 'resource';
 
 /** Active services with their active options, loaded once. */
 export function useBookableServices(businessId: string) {
@@ -58,7 +61,7 @@ export function useBookableServices(businessId: string) {
       const withV = await Promise.all(svcs.map(async (s) => {
         let vs: ServiceVariant[] = [];
         try { vs = (await servicesApi.getVariants(s.id)).filter((v) => !v.status || v.status === 'active'); } catch { vs = []; }
-        return { id: s.id, name: s.name, category_name: s.category_name, booking_type: s.booking_type, max_capacity: s.max_capacity ?? null, default_chart_group_id: s.default_chart_group_id ?? null, payment_rule: (s.payment_rule ?? 'no_card') as servicesApi.PaymentRule, variants: vs };
+        return { id: s.id, name: s.name, category_name: s.category_name, booking_type: s.booking_type, max_capacity: s.max_capacity ?? null, needs_staff: s.requires_dedicated_staff !== false, default_chart_group_id: s.default_chart_group_id ?? null, payment_rule: (s.payment_rule ?? 'no_card') as servicesApi.PaymentRule, variants: vs };
       }));
       if (!off) setList(withV.filter((s) => s.variants.length > 0).sort((a, b) => a.name.localeCompare(b.name)));
     }).catch(() => {});
@@ -400,7 +403,7 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
   const allLocs = new Map<string, string>();
   for (const c of [...dayCombos, ...listCombos]) if (c.location_id) allLocs.set(c.location_id, c.location_name || '');
   const multiLoc = allLocs.size > 1;
-  const hasStaff = !!svc && svc.booking_type !== 'resource' && (dayCombos.some((c) => c.staff_id) || listCombos.some((c) => c.staff_id) || !!booking?.staff_id);
+  const hasStaff = !!svc && needsStaff(svc) && (dayCombos.some((c) => c.staff_id) || listCombos.some((c) => c.staff_id) || !!booking?.staff_id);
 
   // what is free with the other choices (NA-7): locations for the staff chosen, staff for the location chosen
   const forLoc = dayCombos.filter((c) => staff === 'any' || c.staff_id === staff);
@@ -428,7 +431,7 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
   const groups: Array<[string, number, number]> = [['morning', 0, 720], ['afternoon', 720, 1020], ['evening', 1020, 1440]];
 
   const price = variant ? variant.price * (places(svc) ? parts : 1) : 0;
-  const when = chosen && variant && date ? `${dayLabel(date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${time}–${hhmm(toMin(time!) + variant.duration)}` : '';
+  const when = chosen && variant && date ? `${dayLabel(date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${formatClock(time!)}–${formatClockMinutes(toMin(time!) + variant.duration)}` : '';
   const whoBits = chosen ? [chosen.staff_id ? staffName(chosen) : '', multiLoc ? chosen.location_name || '' : ''].filter(Boolean).join(' · ') : '';
   const cName = walk ? (walkName || t('appt.walkIn')) : custName(customer);
 
@@ -515,7 +518,7 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
 
   // month grid
   const first = new Date(month + '-01T12:00:00Z');
-  const lead = (first.getUTCDay() + 6) % 7;
+  const lead = (first.getUTCDay() - weekStart() + 7) % 7;
   const nDays = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
   const shiftMonth = (n: number) => { const d = new Date(month + '-15T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); setMonth(d.toISOString().slice(0, 7)); };
 
@@ -580,7 +583,7 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
               <button type="button" className="arr" disabled={lockMove || walkInToday} onClick={() => shiftMonth(1)} aria-label={t('appt.nextMonth')}>›</button>
             </div>
             <div className="q-grid">
-              {Array.from({ length: 7 }, (_, i) => <span key={i} className="q-dow">{dayLabel(addDays('2024-01-01', i), { weekday: 'short' })}</span>)}
+              {weekdayOrder().map((wd) => <span key={wd} className="q-dow">{dayLabel(addDays('2024-01-01', (wd + 6) % 7), { weekday: 'short' })}</span>)}
               {Array.from({ length: lead }, (_, i) => <span key={'l' + i} />)}
               {Array.from({ length: nDays }, (_, i) => {
                 const d = `${month}-${String(i + 1).padStart(2, '0')}`;
@@ -611,14 +614,14 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
                         {ts.map((tm) => {
                           const arr = byTime.get(tm)!;
                           const sub = places(svc) ? t('appt.placesCount', { count: Math.max(...arr.map((c) => c.capacity_remaining ?? 0)) }) : hasStaff && staff === 'any' ? t('appt.staffCount', { count: new Set(arr.map((c) => c.staff_id)).size }) : '';
-                          return <button key={tm} type="button" className="ch q-time" aria-pressed={time === tm} disabled={lockMove && time !== tm} onClick={() => { setTime(tm); setPick(null); }}>{tm}{sub && <small>{sub}</small>}</button>;
+                          return <button key={tm} type="button" className="ch q-time" aria-pressed={time === tm} disabled={lockMove && time !== tm} onClick={() => { setTime(tm); setPick(null); }}>{formatClock(tm)}{sub && <small>{sub}</small>}</button>;
                         })}
                       </div>
                     )];
                   })}
                 </div>
               ) : <p className="mk-warn">{t('appt.nothingFreeDay')}</p>}
-              {time && dayLoaded && !atTime.length && <p className="mk-warn">{t(hasStaff ? (multiLoc ? 'appt.notFreeStaffLocation' : 'appt.notFreeStaff') : (multiLoc ? 'appt.notFreeLocation' : 'appt.notFree'), { time, service: svc.name, option: variant?.name })}</p>}
+              {time && dayLoaded && !atTime.length && <p className="mk-warn">{t(hasStaff ? (multiLoc ? 'appt.notFreeStaffLocation' : 'appt.notFreeStaff') : (multiLoc ? 'appt.notFreeLocation' : 'appt.notFree'), { time: formatClock(time), service: svc.name, option: variant?.name })}</p>}
               {time && hasStaff && staff === 'any' && atTime.length > 0 && (
                 <div className="q-pick">
                   <span className="q-lab">{t('appt.with')}</span>
@@ -660,7 +663,7 @@ export function AppointmentWindow({ businessId, timezone, mode, bookingId, prefi
                           <div className="chips">
                             {cs.map((c) => { const tm = lhm(c.start_time); return (
                               <button key={c.start_time} type="button" className="ch q-time" aria-pressed={date === d && time === tm && (!c.staff_id || pick === c.staff_id)} disabled={lockMove}
-                                onClick={() => { setDate(d); setMonth(d.slice(0, 7)); setTime(tm); if (c.staff_id) setPick(c.staff_id); if (c.location_id && multiLoc) setLoc(c.location_id); setView('cal'); }}>{tm}</button>
+                                onClick={() => { setDate(d); setMonth(d.slice(0, 7)); setTime(tm); if (c.staff_id) setPick(c.staff_id); if (c.location_id && multiLoc) setLoc(c.location_id); setView('cal'); }}>{formatClock(tm)}</button>
                             ); })}
                           </div>
                         </div>

@@ -107,76 +107,118 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 ## 6. Scheduled events: classes and events as one (Requirement 6)
 - [x] ✅ Confirm what events and classes already do (3 Dec 2026: business scope, calendar, recurrence, paying, running, staff screens, customers; recorded in Requirement 6's current state)
 - [x] ✅ Owner's direction (3 Dec 2026): classes and events are one feature; on the Bookings calendar with a New Event button, no staff Events page; each event set up on its own (staff, place or resource, capacity or none, free or paid); categories in place of types; the service Booking Type replaced; existing data is test data
-- [x] ✅ Agree requirements with the owner (3 Dec 2026: Requirement 6, 21 criteria; the owner may change direction as development goes on)
+- [x] ✅ Agree requirements with the owner (3 Dec 2026: Requirement 6, 21 criteria; the owner may change direction as development goes on; criterion 22, events in the Bookings list, added in Dec 2026)
 - [x] ✅ Design (design.md section 6; reviewed by the owner, 3 Dec 2026)
 
 ### 6.1 Stage 1: Foundation (criteria 3-9 and 11-17; design 6.2-6.6)
 - [x] ✅ Migration 203: evt_events business, category, place, capacity (no limit), registration, check-in, free, headcount; evt_categories; evt_event_staff; evt_event_resources; old columns and tables removed; test data cleared
 - [x] ✅ Server: every event route and query by business, under the Bookings permissions; categories in place of types; staff and resources on the event; headcount and people at the door; types, recurring templates, series, facilitators, the public calendar and the summary report removed; check-in by reference tied to its event, a transfer only to a customer of the business; tests/events-workshops, event-archive, event-change and customer-events rewritten (77 tests)
-- [ ] Server: busy times (appointments and events) used by availability, the booking checks and event saving; clash warnings
-- [ ] Server: the calendar returns events
-- [ ] Client: the calendar draws events (staff columns, Events column, strip for events without staff, Week and Month chips, filter pills, "+" offers New Event)
-- [ ] Client: New Event and the event window (details, who's coming, waiting list, messages, history, actions)
-- [ ] Client: event categories in Business Setup; the staff Events pages, route and menu entry removed
-- [ ] Tests: business scope, clash checks both ways, the calendar's events, registration and check-in settings
-- [ ] Verify stage 1 live with the owner
+- [x] ✅ Server: busy times (appointments and events) used by availability, the booking checks and event saving; clash warnings
+- [x] ✅ Server: the calendar returns events
+- [x] ✅ Client: the calendar draws events (staff columns, Events column, strip for events without staff, Week and Month chips, filter pills, "+" offers New Event)
+- [x] ✅ Client: New Event and the event window (details, who's coming, waiting list, messages, history, actions)
+- [x] ✅ Client: event categories in Business Setup; the staff Events pages, route and menu entry removed
+- [x] ✅ Client: events in the Bookings list beside appointments (Both / Appointments / Events; date and staff filters; no buttons on an event line; a click opens the event) (criterion 22)
+- [x] ✅ Tests: business scope, clash checks both ways, the calendar's events, registration and check-in settings
+- [x] ✅ Verify stage 1 live with the owner (Dec 2026: event created, published, seen on the calendar and in the list)
 
 ### 6.2 Stage 2: Repeating (criterion 10; design 6.7)
-- [ ] Migration: evt_schedules (business, the event settings to copy, staff, resources and ticket prices, weekdays, every N weeks, start time, length, starts on, ends never / on a date / after N sessions, made until, status) with RLS; evt_events schedule_id, occurs_on and changed_from_schedule
-- [ ] Server: create, read, change and end a schedule (Bookings permissions, by business); its settings checked as an event's are
-- [ ] Server: make a schedule's sessions in the business's time zone, copying its settings, staff, resources and ticket prices; saving a schedule makes its first sessions at once
-- [ ] Server: a daily job (event_schedules) makes sessions up to 12 weeks ahead and moves made until forward
-- [ ] Server: change or cancel this session only (marked as changed from the schedule, so later schedule changes leave it)
-- [ ] Server: change this and later sessions (the schedule changes from that date, split in two when earlier sessions differ; later sessions without registrations are made again; sessions with registrations are changed in place and their people told)
-- [ ] Server: cancel a schedule from a date, cancelling its later sessions with the refunds of a cancelled event
-- [ ] Server: clash warnings for a schedule's sessions (staff and resources), listed before it is saved
-- [ ] Client: Repeat in the event window (weekdays, every N weeks, ends never / on / after), with the sessions it will make
-- [ ] Client: changing or cancelling a repeating session asks "this session" or "this and later sessions"
-- [ ] Client: repeating sessions marked on the calendar
-- [ ] Tests: weekdays and every N weeks, the three endings, the 12-week horizon and the job, time zone, this session, this and later (with and without registrations), cancelling from a date
-- [ ] Verify stage 2 live with the owner
+- [x] ✅ Migration: evt_schedules (business, the event settings to copy, staff, resources and ticket prices, weekdays, every N weeks, start time, length, starts on, ends never / on a date / after N sessions, made until, status) with RLS; evt_events schedule_id, occurs_on and changed_from_schedule
+- [x] ✅ Server: create, read, change and end a schedule (Bookings permissions, by business); its settings checked as an event's are
+- [x] ✅ Server: make a schedule's sessions in the business's time zone, copying its settings, staff, resources and ticket prices; saving a schedule makes its first sessions at once
+- [x] ✅ Server: a daily job (event_schedules) makes sessions up to 12 weeks ahead and moves made until forward
+- [x] ✅ Server: change or cancel this session only (marked as changed from the schedule, so later schedule changes leave it)
+- [x] ✅ Server: change this and later sessions (the schedule changes from that date, split in two when earlier sessions differ; later sessions without registrations are made again; sessions with registrations are changed in place and their people told)
+- [x] ✅ Server: cancel a schedule from a date, cancelling its later sessions with the refunds of a cancelled event
+- [x] ✅ Server: clash warnings for a schedule's sessions (staff and resources), listed before it is saved
+- [x] ✅ Client: Repeat in the event window (weekdays, every N weeks, ends never / on / after), with the sessions it will make
+- [x] ✅ Client: changing or cancelling a repeating session asks "this session" or "this and later sessions"
+- [x] ✅ Client: repeating sessions marked on the calendar
+- [x] ✅ Tests: weekdays and every N weeks, the three endings, the 12-week horizon and the job, time zone, this session, this and later (with and without registrations), cancelling from a date
+- [x] ✅ Verify stage 2 live with the owner (Dec 2026: repeating patterns, one session and this-and-later changes and cancels tested)
 
 ### 6.3 Stage 3: Services (criteria 1 and 2; design 6.8)
-- [ ] Migration: svc_services needs_staff (resource services set to no staff); max_capacity read as people at the same time; existing Group services removed (test data)
-- [ ] Server: availability and the booking checks use needs staff, the required resources and people at the same time; the Group sessions logic removed
-- [ ] Server: booking_type removed from the service API, the calendar, the booking widget, service templates, the catalogue, imports and export (71 uses)
-- [ ] Migration: booking_type dropped once nothing reads it
-- [ ] Client: Service Details shows Needs a staff member, Resources and People at the same time in place of the Booking Type; the Add service window the same
-- [ ] Client: New Appointment, the calendar, the booking widget and the package steps read the new settings (24 uses)
-- [ ] Tests: a service without staff booked on its resource; a service for several people at the same time; a service with staff and a resource; every existing booking test still passing
-- [ ] Verify stage 3 live with the owner
-
+- [x] ✅ Tests first: today's availability and booking checks for Individual, Shared, Group and Resource services, with and without a room, pinned before anything changes
+- [x] ✅ Migration 205: a Resource service's Max Capacity above what its rooms hold lowered to it (Fire & Ice 1); open appointments of a service whose availability rules name one room get that room; Float Therapy set to 3 in the development data by hand
+- [x] ✅ Server: availability and the booking checks need a staff member only when Requires Dedicated Staff is ticked, whatever the Booking Type
+- [x] ✅ Server: a Resource service's Max Capacity limits its people at the same time, beside its resource's capacity
+- [x] ✅ Server and client: the calendar's staff columns and counts, the staff working list and New Appointment follow Requires Dedicated Staff
+- [x] ✅ Client: a help button (?) next to the Booking Type label with a short definition of each type (Service Details, Add service), in English and Spanish
+- [x] ✅ Tests: the Gym example (the Gym holds 10 across Personal Training and Private Gym Access; a trainer takes up to 3 at the same time; one Private Gym Access booking at a time); a service of each type without staff; every existing booking test still passing
+- [x] ✅ Verify stage 3 live with the owner (Dec 2026: the four Booking Types, the Gym example, events in a resource, the Month view)
 ### 6.4 Stage 4: Paying (criterion 9; design 6.9)
-- [ ] Migration: a package item and a membership plan item can name an event category; evt_registrations benefit_use_id
-- [ ] Server: a package or membership covers an event of its category: held when the customer registers, used when the event takes place or the place is paid, released by a cancellation within the rules
-- [ ] Server: an event's prices: ticket prices (as today), drop-in at the door, a class pass or package, membership credits; what a customer may use is shown with the event
-- [ ] Server: drop-in: checking in someone with nothing paid opens Checkout for the event line
-- [ ] Server: promo codes on an event line, as on any other line
-- [ ] Client: Package and membership plan items can choose an event category
-- [ ] Client: the event window's prices; registering a customer shows what they can pay with (ticket, pass, package, credits)
-- [ ] Client: Check in with nothing paid goes on to Checkout
-- [ ] Tests: a pass used and given back; membership credits within their allowance window; drop-in at check-in; a promo code on an event line; refunds of each
-- [ ] Verify stage 4 live with the owner
-
+- [x] ✅ Migration 206: evt_events fee_cents (each paid event's fee from its lowest tier price, test data) and who_can_register (from its tiers' rule); mbr_plans includes_event_admission; evt_registrations member_enrollment_id; evt_ticket_tiers, the registrations' and waiting list's tier and evt_schedules tiers removed
+- [x] ✅ Server: the registration fee on an event (create, change, publish needs a fee above 0, repeating sessions copy it, "this and later" changes it); the tier routes and service removed
+- [x] ✅ Server: who can register (everyone, members, first-time) on the event: a customer who may not is told why; staff can still register them
+- [x] ✅ Server: registering costs the fee × the people, less the member's own fee when their plan includes event admission; one order line; paid online, at reception or at Checkout; refunds as today
+- [x] ✅ Server: checking in a registration with its fee unpaid opens Checkout; a member admitted by their membership is just checked in; promo codes on the event line
+- [x] ✅ Server: the word "ticket" removed from messages and emails; the event email templates' placeholder becomes fee
+- [x] ✅ Client: the event window's Registration fee field in place of ticket prices; who's coming shows paid, to pay or member
+- [x] ✅ Client: Who can register as the first field of section 3, renamed Who, when and where
+- [x] ✅ Client: the membership plan's "Includes event admission" checkbox
+- [x] ✅ Client: the customer's event pages show the fee per person; no ticket choice
+- [x] ✅ Tests: who can register (members, first-time, staff registering anyway); a fee for one and for a group; a member alone and in a group; paying at the door; a promo code on the event line; refunds; a repeating event's fee; publishing without a fee refused
+- [x] ✅ Verify stage 4 live with the owner
 ### 6.5 Stage 5: Running (criteria 17-20; design 6.10)
-- [ ] Server: today's registrations of events with check-in in the check-in screens, the kiosk and the customer's phone check-in, beside their appointments
-- [ ] Server: waiting list: when a place opens, the next person is offered it by email and in-app and their place held (a business setting, 4 hours by default); a job passes an offer not taken to the next person; the group size kept on the waiting-list entry
-- [ ] Server: a staff cancellation refunds through the same path as a customer's
-- [ ] Server: late-cancel and no-show rules for events (a fee, or keeping the pass or credit) as business settings beside the appointment ones; a job marks no-shows after an event with check-in ends, never for an event without check-in
-- [ ] Server: messages: confirmation on registering, reminders at the business's Appointment reminders times, and the change and cancellation notices, through the email queue with event email templates; the unfinished messages in event-communications.service.ts replaced
-- [ ] Client: check-in screens and kiosk list event places
-- [ ] Client: the waiting list in the event window shows offers and when they run out
-- [ ] Client: Business Settings: the event waiting-list hold and the late-cancel and no-show rules for events
-- [ ] Client: Business Setup → Templates: the event email templates (confirmation, reminder, change, cancellation, waiting-list offer)
-- [ ] Tests: check-in from each screen; an offer sent, held, passed on and taken; a staff cancellation refunded; late-cancel and no-show rules with a fee and with a pass; each message queued once, and never for an event without registration
-- [ ] Verify stage 5 live with the owner
+
+#### 6.5.1 Part 5a: Check-in and staff cancellations
+- [x] ✅ Server: today's registrations of events with check-in in the check-in screens, the kiosk and the customer's phone check-in, beside their appointments
+- [x] ✅ Server: a staff cancellation refunds through the same path as a customer's
+- [x] ✅ Client: check-in screens and kiosk list event places
+- [x] ✅ Tests: check-in from each screen; a staff cancellation refunded
+- [x] ✅ Verify part 5a live with the owner (the kiosk)
+
+#### 6.5.2 Part 5b: Waiting list
+- [x] ✅ Server: on a paid event, when a place opens the next person is offered it by email and in-app and their place held for the event's offer hold (default 4 hours, never past the start); a job passes an offer not taken to the next person; the group size kept on the waiting-list entry
+- [x] ✅ Server: on a free event, the next person is given the place at once and told
+- [x] ✅ Client: the event window's offer hold field; the waiting list shows offers and when they run out; staff give a waiting person the place
+- [x] ✅ Client: the customer's event page shows an offer held for them and takes it by registering, or gives it back
+- [x] ✅ Client: who's coming refreshes itself (on coming back to the window and every 30 seconds), so check-ins from the kiosk or a phone and offers show without reloading
+- [x] ✅ Tests: an offer sent, held, passed on and taken; a free event's place given at once; a hold never past the start
+- [x] ✅ Verify part 5b live with the owner
+
+#### 6.5.2a Part 5b-2: Payment rule, waiting-list emails and accepting an offer
+- [x] ✅ Migration: evt_events payment_rule (no_card default, card_required, charge_at_booking); the waitlist offer code type
+- [x] ✅ Server: the Reservation Payment Rule on registering (card saved, or the fee charged; staff take a charged fee at Checkout); the two card rules need online payments; members admitted never charged
+- [x] ✅ Server: joining the waiting list never charges or takes a card; the rule applies when an offer is accepted
+- [x] ✅ Server: the offer's personal link and a public page to accept (following the rule) or decline without logging in
+- [x] ✅ Server: templates and starters Event Waiting List Joined, Event Waiting-List Offer (with the Accept link placeholder) and Event Waiting List Closed; joining the list sends Joined
+- [x] ✅ Server: when an event starts, its waiting list is closed and those still waiting or offered are told no place came free, once
+- [x] ✅ Client: the event window's Reservation Payment Rule beside the registration fee
+- [x] ✅ Client: the public Accept page (event, people, fee, held until; accept with the rule's step, or no thanks)
+- [x] ✅ Client: the customer's event page follows the rule (no online or reception choice)
+- [x] ✅ Tests: each rule on registering and on accepting; joining the list charges nothing; accepting and declining from the link; a link after the offer ends; the Joined and Closed emails sent once; the list closed at the start
+- [x] ✅ Server and client: a card chosen when joining the waiting list is kept with the entry (not charged) and offered first when accepting; the offer page lists saved cards; No thanks is a clear button
+- [x] ✅ Server and client: a paid event always has registration and check-in; Price is section 5 and Places and registration section 6; Check in with the fee unpaid opens Checkout and paying checks them in; Pay now (on trial) takes the fee only; one To pay badge
+- [x] ✅ Verify part 5b-2 live with the owner
+
+#### 6.5.3 Part 5c: Late-cancel and no-show fees
+- [x] ✅ Migration: evt_events late_cancel_fee_cents, late_cancel_hours and no_show_fee_cents (optional)
+- [x] ✅ Server: a late cancellation refunds the registration fee less the late-cancel fee, or charges it when nothing was paid (saved card, else an open order); members admitted by their membership never charged
+- [x] ✅ Server: No-show as for an appointment: nobody is marked automatically; once the event has ended, staff press No-show for someone who did not check in, with the no-show fee offered (paid events with a card held and nothing paid up front) and charged only if they choose
+- [x] ✅ Server: staff cancelling decide whether the late-cancel fee applies (apply it, or waive it for a full refund), as with appointments
+- [x] ✅ Client: the event window's late-cancel fee (with its hours) and no-show fee; repeating sessions copy them and "this and later" changes them
+- [x] ✅ Client: who's coming: No-show after the event ends, with the fee choice as in the appointment window; the staff cancel choice
+- [x] ✅ Tests: a late cancellation paid ($50 fee, $20 late-cancel fee: $30 refunded) and unpaid; a member never charged; no-shows marked only with check-in; a paid no-show not charged again; a no-show fee charged and waived for an unpaid person; staff applying and waiving the late-cancel fee
+- [x] ✅ Client and server: who's coming has exactly the Bookings list's appointment buttons (the shared ActionBtn: Check-in, Cancel, No-show red when late, the same No-show window); Pay now, Copy check-in link and Transfer removed with their routes
+- [x] ✅ Verify part 5c live with the owner
+
+#### 6.5.4 Part 5d: Messages and job timing
+- [x] ✅ Server: the check-in link in the confirmation, place-reserved and reminder emails of events with check-in, and a Check-in Link placeholder in those event templates and their starters (migration 216); the line is left out when the event has no check-in
+- [x] ✅ Server: messages: confirmation on registering, reminders at the business's Appointment reminders times (`event_reminders` job every 15 minutes, each time sent once, reminders switch respected), and the change and cancellation notices, through the email queue with event email templates (Event Reminder, Event Message); the unfinished messages in event-communications.service.ts replaced; nothing sent for an event without registration
+- [x] ✅ Server: the job that makes repeating events' sessions runs hourly and does each business's schedules once a night, from 02:00 in its time zone (`evt_schedules.nightly_run_on`), not once at 02:00 UTC; the waiting-list and reminder jobs run every 15 minutes
+- [x] ✅ Client: Business Setup → Templates: the event email templates (confirmation, reminder, message for changes, cancellation, waiting-list offer), English and Spanish
+- [x] ✅ Tests: each message queued once, and never for an event without registration; the sessions job runs once per business at its local night, across time zones (event-messages.test.ts)
+- [x] ✅ Verify part 5d live with the owner and close stage 5
 
 ### 6.6 Stage 6: Customers (criterion 21; design 6.11)
-- [ ] Client: the customer's event pages read events by business, with the new place, capacity, free or paid, and registration settings; an event without registration shows "just come"
-- [ ] Server and client: the booking widget gets an Events step: the business's upcoming events by category, registering and paying as on the customer's pages
-- [ ] Server and client: a website events block for the business's pages (CMS), listing upcoming events by category with a link to register
-- [ ] Tests: what a customer may see (their businesses only), registering a free and a paid event from the widget, the website block's events
-- [ ] Verify stage 6 live with the owner and close gap 6
+- [x] ✅ Agreed with the owner (Dec 2026): events get the same "Copy widget snippet" as services, packages and memberships; the website part is the snippet on the business's own site (no CMS events block, the CMS pages are not shown publicly); products stay in-person only (gap 7)
+- [x] ✅ Client: the customer's event pages: an event without registration says there is no need to register, just come, with no Register button (the server refuses a customer's registration for it); the event's payment rule now reaches the page, so a card is asked for when the rule takes one (the rest is already by business with the new place, capacity, free or paid and waiting list)
+- [x] ✅ Server: public widget routes for events: the business's upcoming events (all, one category or one schedule's sessions) and one event as a visitor sees it; registering (and paying, holding a card, or joining the waiting list) as a signed-in customer with the same rules as the customer's pages
+- [x] ✅ Client: the booking widget opens on events: a list of upcoming events by category (or a schedule's sessions), the event with its price, places left and number of people, sign in, register or pay, confirmation; an event without registration listed as "just come" with no button
+- [x] ✅ Client: "Copy widget snippet" in the event window (one event; a repeating event's snippet opens its upcoming sessions) and on the Bookings page beside New Event (all events or one category); the widget script opens events from the same button attributes
+- [x] ✅ Tests: what a visitor may see (the business's published upcoming events only), registering a free and a paid event from the widget, a card held, a full event's waiting list, no registration, a schedule's and a category's events (event-widget.test.ts)
+- [x] ✅ Verify stage 6 live with the owner and close gap 6 (6 Dec 2026)
 
 ## 7. Retail inventory (Requirement 7)
 - [x] ✅ Confirm current state (products and flat variants with SKU and price only; no stock, cost, supplier, reorder level or location; sales and refunds change no stock; AP not linked to products; no stock reports; COGS account unused)
@@ -207,10 +249,7 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 2, with its tasks and notes (owner, 3 Dec 2026)
 
 ## 10. Payroll payout (Requirement 10)
-- [ ] Confirm whether payout or filing exists, and choose build vs payroll provider
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 5, with its tasks and the current state confirmed in the code (owner, 6 Dec 2026)
 
 ## 11. Multi-language (Requirement 11)
 - [x] ✅ Confirm current state and agree the model with the owner (24 Nov 2026; recorded in Phase 44 requirements)
@@ -336,11 +375,14 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 
 ## 20. Features per business, set by the tenant (Requirement 20)
 - [x] ✅ Confirm current state (flags set for the whole platform on Configuration > Feature Flags; a tenant override table and API exist with no screen; no business level; most server routes do not check flags)
-- [ ] Agree requirements with the owner (which features, defaults, what happens to data when a feature is switched off, link to the tenant's pricing)
-- [ ] Design
-- [ ] Build
+- [x] ✅ Agree requirements with the owner (6 Dec 2026): the main menu and the Offerings tabs as the first list; four levels (platform, tenant, business, the business's own choice); Apply lists for many tenants or businesses; what is in force carries on; today's tenants and businesses keep everything; pricing later
+- [x] ✅ Design (design 20)
+- [x] ✅ Migration 217: modules on the feature list, the tenant and business levels, today's tenants and businesses kept as they are (the seed too)
+- [x] ✅ Server: the modules service (what a business uses, the levels, the Apply lists, the audit trail), the routes (`/v1/modules`), and refusing new use of a module that is off (`requireModules`)
+- [x] ✅ Client: Feature Flags with the modules and Apply (tenants); the Features tab of the tenant's window; Tenant Settings > Features with Apply (businesses); the Features tab of the business's window; Settings > Features for the business
+- [x] ✅ Client: menus, dashboard, Offerings tabs, Checkout, the customer's pages and the booking widget follow the modules in use; a screen of a module not in use is not opened by its address
+- [x] ✅ Tests: the four levels, Apply setting exactly the ticked list, taking away and giving back, what carries on, refused new use, new tenants and businesses start with none (modules.test.ts, moduleRegistry.test.ts)
 - [ ] Verify live and close with the owner
-
 ## 21. Open items raised along the way
 - [x] ✅ Decided (owner, 3 Dec 2026): no minimum notice or booking-ahead limit at all. A customer booking online can book any free time, like staff (walk-ins take the first free time; some businesses book repeat visits months ahead). The two service settings (2 hours, 30 days, never on a screen in use) removed with their checks (migration 202), and the unused /services/new page deleted
 - [x] ✅ Removed the minimum-notice and booking-ahead limits (availability, booking, booking rules, service API, seed and export, migration 202, tests) and the unused /services/new page; one request for booking times covers at most 92 days (a guard on the work, not a booking limit)
@@ -393,5 +435,5 @@ Not gap work: fixes found while testing the booking workflow (owner, 14 Nov 2026
 
 ---
 
-**Status**: 🟡 In Progress — gaps 1, 2, 3, 7, 11, 14, 15, 17, 18 and 19 complete, and the open items (21) and booking clean-up (22) closed; gaps 8, 9, 12 and 13 moved to Phase 52 (post-MVP; owner, 3 Dec 2026); gaps 4 (two-way SMS and WhatsApp) and 5 (book-and-pay links) wait for the owner's talk with David; gaps 6, 10, 16 and 20 open, 6 (class scheduling depth) next
+**Status**: 🟡 In Progress — gaps 1, 2, 3, 6, 7, 11, 14, 15, 17, 18 and 19 complete, and the open items (21) and booking clean-up (22) closed; gaps 8, 9, 12 and 13 moved to Phase 52 (post-MVP; owner, 3 Dec 2026), and gap 10 (owner, 6 Dec 2026); gaps 4 (two-way SMS and WhatsApp) and 5 (book-and-pay links) wait for the owner's talk with David; gaps 16 and 20 open, 20 (features per business) being worked (owner, 6 Dec 2026), then 16 (customer self-service)
 **Dependencies**: Phase 47, Phase 21, Phase 44, Phase 15, Phase 28

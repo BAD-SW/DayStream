@@ -14,6 +14,8 @@ interface CreatePlanInput {
   discountServicesPct?: number;
   discountMerchandisePct?: number;
   displayOrder?: number;
+  /** Members of this plan register for the business's paid events without paying for themselves (spec 51, gap 6). */
+  includesEventAdmission?: boolean;
 }
 
 interface PlanFilters {
@@ -47,14 +49,14 @@ interface EnrollInput {
 
 export async function createPlan(input: CreatePlanInput) {
   const { rows } = await adminPool.query(
-    `INSERT INTO mbr_plans (business_id, name, description, short_description, billing_frequency, price, trial_days, discount_services_pct, discount_merchandise_pct, display_order)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    `INSERT INTO mbr_plans (business_id, name, description, short_description, billing_frequency, price, trial_days, discount_services_pct, discount_merchandise_pct, display_order, includes_event_admission)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING *`,
     [
       input.businessId, input.name, input.description || null, input.shortDescription || null,
       input.billingFrequency, input.price, input.trialDays ?? 0,
       input.discountServicesPct ?? 0, input.discountMerchandisePct ?? 0,
-      input.displayOrder ?? 0,
+      input.displayOrder ?? 0, input.includesEventAdmission ?? false,
     ],
   );
   return rows[0];
@@ -112,7 +114,7 @@ export async function getPlanById(id: string, businessId: string) {
 }
 
 export async function updatePlan(id: string, businessId: string, updates: Record<string, any>) {
-  const allowedFields = ['name', 'description', 'short_description', 'billing_frequency', 'price', 'status', 'trial_days', 'discount_services_pct', 'discount_merchandise_pct', 'display_order', 'is_taxable', 'tax_category_id'];
+  const allowedFields = ['name', 'description', 'short_description', 'billing_frequency', 'price', 'status', 'trial_days', 'discount_services_pct', 'discount_merchandise_pct', 'display_order', 'is_taxable', 'tax_category_id', 'includes_event_admission'];
   const fields: string[] = [];
   const values: any[] = [];
   let idx = 1;
@@ -121,6 +123,8 @@ export async function updatePlan(id: string, businessId: string, updates: Record
     if (allowedFields.includes(key)) {
       let finalValue = value;
       if (key === 'tax_category_id' && value === '') finalValue = null;
+      // Spec 51, gap 6, stage 4: members of this plan register for the business's paid events without paying for themselves.
+      if (key === 'includes_event_admission') finalValue = value === true;
       fields.push(`${key} = $${idx++}`);
       values.push(finalValue);
     }

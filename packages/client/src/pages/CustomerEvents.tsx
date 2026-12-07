@@ -13,9 +13,10 @@ import { TabBar } from '../design-system/components/navigation/TabBar';
 import { Alert } from '../design-system/components/feedback/Alert';
 import { ConfirmDialog } from '../design-system/components/feedback/ConfirmDialog';
 import { formatCurrency } from '../utils/currency';
-import { formatDate } from '../utils/format';
+import { formatDate, formatTime } from '../utils/format';
 import * as eventsApi from '../api/events';
 import type { CustomerEventSummary, MyEventRow } from '../api/events';
+import { errorText } from '../components/events/eventHelpers';
 import './CustomerEvents.css';
 
 /** Dates and times of an event are shown in the hosting business's own time zone. */
@@ -27,7 +28,7 @@ export function eventDateParts(iso: string, timeZone: string) {
     weekday: part({ weekday: 'short' }),
     date: part({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }),
     shortDate: part({ weekday: 'short', day: 'numeric', month: 'short' }),
-    time: part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+    time: formatTime(iso, timeZone),
   };
 }
 
@@ -50,11 +51,11 @@ function myStatus(m: MyEventRow, t: TFunction): string {
     : m.status === 'pending' ? (m.awaiting_payment === 'online' ? t('events.my.paymentNotFinished') : t('events.my.payAtReception'))
     : m.status === 'cancelled' ? t('events.my.cancelled') : t(`events.my.status.${m.status}`, { defaultValue: m.status.replace('_', ' ') });
 }
-function myTicket(m: MyEventRow, t: TFunction): string {
+/** The people a registration is for and what it costs (the registration fee for each person paid for). */
+function myPlaces(m: MyEventRow, t: TFunction): string {
   if (m.kind === 'waitlist') return '—';
-  const name = m.tier_name || t('events.ticket');
-  const ticket = m.group_size && m.group_size > 1 ? t('events.ticketGroup', { name, size: m.group_size }) : name;
-  return m.amount ? t('events.ticketAmount', { ticket, amount: formatCurrency(m.amount, m.currency) }) : ticket;
+  const places = t('events.places', { count: m.group_size || 1 });
+  return m.amount ? t('events.placesAmount', { places, amount: formatCurrency(m.amount, m.currency) }) : places;
 }
 
 export function CustomerEvents() {
@@ -77,16 +78,16 @@ export function CustomerEvents() {
     try {
       const [list, my] = await Promise.all([eventsApi.getCustomerEvents(), eventsApi.getMyEvents()]);
       setEvents(list); setMine(my);
-    } catch (e: any) { setError(e?.response?.data?.error || t('events.notice.loadFailed')); }
+    } catch (e: unknown) { setError(errorText(e, t('events.notice.loadFailed'))); }
     finally { setLoading(false); }
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  const types = useMemo(() => Array.from(new Set(events.map((e) => e.event_type_name).filter(Boolean))) as string[], [events]);
+  const types = useMemo(() => Array.from(new Set(events.map((e) => e.category_name).filter(Boolean))) as string[], [events]);
   const locations = useMemo(() => Array.from(new Set(events.map((e) => e.location_name).filter(Boolean))) as string[], [events]);
   const shown = events.filter((e) =>
     (!search || `${e.title} ${e.description || ''}`.toLowerCase().includes(search.toLowerCase()))
-    && (!type || e.event_type_name === type) && (!location || e.location_name === location));
+    && (!type || e.category_name === type) && (!location || e.location_name === location));
   const activeMine = mine.filter((m) => m.upcoming && (m.kind === 'waitlist' || m.status === 'confirmed' || m.status === 'pending'));
 
   const cancel = async (row: MyEventRow) => {
@@ -102,7 +103,7 @@ export function CustomerEvents() {
           : t('events.notice.cancelled'));
       }
       await load();
-    } catch (e: any) { setError(e?.response?.data?.error || t('events.notice.cancelFailed')); }
+    } catch (e: unknown) { setError(errorText(e, t('events.notice.cancelFailed'))); }
   };
 
   const tabs = [
@@ -134,25 +135,27 @@ export function CustomerEvents() {
             <div className="cev-list">
               {shown.map((ev) => {
                 const d = eventDateParts(ev.start_time, ev.timezone);
-                const full = ev.places_left <= 0;
+                const full = ev.places_left !== null && ev.places_left <= 0;
                 return (
                   <div key={ev.id} className="cev-card">
                     <div className="cev-date" aria-hidden="true"><span>{d.month}</span><strong>{d.day}</strong></div>
                     <div className="cev-main">
-                      {ev.event_type_name && <span className="cev-type">{ev.event_type_name}</span>}
+                      {ev.category_name && <span className="cev-type">{ev.category_name}</span>}
                       <h3 className="cev-title">{ev.title}</h3>
                       <p className="cev-meta">{eventWhen(ev.start_time, ev.end_time, ev.timezone)}{ev.location_name ? ` · ${ev.location_name}` : ''}</p>
                     </div>
                     <div className="cev-side">
-                      <span className="cev-price">{ev.from_price ? t('events.fromPrice', { price: formatCurrency(ev.from_price, ev.currency) }) : t('events.free')}</span>
-                      <span className={full || ev.places_left <= 5 ? 'cev-spots cev-spots--low' : 'cev-spots'}>
-                        {full ? t('events.fullWaitlist') : t('events.spotsLeft', { count: ev.places_left })}
-                      </span>
+                      <span className="cev-price">{!ev.is_free && ev.fee_cents ? t('events.feePerPerson', { price: formatCurrency(ev.fee_cents, ev.currency) }) : t('events.free')}</span>
+                      {/* No registration (stage 6): people just come. */}
+                      {!ev.registration_required ? <span className="cev-spots">{t('events.justCome')}</span> : (
+                      <span className={full || (ev.places_left !== null && ev.places_left <= 5) ? 'cev-spots cev-spots--low' : 'cev-spots'}>
+                        {full ? t('events.fullWaitlist') : ev.places_left === null ? t('events:customer.noLimit') : t('events.spotsLeft', { count: ev.places_left })}
+                      </span>)}
                       {ev.my_status === 'registered' ? <Badge variant="success">{t('events.registered')}</Badge>
                         : ev.my_status === 'awaiting_payment' ? <Badge variant="warning">{t('events.awaitingPayment')}</Badge>
                         : ev.my_status === 'waitlisted' ? <Badge variant="info">{t('events.onWaitlist')}</Badge> : null}
-                      <Button size="sm" variant={full ? 'secondary' : 'primary'} onClick={() => navigate(`/events/${ev.id}`)}>
-                        {ev.my_status ? t('events.view') : full ? t('events.joinWaitlist') : t('events.viewRegister')}
+                      <Button size="sm" variant={full || !ev.registration_required ? 'secondary' : 'primary'} onClick={() => navigate(`/events/${ev.id}`)}>
+                        {ev.my_status || !ev.registration_required ? t('events.view') : full ? t('events.joinWaitlist') : t('events.viewRegister')}
                       </Button>
                     </div>
                   </div>
@@ -169,14 +172,14 @@ export function CustomerEvents() {
           data={mine}
           clientSort
           columns={[
-            { key: 'title', header: t('events.col.event'), sortable: true, render: (_: any, m: MyEventRow) => <button className="cev-link" onClick={() => navigate(`/events/${m.event_id}`)}>{m.title}</button> },
-            { key: 'start_time', header: t('events.col.dateTime'), sortable: true, filter: 'date' as const, render: (_: any, m: MyEventRow) => { const d = eventDateParts(m.start_time, m.timezone); return `${d.shortDate} · ${d.time}`; } },
-            { key: 'ticket', header: t('events.col.ticket'), sortable: true, filterValue: (m: MyEventRow) => myTicket(m, t), render: (_: any, m: MyEventRow) => myTicket(m, t) },
-            { key: 'status', header: t('events.col.status'), sortable: true, filterValue: (m: MyEventRow) => myStatus(m, t), render: (_: any, m: MyEventRow) => {
-              const variant = m.kind === 'waitlist' ? 'info' : m.status === 'confirmed' ? 'success' : m.status === 'pending' ? 'warning' : 'neutral';
-              return <Badge variant={variant as any}>{myStatus(m, t)}</Badge>;
+            { key: 'title', header: t('events.col.event'), sortable: true, render: (_: unknown, m: MyEventRow) => <button className="cev-link" onClick={() => navigate(`/events/${m.event_id}`)}>{m.title}</button> },
+            { key: 'start_time', header: t('events.col.dateTime'), sortable: true, filter: 'date' as const, render: (_: unknown, m: MyEventRow) => { const d = eventDateParts(m.start_time, m.timezone); return `${d.shortDate} · ${d.time}`; } },
+            { key: 'places', header: t('events.col.places'), sortable: true, filterValue: (m: MyEventRow) => myPlaces(m, t), render: (_: unknown, m: MyEventRow) => myPlaces(m, t) },
+            { key: 'status', header: t('events.col.status'), sortable: true, filterValue: (m: MyEventRow) => myStatus(m, t), render: (_: unknown, m: MyEventRow) => {
+              const variant = m.kind === 'waitlist' ? 'info' as const : m.status === 'confirmed' ? 'success' as const : m.status === 'pending' ? 'warning' as const : 'neutral' as const;
+              return <Badge variant={variant}>{myStatus(m, t)}</Badge>;
             } },
-            { key: 'actions', header: '', filter: false as const, render: (_: any, m: MyEventRow) => {
+            { key: 'actions', header: '', filter: false as const, render: (_: unknown, m: MyEventRow) => {
               const canAct = m.upcoming && (m.kind === 'waitlist' || m.can_cancel);
               return (
                 <div className="cev-actions">

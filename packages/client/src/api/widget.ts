@@ -1,5 +1,7 @@
 import axios from 'axios';
 import { currentLanguage } from '../i18n';
+import type { CustomerEventDetail, CustomerEventSummary } from './events';
+import type { EventRegisterApi } from '../components/events/EventRegisterPanel';
 
 /**
  * Dedicated, isolated API client for the /booking-widget page — deliberately NOT the
@@ -334,4 +336,36 @@ export function enrollMembership(
 
 export function payForMembershipEnrollment(enrollmentId: string, businessId: string): Promise<WidgetPaymentResult> {
   return unwrap(widgetHttp.post(`/v1/widget/membership-enrollment/${enrollmentId}/pay`, { business_id: businessId }));
+}
+
+// --- Events (spec 51, gap 6, stage 6) ---
+// Looking is public; registering is signed in to the widget and goes through the same events API as the
+// customer's own event pages, so the rules and emails are the same.
+
+/** What an event snippet opens: all events, a category's, a repeating event's sessions, or one event. */
+export interface WidgetEventsTarget { kind: 'all' | 'category' | 'schedule' | 'event'; id: string | null; name: string | null }
+/** An event before signing in: nothing about the person. */
+export type WidgetEvent = Omit<CustomerEventSummary, 'can_register' | 'cannot_register_reason' | 'member_admission' | 'my_status'>;
+
+export function getWidgetEvents(businessId: string, target: string): Promise<{ target: WidgetEventsTarget; events: WidgetEvent[] }> {
+  return unwrap(widgetHttp.get(`/v1/widget/business/${businessId}/events`, { params: { target } }));
+}
+
+/** The event as the signed-in person sees it (their registration, whether they may register, tax, terms). */
+export function getEventForCustomer(businessId: string, eventId: string): Promise<CustomerEventDetail> {
+  return unwrap(widgetHttp.get(`/v1/events/customer/events/${eventId}`, { params: { business_id: businessId } }));
+}
+
+/** The registration panel's calls, signed in to the widget, registering with the person's record at the business. */
+export function widgetEventApi(businessId: string, customerId: string): EventRegisterApi {
+  // The business the widget is for, as the customer's own pages send their active business.
+  const params = { business_id: businessId };
+  return {
+    customerId: async () => customerId,
+    beginCardSession: (eventId, id) => unwrap(widgetHttp.post(`/v1/events/${eventId}/card-session`, { customer_id: id }, { params })),
+    register: (eventId, data) => unwrap(widgetHttp.post(`/v1/events/${eventId}/register`, data, { params })),
+    pay: (registrationId, providerReference) => unwrap(widgetHttp.post(`/v1/events/customer/registrations/${registrationId}/pay`, { provider_reference: providerReference }, { params })),
+    cancel: (registrationId) => unwrap(widgetHttp.put(`/v1/events/customer/registrations/${registrationId}/cancel`, undefined, { params })),
+    leaveWaitlist: (waitlistId) => unwrap(widgetHttp.delete(`/v1/events/customer/waitlist/${waitlistId}`, { params })),
+  };
 }

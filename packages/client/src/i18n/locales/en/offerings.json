@@ -663,5 +663,14 @@
   "merchandiseDetail.what": "What",
   "merchandiseDetail.low": "Low",
   "merchandiseDetail.by": "By",
-  "giftCards.amount": "Amount"
+  "giftCards.amount": "Amount",
+  "shared.bookingTypeHelp.label": "About booking types",
+  "shared.bookingTypeHelp.individual": "One customer at a time with a staff member, for example a massage.",
+  "shared.bookingTypeHelp.shared": "Several customers, each with their own booking, at the same time, up to Max Capacity, for example a trainer with up to 3 bookings.",
+  "shared.bookingTypeHelp.group": "One booking for a party of several people, up to Max Capacity, for example a family lesson.",
+  "shared.bookingTypeHelp.resource": "A room or piece of equipment booked on its own, for example access to a gym. Set the resource in the service’s availability rules.",
+  "shared.bookingTypeHelp.staff": "Requires Dedicated Staff: when checked, a staff member is needed and is busy for the whole appointment; unchecked, no staff member is needed for the service.",
+  "membershipDetail.includesEventAdmission": "Includes event admission",
+  "membershipDetail.includesEventAdmissionHint": "Members register for the business's paid events without paying the registration fee for themselves.",
+  "offerings.noneInUse": "None of the Offerings are switched on for this business. They can be switched on in Settings > Features."
 }

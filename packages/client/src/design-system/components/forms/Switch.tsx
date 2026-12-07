@@ -41,6 +41,8 @@ const styles: Record<string, React.CSSProperties> = {
     position: 'relative',
     transition: 'background var(--duration-fast) var(--ease-default)',
     padding: 0,
+    // Keeps its width in a crowded row.
+    flexShrink: 0,
   },
   thumb: {
     width: '20px',
@@ -48,7 +50,9 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: '50%',
     background: '#FFFFFF',
     position: 'absolute',
+    // From the track's left edge: without it the thumb starts wherever the button centres its content.
     top: '2px',
+    left: 0,
     transition: 'transform var(--duration-fast) var(--ease-default)',
   },
 };

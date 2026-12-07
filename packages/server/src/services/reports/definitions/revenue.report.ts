@@ -9,7 +9,7 @@ import { ReportDefinition } from '../types';
  * Recognition rules live in the posting process, not here. This report reflects
  * what has actually been posted as revenue:
  *
- *   - Service, product and event-ticket revenue: one row per posted order line (real date,
+ *   - Service, product and event revenue: one row per posted order line (real date,
  *     item name, and customer from the order).
  *   - Recognized membership/package revenue: one row per enrollment that has
  *     recognized revenue, attributed to its customer and plan. Amount is the
@@ -34,7 +34,7 @@ export const revenueReport: ReportDefinition = {
   run: async (ctx) => {
     const { rows } = await reportDb.query(
       `
-      -- Service, product & event-ticket revenue: posted order line items in range
+      -- Service, product & event revenue: posted order line items in range
       SELECT o.completed_at::date AS entry_date,
              CASE oi.item_type
                WHEN 'service' THEN 'Service Revenue'
@@ -62,7 +62,7 @@ export const revenueReport: ReportDefinition = {
 
       UNION ALL
 
-      -- Refunded service, product & event-ticket lines (David, D-44): the sale stays on its own
+      -- Refunded service, product & event lines (David, D-44): the sale stays on its own
       -- date; the refund is a negative row on the day of the refund.
       SELECT rl.created_at::date AS entry_date,
              CASE oi.item_type

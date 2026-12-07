@@ -1,4 +1,5 @@
 import { FormField } from './FormField';
+import { QuarterTimeInput } from './QuarterTimeInput';
 
 interface TimePickerProps {
   label: string;
@@ -14,21 +15,17 @@ interface TimePickerProps {
   step?: number; // interval in seconds (e.g., 900 = 15 minutes)
 }
 
-export function TimePicker({ label, name, value, onChange, error, helperText, required, disabled, min, max, step }: TimePickerProps) {
+export function TimePicker({ label, name, value, onChange, error, helperText, required, disabled }: TimePickerProps) {
   return (
     <FormField label={label} name={name} error={error} helperText={helperText} required={required}>
-      <input
+      <QuarterTimeInput
         id={name}
         name={name}
-        type="time"
+        aria-label={label}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={onChange}
         required={required}
         disabled={disabled}
-        min={min}
-        max={max}
-        step={step}
-        aria-invalid={!!error}
         style={{
           ...inputStyle,
           borderColor: error ? 'var(--color-error)' : 'var(--color-border)',

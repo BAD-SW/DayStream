@@ -8,6 +8,7 @@ import { iso2ToCountry } from '@daystream/shared';
 import { Button } from '../design-system/components/actions/Button';
 import { Alert } from '../design-system/components/feedback/Alert';
 import { CountrySelect } from '../design-system/components/forms/CountrySelect';
+import { DateInput } from '../design-system/components/forms/DateInput';
 import { apiClient } from '../api/client';
 import { isoCountryFromTimezone } from '../utils/timezoneCountry';
 import * as customersApi from '../api/customers';
@@ -201,13 +202,15 @@ function Field({ label, value, onChange, type = 'text', required = false }: {
   return (
     <div style={styles.fieldWrapper}>
       <label style={styles.label}>{label}</label>
-      <input
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required={required}
-        style={styles.input}
-      />
+      {type === 'date'
+        ? <DateInput value={value} onChange={onChange} required={required} aria-label={label} style={styles.input} />
+        : <input
+          type={type}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          required={required}
+          style={styles.input}
+        />}
     </div>
   );
 }

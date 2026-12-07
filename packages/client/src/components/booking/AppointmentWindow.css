@@ -154,7 +154,7 @@
 .dsa .ro .q-sec-b { pointer-events: none; opacity: .75; }
 
 /* calendar popup (round 8 parts in the small window) */
-.dsa.pop2 { position: fixed; z-index: 90; width: min(380px, calc(100vw - 24px)); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-xl); padding: var(--space-sm); display: grid; gap: var(--space-sm); max-height: calc(100vh - 24px); overflow-y: auto; }
+.dsa.pop2 { position: fixed; z-index: 90; width: min(380px, calc(100vw - 24px)); background: var(--color-surface-elevated, var(--color-surface)); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-xl); padding: var(--space-sm); display: grid; gap: var(--space-sm); max-height: calc(100vh - 24px); overflow-y: auto; }
 .dsa.pop2 h4 { margin: 0; font: var(--font-weight-bold) var(--font-size-body) var(--font-family); display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-sm); flex-wrap: wrap; }
 .dsa.pop2 h4 small { font: var(--font-weight-medium) var(--font-size-xs) var(--font-family); color: var(--muted); }
 .dsa .pop-act { position: sticky; bottom: -12px; display: flex; justify-content: space-between; align-items: center; gap: var(--space-sm); flex-wrap: wrap; background: var(--surface); padding: var(--space-sm) 0 var(--space-xs); border-top: 1px solid var(--line); }

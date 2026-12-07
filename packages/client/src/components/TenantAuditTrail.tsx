@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Table } from '../design-system/components/data/Table';
 import * as payApi from '../api/payments';
 import type { TenantAuditEntry, AuditChange } from '../api/payments';
+import { formatDateTime } from '../utils/format';
 
 /**
  * TenantAuditTrail — the audit trail for a single tenant: every change made to
@@ -116,7 +117,7 @@ export function TenantAuditTrail({ tenantId }: Props) {
         loading={loading}
         clientSort
         columns={[
-          { key: 'created_at', header: 'When', sortable: true, filter: 'date' as const, render: (v: string) => new Date(v).toLocaleString() },
+          { key: 'created_at', header: 'When', sortable: true, filter: 'date' as const, render: (v: string) => formatDateTime(v) },
           { key: 'who', header: 'Who', sortable: true, filterValue: (e: TenantAuditEntry) => who(e), render: (_: any, e: TenantAuditEntry) => who(e) },
           { key: 'action', header: 'Action', sortable: true, filterLabel: (v: string) => ACTION_LABEL[v] || v, render: (v: string) => ACTION_LABEL[v] || v },
           { key: 'details', header: 'Details', filter: false as const, render: (_: any, e: TenantAuditEntry) => renderChanges(e) },

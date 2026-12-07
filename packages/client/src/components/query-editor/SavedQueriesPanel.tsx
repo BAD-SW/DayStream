@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback } from 'react';
 import { filterBySubstring } from './utils';
 import type { SavedQueryDTO } from '@daystream/shared';
+import { formatDate as formatDateValue } from '../../utils/format';
 
 export interface SavedQueriesPanelProps {
   queries: SavedQueryDTO[];
@@ -243,12 +244,8 @@ export function SavedQueriesPanel({
 
 function formatDate(iso: string): string {
   try {
-    const date = new Date(iso);
-    return date.toLocaleDateString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
+    if (Number.isNaN(new Date(iso).getTime())) return iso;
+    return formatDateValue(iso, { month: 'short', day: 'numeric', year: 'numeric' });
   } catch {
     return iso;
   }

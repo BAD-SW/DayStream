@@ -44,6 +44,7 @@ const createPlanSchema = Joi.object({
   max_additional_members: Joi.number().integer().min(0).default(0),
   shared_credits: Joi.boolean().default(false),
   display_order: Joi.number().integer().min(0).default(0),
+  includes_event_admission: Joi.boolean().default(false),
 });
 
 const updatePlanSchema = Joi.object({
@@ -66,6 +67,7 @@ const updatePlanSchema = Joi.object({
   max_additional_members: Joi.number().integer().min(0),
   shared_credits: Joi.boolean(),
   display_order: Joi.number().integer().min(0),
+  includes_event_admission: Joi.boolean(),
 }).min(1);
 
 // GET /api/v1/memberships/plans
@@ -98,6 +100,7 @@ membershipsRouter.post('/plans', requirePermission('services:*'), async (req: Re
       discountServicesPct: req.body.discount_services_pct,
       discountMerchandisePct: req.body.discount_merchandise_pct,
       displayOrder: req.body.display_order,
+      includesEventAdmission: req.body.includes_event_admission === true,
     });
     success(res, plan, undefined, 201);
   } catch (err: any) { console.error('Failed to create plan', err?.message || err); error(res, msg('errors:memberships.failedToCreatePlan'), 'INTERNAL_ERROR', 500); }

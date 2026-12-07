@@ -220,46 +220,6 @@
   white-space: pre-line;
 }
 
-.cev-tiers {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  margin: var(--space-sm) 0 var(--space-md);
-}
-
-.cev-tier {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-
-.cev-tier--on {
-  border: 2px solid var(--color-primary);
-}
-
-.cev-tier--off {
-  opacity: 0.55;
-  cursor: default;
-}
-
-.cev-tier__name {
-  flex: 1;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text);
-}
-
-.cev-tier__note {
-  display: block;
-  font-size: var(--font-size-xs);
-  font-weight: normal;
-  color: var(--color-text-secondary);
-}
-
 .cev-row {
   display: flex;
   align-items: center;

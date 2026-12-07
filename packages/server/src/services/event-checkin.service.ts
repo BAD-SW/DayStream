@@ -2,16 +2,22 @@ import { adminPool } from '../db/pool';
 import { logAudit } from './audit.service';
 import { msg } from '../i18n';
 
+/** Checking in a registration whose registration fee is still to pay: it is paid at Checkout first. */
+export class FeeUnpaidError extends Error {
+  readonly code = 'FEE_UNPAID';
+}
+
 /**
  * Check in an attendee by reference number.
  */
-export async function checkInByReference(referenceNumber: string) {
+/** Check in by the registration's reference, for this event only (a reference of another event is not found). */
+export async function checkInByReference(referenceNumber: string, eventId: string) {
   const { rows } = await adminPool.query(
     `UPDATE evt_registrations
      SET checked_in_at = NOW()
-     WHERE reference_number = $1 AND status = 'confirmed' AND checked_in_at IS NULL
+     WHERE reference_number = $1 AND event_id = $2 AND status = 'confirmed' AND checked_in_at IS NULL
      RETURNING *`,
-    [referenceNumber],
+    [referenceNumber, eventId],
   );
   if (!rows[0]) throw new Error(msg('errors:eventCheckin.registrationNotFoundNotConfirmedOr'));
 
@@ -44,7 +50,13 @@ export async function checkInManual(registrationId: string) {
      RETURNING *`,
     [registrationId],
   );
-  if (!rows[0]) throw new Error(msg('errors:eventCheckin.registrationNotFoundNotConfirmedOr'));
+  if (!rows[0]) {
+    // A registration with its fee still to pay is paid at Checkout first (design 6.9).
+    const { rows: unpaid } = await adminPool.query(
+      `SELECT 1 FROM evt_registrations WHERE id = $1 AND status = 'pending'`, [registrationId]);
+    if (unpaid[0]) throw new FeeUnpaidError(msg('errors:eventCheckin.theRegistrationFeeIsNotPaid'));
+    throw new Error(msg('errors:eventCheckin.registrationNotFoundNotConfirmedOr'));
+  }
 
   const { rows: eventRows } = await adminPool.query(
     `SELECT tenant_id FROM evt_events WHERE id = $1`, [rows[0].event_id],
@@ -103,10 +115,9 @@ export async function getAttendees(eventId: string) {
     `SELECT er.id, er.reference_number, er.status, er.group_size,
             er.checked_in_at, er.created_at,
             c.id AS customer_id, c.first_name, c.last_name, c.email, c.phone,
-            tt.name AS tier_name
+            er.member_enrollment_id
      FROM evt_registrations er
      LEFT JOIN cus_customers c ON c.id = er.customer_id
-     LEFT JOIN evt_ticket_tiers tt ON tt.id = er.ticket_tier_id
      WHERE er.event_id = $1 AND er.status IN ('confirmed','no_show')
      ORDER BY c.last_name ASC, c.first_name ASC`,
     [eventId],

@@ -24,7 +24,7 @@ export const REVENUE_ACCOUNT_CODES: Record<SaleItemType, string> = {
   membership: '4200',   // Membership Revenue (via deferral + recognition)
   package: '4500',      // Package Revenue   (via deferral + recognition)
   no_show_fee: '4600',  // No-Show Fee Revenue (immediate)
-  event: '4700',        // Event Revenue (immediate, on the day the ticket is paid)
+  event: '4700',        // Event Revenue (immediate, on the day the registration fee is paid)
 };
 
 /** Item types whose revenue is deferred at point of sale (credited to 2400). */

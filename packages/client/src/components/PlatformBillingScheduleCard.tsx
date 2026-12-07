@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { Button } from '../design-system/components/actions/Button';
 import { TIMEZONES } from '../utils/timezones';
 import * as payApi from '../api/payments';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
+import { formatDateTime } from '../utils/format';
 
 /**
  * PlatformBillingScheduleCard — the single platform-wide billing run schedule
@@ -59,7 +61,7 @@ export function PlatformBillingScheduleCard() {
         <div style={styles.row}>
           <div style={styles.group}>
             <label style={styles.label}>Run time</label>
-            <input style={styles.input} type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+            <QuarterTimeInput style={styles.input} aria-label="Run time" value={time} onChange={(v) => setTime(v)} />
           </div>
           <div style={styles.group}>
             <label style={styles.label}>Timezone</label>
@@ -76,8 +78,8 @@ export function PlatformBillingScheduleCard() {
         </div>
         {schedule && (
           <p style={styles.subtext}>
-            Next run: {schedule.nextRunAt ? new Date(schedule.nextRunAt).toLocaleString() : '—'}
-            {schedule.lastRunAt && ` · Last run: ${new Date(schedule.lastRunAt).toLocaleString()} (${schedule.lastRunStatus})`}
+            Next run: {schedule.nextRunAt ? formatDateTime(schedule.nextRunAt) : '—'}
+            {schedule.lastRunAt && ` · Last run: ${formatDateTime(schedule.lastRunAt)} (${schedule.lastRunStatus})`}
           </p>
         )}
       </div>

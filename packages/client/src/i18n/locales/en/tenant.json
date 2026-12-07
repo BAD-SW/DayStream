@@ -253,5 +253,7 @@
   "businesses.brandDiscover": "Discover",
   "businesses.expiry": "Expiry",
   "businesses.expiryPlaceholder": "MM/YYYY",
-  "businesses.saveChanges": "Save Changes"
+  "businesses.saveChanges": "Save Changes",
+  "settings.tabFeatures": "Features",
+  "businesses.tabFeatures": "Features"
 }

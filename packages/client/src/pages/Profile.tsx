@@ -6,11 +6,15 @@ import * as staffApi from '../api/staff';
 import * as clockApi from '../api/clock';
 import type { NotificationPreferences } from '../api/staff';
 import type { MyPinStatus } from '../api/clock';
+import { DisplayFormatsSettings } from '../components/DisplayFormatsSettings';
+import { useModules } from '../context/ModulesContext';
 
 export function Profile() {
   const { t } = useTranslation('account');
   const { t: tc } = useTranslation('common');
   const { user } = useAuth();
+  // The Clock PIN belongs to Time clock (spec 51, gap 20).
+  const { isOn } = useModules();
   const [prefs, setPrefs] = useState<NotificationPreferences | null>(null);
   const [loadingPrefs, setLoadingPrefs] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -85,7 +89,7 @@ export function Profile() {
         </div>
       </div>
 
-      {pinStatus?.hasProfile && (
+      {pinStatus?.hasProfile && isOn('module.time_clock') && (
         <>
           <h2 style={{ ...styles.heading, marginTop: '32px' }}>{t('profile.pinHeading')}</h2>
           <div style={styles.card}>
@@ -115,6 +119,9 @@ export function Profile() {
           </div>
         </>
       )}
+
+      <h2 style={{ ...styles.heading, marginTop: '32px' }}>{t('formats.heading')}</h2>
+      <DisplayFormatsSettings />
 
       <h2 style={{ ...styles.heading, marginTop: '32px' }}>{t('profile.notificationPreferences')}</h2>
       <div style={styles.card}>

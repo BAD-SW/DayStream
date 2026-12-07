@@ -33,7 +33,7 @@ export function DialogHost() {
     const o = current.options;
     const done = (ok: boolean) => { current.resolve(ok); next(); };
     return (
-      <Modal open onClose={() => done(false)} title={o.title ?? t('dialog.confirmTitle')} size="sm"
+      <Modal open layer="dialog" onClose={() => done(false)} title={o.title ?? t('dialog.confirmTitle')} size="sm"
         footer={(
           <>
             <Button variant="ghost" onClick={() => done(false)}>{o.cancelLabel ?? t('cancel')}</Button>
@@ -52,7 +52,7 @@ export function DialogHost() {
     const done = () => { current.resolve(); next(); };
     const title = o.title ?? (o.tone === 'error' ? t('dialog.errorTitle') : o.tone === 'success' ? t('dialog.successTitle') : t('dialog.noticeTitle'));
     return (
-      <Modal open onClose={done} title={title} size="sm"
+      <Modal open layer="dialog" onClose={done} title={title} size="sm"
         footer={<Button onClick={done} autoFocus>{o.okLabel ?? t('dialog.ok')}</Button>}>
         <p style={{ ...styles.message, ...(o.tone === 'error' ? styles.error : {}) }} role={o.tone === 'error' ? 'alert' : 'status'}>{o.message}</p>
       </Modal>
@@ -63,7 +63,7 @@ export function DialogHost() {
   const done = (value: string | null) => { current.resolve(value); next(); };
   const label = o.label ?? o.message;
   return (
-    <Modal open onClose={() => done(null)} title={o.title ?? t('dialog.textTitle')} size="sm"
+    <Modal open layer="dialog" onClose={() => done(null)} title={o.title ?? t('dialog.textTitle')} size="sm"
       footer={(
         <>
           <Button variant="ghost" onClick={() => done(null)}>{o.cancelLabel ?? t('cancel')}</Button>

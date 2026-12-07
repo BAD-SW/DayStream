@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { BookingsHome } from './components/BookingsHome';
@@ -10,6 +10,7 @@ import { PersonalDataDownload } from './pages/PersonalDataDownload';
 import { PublicForm } from './pages/PublicForm';
 import { Kiosk } from './pages/Kiosk';
 import { PhoneCheckIn } from './pages/PhoneCheckIn';
+import { EventOffer } from './pages/EventOffer';
 import { Profile } from './pages/Profile';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { Tenants } from './pages/Tenants';
@@ -73,12 +74,10 @@ import { Resources } from './pages/Resources';
 import { ResourceDetail } from './pages/ResourceDetail';
 import { ResourceCreate } from './pages/ResourceCreate';
 import { ResourceCalendar } from './pages/ResourceCalendar';
-import { Events } from './pages/Events';
-import { EventDetail } from './pages/EventDetail';
 import { CustomerEvents } from './pages/CustomerEvents';
 import { CustomerEventDetail } from './pages/CustomerEventDetail';
 import { useContextManager } from './context/ContextManager';
-import { EventCreate } from './pages/EventCreate';
+import { EventPage } from './pages/EventPage';
 import { Marketing } from './pages/Marketing';
 import { Inbox } from './pages/Inbox';
 import { CustomerMessages } from './pages/CustomerMessages';
@@ -107,6 +106,12 @@ function ForPersona({ customer, staff }: { customer: JSX.Element; staff: JSX.Ele
   return useContextManager().persona === 'customer' ? customer : staff;
 }
 
+/** A staff member's old /events/:id address opens the event's window in Bookings. */
+function ToEventWindow() {
+  const { id } = useParams<{ id: string }>();
+  return <Navigate to={`/bookings/events/${id}`} replace />;
+}
+
 export function App() {
   return (
     <ErrorBoundary>
@@ -120,6 +125,8 @@ export function App() {
         {/* Self check-in, no login (spec 51): the front-desk kiosk and a customer's own phone */}
         <Route path="/kiosk" element={<Kiosk />} />
         <Route path="/check-in/:code" element={<PhoneCheckIn />} />
+      {/* Accept a waiting-list offer from its personal link: no login (spec 51, gap 6, part 5b-2). */}
+      <Route path="/event-offer/:code" element={<EventOffer />} />
 
         {/* Embeddable booking widget (spec 38) — standalone, no admin chrome, no auth gate */}
         <Route path="/booking-widget" element={<BookingWidget />} />
@@ -158,6 +165,8 @@ export function App() {
         <Route path="/bookings" element={<ProtectedRoute><ForPersona customer={<Bookings />} staff={<BookingsHome />} /></ProtectedRoute>} />
         <Route path="/bookings/list" element={<ProtectedRoute><Bookings /></ProtectedRoute>} />
         <Route path="/bookings/new" element={<ProtectedRoute><AppointmentPage mode="new" /></ProtectedRoute>} />
+        <Route path="/bookings/events/new" element={<ProtectedRoute><EventPage mode="new" /></ProtectedRoute>} />
+        <Route path="/bookings/events/:id" element={<ProtectedRoute><EventPage mode="edit" /></ProtectedRoute>} />
         <Route path="/bookings/:id/edit" element={<ProtectedRoute><AppointmentPage mode="edit" /></ProtectedRoute>} />
         <Route path="/bookings/calendar" element={<ProtectedRoute><BookingCalendar /></ProtectedRoute>} />
         <Route path="/checkout" element={<ProtectedRoute><CheckoutPage /></ProtectedRoute>} />
@@ -210,10 +219,9 @@ export function App() {
         <Route path="/resources/:id" element={<ProtectedRoute><ResourceDetail /></ProtectedRoute>} />
 
         {/* Events & Workshops */}
-        {/* A customer sees the organisation's events and their own registrations (THE-20). */}
-        <Route path="/events" element={<ProtectedRoute><ForPersona customer={<CustomerEvents />} staff={<Events />} /></ProtectedRoute>} />
-        <Route path="/events/new" element={<ProtectedRoute><EventCreate /></ProtectedRoute>} />
-        <Route path="/events/:id" element={<ProtectedRoute><ForPersona customer={<CustomerEventDetail />} staff={<EventDetail />} /></ProtectedRoute>} />
+        {/* A customer sees the organisation's events and their own registrations (THE-20). Staff run events from the Bookings calendar (spec 51, gap 6), so their old addresses lead there. */}
+        <Route path="/events" element={<ProtectedRoute><ForPersona customer={<CustomerEvents />} staff={<Navigate to="/bookings/calendar" replace />} /></ProtectedRoute>} />
+        <Route path="/events/:id" element={<ProtectedRoute><ForPersona customer={<CustomerEventDetail />} staff={<ToEventWindow />} /></ProtectedRoute>} />
 
 
         {/* Marketing */}

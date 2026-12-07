@@ -1,3 +1,5 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
+import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeInput';
 import { askConfirm, showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -11,8 +13,8 @@ import { SaveChanges } from '../components/unsaved/SaveChanges';
 import { apiClient } from '../api/client';
 import * as locationsApi from '../api/locations';
 import type { Location } from '../api/locations';
-import { currentLocale } from '../i18n';
-import { formatDay, formatTime as formatClock } from '../utils/format';
+import { weekdayOrder } from '../utils/displayFormats';
+import { formatDay, formatClock } from '../utils/format';
 
 const STATUS_VARIANTS: Record<string, 'success' | 'warning' | 'error' | 'neutral'> = {
   active: 'success',
@@ -186,7 +188,7 @@ function LocationDetailsForm({ location, businessId, onUpdate }: { location: Loc
 // --- Location Hours Section (saved with the page's Save changes) ---
 
 /** Day names (Sunday first) in the language shown. */
-const dayName = (i: number) => new Intl.DateTimeFormat(currentLocale(), { weekday: 'long' }).format(new Date(2024, 0, 7 + i));
+const dayName = (i: number) => formatDay(new Date(2024, 0, 7 + i), { weekday: 'long' });
 
 type DayHours = { day_of_week: number; is_closed: boolean; open_time: string; close_time: string };
 
@@ -227,7 +229,7 @@ function LocationHoursSection({ locationId }: { locationId: string }) {
         <h3 style={styles.hoursTitle}>{t('locationDetail.hoursTitle')}<UnsavedTag dirty={draft.dirty} /></h3>
       </div>
       <div style={styles.hoursGrid}>
-        {hours.map((day) => (
+        {weekdayOrder().map((dow) => hours.find((h) => h.day_of_week === dow)).filter((d): d is DayHours => !!d).map((day) => (
           <div key={day.day_of_week} style={styles.hoursRow}>
             <span style={styles.dayLabel}>{dayName(day.day_of_week)}</span>
             <label style={styles.closedToggle}>
@@ -236,9 +238,9 @@ function LocationHoursSection({ locationId }: { locationId: string }) {
             </label>
             {!day.is_closed ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <input type="time" style={{ ...styles.timeInput, ...fieldMark(dayChanged(day.day_of_week, 'open_time')) }} value={day.open_time} onChange={(e) => updateDay(day.day_of_week, 'open_time', e.target.value)} />
+                <QuarterTimeInput aria-label={t('locationDetail.open')} style={{ ...styles.timeInput, ...fieldMark(dayChanged(day.day_of_week, 'open_time')) }} value={day.open_time} onChange={(v) => updateDay(day.day_of_week, 'open_time', v)} />
                 <span style={{ color: 'var(--color-text-muted)' }}>–</span>
-                <input type="time" style={{ ...styles.timeInput, ...fieldMark(dayChanged(day.day_of_week, 'close_time')) }} value={day.close_time} onChange={(e) => updateDay(day.day_of_week, 'close_time', e.target.value)} />
+                <QuarterTimeInput aria-label={t('resourceDetail.endTime')} style={{ ...styles.timeInput, ...fieldMark(dayChanged(day.day_of_week, 'close_time')) }} value={day.close_time} onChange={(v) => updateDay(day.day_of_week, 'close_time', v)} />
               </div>
             ) : (
               <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-muted)' }}>{t('locationDetail.closed')}</span>
@@ -252,12 +254,6 @@ function LocationHoursSection({ locationId }: { locationId: string }) {
 
 // --- Location Hour Overrides Section (saved with the page's Save changes) ---
 
-function formatTime(time: string): string {
-  const [h, m] = time.split(':');
-  const date = new Date();
-  date.setHours(parseInt(h), parseInt(m), 0);
-  return formatClock(date);
-}
 
 const overrideData = (o: any) => ({
   override_date: String(o.override_date).split('T')[0],
@@ -354,7 +350,7 @@ function LocationHourOverridesSection({ locationId }: { locationId: string }) {
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
             <div style={styles.formGroup}>
               <label style={styles.label}>{t('locationDetail.date')}</label>
-              <input type="date" style={styles.timeInput} value={form.override_date} onChange={(e) => setForm({ ...form, override_date: e.target.value })} />
+              <DateInput style={styles.timeInput} value={form.override_date} onChange={(v) => setForm({ ...form, override_date: v })} />
             </div>
             <div style={styles.formGroup}>
               <label style={styles.label}>{t('locationDetail.label')}</label>
@@ -367,9 +363,9 @@ function LocationHourOverridesSection({ locationId }: { locationId: string }) {
           </label>
           {!form.is_closed && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <input type="time" style={styles.timeInput} value={form.open_time} onChange={(e) => setForm({ ...form, open_time: e.target.value })} />
+              <QuarterTimeInput aria-label={t('resourceDetail.startTime')} style={styles.timeInput} value={form.open_time} onChange={(v) => setForm({ ...form, open_time: v })} />
               <span style={{ color: 'var(--color-text-muted)' }}>–</span>
-              <input type="time" style={styles.timeInput} value={form.close_time} onChange={(e) => setForm({ ...form, close_time: e.target.value })} />
+              <QuarterTimeInput aria-label={t('resourceDetail.endTime')} style={styles.timeInput} value={form.close_time} onChange={(v) => setForm({ ...form, close_time: v })} />
             </div>
           )}
           <span style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)' }}>{t('locationDetail.savedWithPage')}</span>
@@ -400,7 +396,7 @@ function LocationHourOverridesSection({ locationId }: { locationId: string }) {
                 {o.is_closed ? (
                   <span style={{ fontSize: 'var(--font-size-sm)', padding: '2px 8px', borderRadius: '4px', background: 'var(--color-error-bg, rgba(211,47,47,0.1))', color: 'var(--color-error)' }}>{t('locationDetail.closed')}</span>
                 ) : (
-                  <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text)' }}>{formatTime(o.open_time)}–{formatTime(o.close_time)}</span>
+                  <span style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text)' }}>{formatClock(o.open_time)}–{formatClock(o.close_time)}</span>
                 )}
                 {r.deleted ? <Button size="sm" variant="ghost" onClick={() => list.undo(r.key)}>{t('locationDetail.undo')}</Button> : <>
                   <button onClick={() => openEdit(r.key, o)} title={t('common:edit')} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--font-size-base)', padding: '2px' }}>✏️</button>

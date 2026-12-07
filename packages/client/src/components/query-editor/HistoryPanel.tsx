@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { filterBySubstring } from './utils';
 import type { QueryHistoryDTO } from '@daystream/shared';
+import { formatDateTime } from '../../utils/format';
 
 export interface HistoryPanelProps {
   entries: QueryHistoryDTO[];
@@ -120,13 +121,8 @@ export function HistoryPanel({
 
 function formatTimestamp(iso: string): string {
   try {
-    const date = new Date(iso);
-    return date.toLocaleString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    if (Number.isNaN(new Date(iso).getTime())) return iso;
+    return formatDateTime(iso, undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   } catch {
     return iso;
   }

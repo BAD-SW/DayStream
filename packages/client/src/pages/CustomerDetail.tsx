@@ -1,3 +1,4 @@
+import { todayIn } from '../utils/zonedTime';
 import { askConfirm, showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation, Trans } from 'react-i18next';
@@ -37,6 +38,7 @@ import { CustomerPackagesTab } from './CustomerPackagesTab';
 import { FormsNeededNotice } from '../components/forms/FormsNeededNotice';
 import { ChartsPanel } from '../components/charts/ChartsPanel';
 import { useClinicalAccess } from '../utils/useClinicalAccess';
+import { DateInput } from '../design-system/components/forms/DateInput';
 
 const LIFECYCLE_VARIANTS: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutral'> = {
   lead: 'neutral', trial: 'info', active: 'success', at_risk: 'warning', churned: 'error', winback: 'info',
@@ -560,8 +562,8 @@ function NotesTab({ notes: _initialNotes, customerId, businessId }: { notes: any
             <option key={cat.id} value={cat.name}>{cat.name}</option>
           ))}
         </select>
-        <input type="date" value={filterDateFrom} onChange={(e) => setFilterDateFrom(e.target.value)} style={{ ...styles.select, minWidth: '130px' }} title={t('cond.l.from')} />
-        <input type="date" value={filterDateTo} onChange={(e) => setFilterDateTo(e.target.value)} style={{ ...styles.select, minWidth: '130px' }} title={t('cond.l.to')} />
+        <DateInput value={filterDateFrom} onChange={(val) => setFilterDateFrom(val)} style={{ ...styles.select, minWidth: '130px' }} title={t('cond.l.from')} />
+        <DateInput value={filterDateTo} onChange={(val) => setFilterDateTo(val)} style={{ ...styles.select, minWidth: '130px' }} title={t('cond.l.to')} />
         {(filterCategory || filterDateFrom || filterDateTo) && (
           <button onClick={() => { setFilterCategory(''); setFilterDateFrom(''); setFilterDateTo(''); }} style={{ background: 'none', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: '4px 10px', fontSize: 'var(--font-size-sm)', cursor: 'pointer', color: 'var(--color-text-secondary)' }}>{t('detail.notes.clear')}</button>
         )}
@@ -1166,7 +1168,7 @@ function IssueInvoiceModal({ businessId, customerId, onClose, onIssued }: {
 
   const total = lines.reduce((n, l) => n + Math.round(l.unitPriceCents * (l.quantity || 1)) + (l.taxCents || 0), 0);
   // A credit note applies immediately — its date is today, shown read-only.
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = todayIn();
 
   const updateLine = (i: number, patch: Partial<InvoiceLineRow>) =>
     setLines(lines.map((l, idx) => idx === i ? { ...l, ...patch } : l));
@@ -1226,7 +1228,7 @@ function IssueInvoiceModal({ businessId, customerId, onClose, onIssued }: {
             credit note both take effect immediately (today). */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxWidth: '220px' }}>
           <label style={{ fontSize: 'var(--font-size-sm)', fontWeight: 500 }}>{t('detail.invoice.applyDate')}</label>
-          <input type="date" style={{ ...refundInputStyle, opacity: 0.7 }} value={todayStr} readOnly aria-readonly="true" />
+          <DateInput style={{ ...refundInputStyle, opacity: 0.7 }} value={todayStr} disabled onChange={() => undefined} />
         </div>
 
         {/* Reason — required for both, same position. */}

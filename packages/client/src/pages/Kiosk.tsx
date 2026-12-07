@@ -252,7 +252,7 @@ export function Kiosk() {
           {upcoming.map((a, i) => (
             <li key={i} style={s.upcomingRow}>
               <strong>{a.service_name}</strong>
-              <span>{formatDateTime(a.start_time, a.timezone, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</span>
+              <span>{formatDateTime(a.start_time, a.timezone, { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}</span>
             </li>
           ))}
         </ul>

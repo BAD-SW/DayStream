@@ -350,7 +350,7 @@ export async function addItem(orderId: string, input: AddItemInput) {
       taxRate = applied.rate;
     }
   } else if (input.itemType === 'event' && input.itemId) {
-    // An event ticket is taxed at the event's tax category, or at the selling business's
+    // An event registration fee is taxed at the event's tax category, or at the selling business's
     // default tax when the event has none (THE-20).
     const { rows: evtRows } = await adminPool.query('SELECT tax_category_id FROM evt_events WHERE id = $1', [input.itemId]);
     const { rows: bizRows } = await adminPool.query('SELECT business_id FROM fin_orders WHERE id = $1', [orderId]);
@@ -583,7 +583,7 @@ async function payAndCompleteOrder(orderId: string, businessId: string, input: C
 
   // One-time card payment: the client confirmed a one-time PaymentIntent; finalize it
   // here and record the charge. A walk-in (no customer) pays this way, and so does a
-  // customer paying an event ticket online with a card that is not saved (THE-20).
+  // customer paying an event registration fee online with a card that is not saved (THE-20).
   // This is the ONLY way a processed payment proceeds without a customer.
   const isWalkinCard = !manual && method === 'card' && !!input.oneTimeChargeRef;
 
@@ -640,10 +640,13 @@ async function payAndCompleteOrder(orderId: string, businessId: string, input: C
     await completeBookingAtCheckout(orderRows[0].booking_id, input.checkedOutBy, `Checked out (order ${rows[0].order_number})`);
   }
 
-  // An event ticket paid on this order (online, or at reception through checkout)
+  // An event registration fee paid on this order (online, or at reception through checkout)
   // confirms the place it was holding (THE-20).
+  // Opened from Check in (spec 51, gap 6, part 5b-2): paying checks the person in as well.
   const { rows: paidPlaces } = await adminPool.query(
-    `UPDATE evt_registrations SET status = 'confirmed', hold_expires_at = NULL, amount_paid = $2
+    `UPDATE evt_registrations SET status = 'confirmed', hold_expires_at = NULL, amount_paid = $2,
+            checked_in_at = CASE WHEN check_in_on_payment AND checked_in_at IS NULL THEN NOW() ELSE checked_in_at END,
+            check_in_method = CASE WHEN check_in_on_payment AND checked_in_at IS NULL THEN 'manual' ELSE check_in_method END
       WHERE order_id = $1 AND status = 'pending' RETURNING id, pay_at`,
     [orderId, rows[0].total_amount],
   );

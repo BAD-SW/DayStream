@@ -1,3 +1,4 @@
+import { serviceRules } from './booking-type-rules';
 import { adminPool } from '../db/pool';
 import { getAvailabilityCombinations } from './availability.service';
 import { staffWorkingOnDay } from './staff-working.service';
@@ -6,6 +7,8 @@ interface CalendarQuery {
   businessId: string;
   view: 'day' | 'week' | 'month';
   date: string;           // ISO date (YYYY-MM-DD)
+  /** The first day of the week the person uses: 0 Sunday, 1 Monday (default), 6 Saturday. */
+  weekStart?: 0 | 1 | 6;
   staffId?: string;
   resourceId?: string;
   serviceIds?: string[];
@@ -114,7 +117,7 @@ export function computeCapacitySegments(
  * Get calendar data for a given view.
  */
 export async function getCalendar(query: CalendarQuery) {
-  const { businessId, view, date, staffId, resourceId, serviceIds, status, locationId } = query;
+  const { businessId, view, date, staffId, resourceId, serviceIds, status, locationId, weekStart } = query;
 
   const { rows: bizRows } = await adminPool.query('SELECT timezone FROM sys_businesses WHERE id = $1', [businessId]);
   const timezone: string = bizRows[0]?.timezone || 'UTC';
@@ -123,7 +126,7 @@ export async function getCalendar(query: CalendarQuery) {
   // business's own local time — the query window must be the UTC instants bounding that local
   // range, not the UTC calendar day of the same numbers, or bookings near local midnight land on
   // the wrong day (see item: month view showing an Aug 17 booking under Aug 16).
-  const { startDate: startYMD, endDate: endYMD } = getDateRangeYMD(date, view);
+  const { startDate: startYMD, endDate: endYMD } = getDateRangeYMD(date, view, weekStart ?? 1);
   const startDate = zonedMidnightToUtc(startYMD, timezone);
   const endDate = zonedMidnightToUtc(endYMD, timezone);
 
@@ -160,6 +163,11 @@ export async function getCalendar(query: CalendarQuery) {
   // holidays (CAL-hours, 11 Nov 2026). Not set up: hours_set_up false and the calendar stays white.
   const opening = await loadOpeningHours(businessId, startYMD, endYMD, locationId);
 
+  // The business's events in the range, on the same calendar as its appointments (spec 51, gap 6,
+  // criterion 13). Not cancelled or deleted; for one staff member, the events they are assigned to;
+  // for one location, its events and the outside ones (an outside place belongs to no location).
+  const events = await calendarEvents(businessId, startDate, endDate, staffId, locationId);
+
   if (view === 'month') {
     // Month view: return daily counts, bucketed by the business's own timezone — a booking at
     // 11pm local time must land on that local day, not shift to the next UTC day. Cast to text in
@@ -193,6 +201,7 @@ export async function getCalendar(query: CalendarQuery) {
       capacity_days: Object.fromEntries(perService.byDay),
       hours_set_up: opening.setUp,
       day_hours: opening.days,
+      events,
     };
   }
 
@@ -354,9 +363,40 @@ export async function getCalendar(query: CalendarQuery) {
     resourceBlocks,
     hours_set_up: opening.setUp,
     day_hours: opening.days,
+    events,
     ...(dayExtra ? { day_services: dayExtra.services, slot_capacity: dayExtra.slots, day_staff: dayExtra.staff } : {}),
     ...(weekSlots ? { week_slot_capacity: weekSlots } : {}),
   };
+}
+
+/** An event as the calendar draws it. */
+export interface CalendarEvent {
+  id: string; title: string; status: string; start_time: string; end_time: string;
+  category_id: string | null; category_name: string | null; category_colour: string | null;
+  place_kind: 'location' | 'outside'; location_id: string | null; location_name: string | null;
+  staff: Array<{ user_id: string; name: string | null; role: string }>;
+  resources: Array<{ resource_id: string; name: string }>;
+  capacity: number | null; registered: number; checked_in: number; headcount: number | null;
+  registration_required: boolean; check_in_required: boolean; is_free: boolean;
+  /** The schedule a repeating session belongs to, or null for a single event. */
+  schedule_id: string | null;
+}
+
+async function calendarEvents(businessId: string, from: Date, to: Date, staffId?: string, locationId?: string): Promise<CalendarEvent[]> {
+  const { getEvents } = await import('./event.service');
+  type EventRow = Omit<CalendarEvent, 'start_time' | 'end_time'> & { start_time: Date; end_time: Date; place_name: string | null };
+  const { events } = await getEvents(businessId, { from: from.toISOString(), to: to.toISOString(), staffId, limit: 200 });
+  return (events as EventRow[])
+    .filter((e) => e.status !== 'cancelled' && (!locationId || e.place_kind === 'outside' || e.location_id === locationId))
+    .map((e) => ({
+      id: e.id, title: e.title, status: e.status,
+      start_time: new Date(e.start_time).toISOString(), end_time: new Date(e.end_time).toISOString(),
+      category_id: e.category_id, category_name: e.category_name, category_colour: e.category_colour,
+      place_kind: e.place_kind, location_id: e.location_id, location_name: e.place_kind === 'outside' ? e.place_name : e.location_name,
+      staff: e.staff, resources: e.resources,
+      capacity: e.capacity, registered: e.registered, checked_in: e.checked_in, headcount: e.headcount,
+      registration_required: e.registration_required, check_in_required: e.check_in_required, is_free: e.is_free, schedule_id: e.schedule_id ?? null,
+    }));
 }
 
 export type DayHours = { open: string; close: string } | { closed: true; reason: string };
@@ -424,9 +464,9 @@ function cellOf(iso: string | Date, timezone: string): { day: string; cell: stri
 async function daySlotCapacity(businessId: string, date: string, timezone: string, rows: any[], serviceIds?: string[], closedDay = false, locationId?: string) {
   const filtered = serviceIds && serviceIds.length > 0;
   const { rows: svcs } = await adminPool.query(
-    `SELECT s.id, s.name, s.booking_type, s.max_capacity,
+    `SELECT s.id, s.name, s.booking_type, s.max_capacity, s.requires_dedicated_staff,
             (SELECT v.id FROM svc_variants v WHERE v.service_id = s.id AND v.status = 'active' ORDER BY v.display_order, v.duration, v.created_at LIMIT 1) AS variant_id,
-            CASE WHEN s.booking_type = 'resource' THEN 0 ELSE COALESCE(NULLIF((SELECT COUNT(*)::int FROM svc_staff ss WHERE ss.service_id = s.id), 0), (SELECT COUNT(DISTINCT sp.user_id)::int FROM stf_profiles sp JOIN usr_users u2 ON u2.id = sp.user_id WHERE u2.business_id = s.business_id AND sp.status = 'active' AND sp.user_id IS NOT NULL)) END AS staff_count
+            CASE WHEN s.requires_dedicated_staff = false THEN 0 ELSE COALESCE(NULLIF((SELECT COUNT(*)::int FROM svc_staff ss WHERE ss.service_id = s.id), 0), (SELECT COUNT(DISTINCT sp.user_id)::int FROM stf_profiles sp JOIN usr_users u2 ON u2.id = sp.user_id WHERE u2.business_id = s.business_id AND sp.status = 'active' AND sp.user_id IS NOT NULL)) END AS staff_count
        FROM svc_services s
       WHERE s.business_id = $1 AND s.status = 'active' ${filtered ? 'AND s.id = ANY($2::uuid[])' : ''}
       ORDER BY s.name`,
@@ -450,7 +490,9 @@ async function daySlotCapacity(businessId: string, date: string, timezone: strin
   const runningAt = (list: any[], t: number) => list.filter((r: any) => new Date(r.start_time).getTime() <= t && new Date(r.end_time).getTime() > t);
   const cellsOfDay = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
   for (const s of svcs) {
-    const places = s.booking_type === 'shared' || s.booking_type === 'group';
+    // Stage 3: a service without staff for several people counts places too (a float tank for 3).
+    const rules = serviceRules(s);
+    const places = s.booking_type === 'shared' || s.booking_type === 'group' || (!rules.needsStaff && rules.capacity > 1);
     const mine = live.filter((r: any) => r.service_id === s.id);
     const workingIds = new Set<string>(closedDay ? [] : onDay.byService[s.id] || []);
     for (const r of mine) if (r.staff_id) workingIds.add(r.staff_id);
@@ -465,7 +507,7 @@ async function daySlotCapacity(businessId: string, date: string, timezone: strin
           ppl = run.filter((r: any) => new Date(r.start_time).getTime() === latest).reduce((x: number, r: any) => x + (r.participant_count ?? 1), 0);
         }
         byCell[cell] = { booked: ppl, left: closedDay ? 0 : Math.max(0, (s.max_capacity || 1) - ppl) };
-      } else if (s.booking_type === 'resource') {
+      } else if (!rules.needsStaff) {
         byCell[cell] = { booked: run.length, left: closedDay || run.length ? 0 : 1 };
       } else {
         const busy = new Set(runningAt(live, t).map((r: any) => r.staff_id).filter(Boolean));
@@ -476,12 +518,12 @@ async function daySlotCapacity(businessId: string, date: string, timezone: strin
       }
     }
     slots[s.id] = byCell;
-    working[s.id] = s.booking_type === 'resource' ? 0 : workingIds.size;
+    working[s.id] = rules.needsStaff ? workingIds.size : 0;
     for (const id of workingIds) staffSeen.set(id, onDay.names.get(id) || staffSeen.get(id) || '');
   }
 
   return {
-    services: svcs.map((s: any) => ({ id: s.id, name: s.name, booking_type: s.booking_type, max_capacity: s.max_capacity, variant_id: s.variant_id, staff_count: s.staff_count, staff_working: working[s.id] ?? 0 })),
+    services: svcs.map((s: any) => ({ id: s.id, name: s.name, booking_type: s.booking_type, max_capacity: s.max_capacity, requires_dedicated_staff: s.requires_dedicated_staff !== false, variant_id: s.variant_id, staff_count: s.staff_count, staff_working: working[s.id] ?? 0 })),
     slots,
     // with the services each staff member does (the popup from a staff column shows only those, as in the hub)
     staff: [...staffSeen.entries()].map(([id, name]) => ({ id, name, service_ids: svcs.filter((x: any) => (onDay.byService[x.id] || []).includes(id) || live.some((r: any) => r.staff_id === id && r.service_id === x.id)).map((x: any) => x.id) })).sort((a, b) => a.name.localeCompare(b.name)),
@@ -493,7 +535,7 @@ async function daySlotCapacity(businessId: string, date: string, timezone: strin
  * arithmetic — day-of-week/month-length math doesn't depend on timezone, only the later
  * conversion of these dates to actual UTC query instants does (see zonedMidnightToUtc).
  */
-function getDateRangeYMD(dateStr: string, view: 'day' | 'week' | 'month'): { startDate: string; endDate: string } {
+function getDateRangeYMD(dateStr: string, view: 'day' | 'week' | 'month', weekStart: number = 1): { startDate: string; endDate: string } {
   const date = new Date(dateStr + 'T00:00:00Z');
 
   if (view === 'day') {
@@ -503,8 +545,8 @@ function getDateRangeYMD(dateStr: string, view: 'day' | 'week' | 'month'): { sta
   }
 
   if (view === 'week') {
-    // Weeks run Monday to Sunday (calendar design, 11 Nov 2026)
-    const dayOfWeek = (date.getUTCDay() + 6) % 7; // 0=Mon
+    // The week starts on the person's first day (their date and time formats), Monday by default.
+    const dayOfWeek = (date.getUTCDay() - weekStart + 7) % 7; // days since the week began
     const startDate = new Date(date);
     startDate.setUTCDate(startDate.getUTCDate() - dayOfWeek);
     const endDate = new Date(startDate);
@@ -556,7 +598,7 @@ async function monthServiceCapacity(
   );
   const filtered = serviceIds && serviceIds.length > 0;
   const { rows: services } = await adminPool.query(
-    `SELECT s.id, s.name, s.booking_type, s.max_capacity, s.default_duration,
+    `SELECT s.id, s.name, s.booking_type, s.max_capacity, s.default_duration, s.requires_dedicated_staff,
             -- no staff assigned = every active staff member can do it (same rule as availability)
             COALESCE(NULLIF((SELECT COUNT(*)::int FROM svc_staff ss JOIN usr_users u ON u.id = ss.user_id
               WHERE ss.service_id = s.id AND u.status = 'active'), 0), (SELECT COUNT(DISTINCT sp.user_id)::int FROM stf_profiles sp JOIN usr_users u2 ON u2.id = sp.user_id WHERE u2.business_id = s.business_id AND sp.status = 'active' AND sp.user_id IS NOT NULL)) AS staff_count
@@ -587,14 +629,15 @@ async function monthServiceCapacity(
   for (let d = new Date(startYMD + 'T12:00:00Z'); d.toISOString().slice(0, 10) < endYMD; d.setUTCDate(d.getUTCDate() + 1)) {
     const day = d.toISOString().slice(0, 10); const open = openMinutes(day);
     const list = services.map((s: any) => {
-      const places = s.booking_type === 'shared' || s.booking_type === 'group';
+      const rules = serviceRules(s);
+      const places = s.booking_type === 'shared' || s.booking_type === 'group' || (!rules.needsStaff && rules.capacity > 1);
       const b = booked.find((x: any) => x.day === day && x.service_id === s.id);
       const n = b ? (places ? b.people : b.bookings) : 0;
-      const units = places ? (s.max_capacity || 1) : s.booking_type === 'resource' ? 1 : (s.staff_count || 0);
+      const units = places ? rules.capacity : !rules.needsStaff ? 1 : (s.staff_count || 0);
       const fit = open === null ? null : Math.floor(open / Math.max(5, s.default_duration || 60));
       return { service_id: s.id, booked: n, capacity: fit === null ? null : units * fit };
     }).filter((x: any) => x.booked > 0 || (x.capacity ?? 0) > 0);
     byDay.set(day, list);
   }
-  return { services: services.map((s: any) => ({ id: s.id, name: s.name, booking_type: s.booking_type, unit: s.booking_type === 'shared' || s.booking_type === 'group' ? 'places' : 'sessions' })), byDay };
+  return { services: services.map((s: any) => { const r = serviceRules(s); return { id: s.id, name: s.name, booking_type: s.booking_type, unit: s.booking_type === 'shared' || s.booking_type === 'group' || (!r.needsStaff && r.capacity > 1) ? 'places' : 'sessions' }; }), byDay };
 }

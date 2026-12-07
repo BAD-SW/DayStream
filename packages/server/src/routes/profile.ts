@@ -114,6 +114,12 @@ profileRouter.put('/language', async (req: Request, res: Response) => {
 const PREFERENCE_SCHEMAS: Record<string, Joi.Schema> = {
   // The Reports page's category order: category ids, first to last.
   'reports.category_order': Joi.array().items(Joi.string().pattern(/^[a-z0-9_-]{1,40}$/)).max(50).unique().required(),
+  // The person's own date and time formats; 'auto' follows their language and region.
+  'display.formats': Joi.object({
+    time: Joi.string().valid('auto', '12', '24').required(),
+    date: Joi.string().valid('auto', 'dmy', 'mdy', 'ymd').required(),
+    week_start: Joi.alternatives().try(Joi.string().valid('auto'), Joi.number().valid(0, 1, 6)).required(),
+  }).required(),
 };
 
 // GET /api/v1/profile/preferences/:key — the saved value, or null when none is saved

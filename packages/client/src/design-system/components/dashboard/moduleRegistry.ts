@@ -10,6 +10,8 @@ export interface ModuleDefinition {
   personas: Persona[];
   permission?: string;
   featureFlag?: string;
+  /** The module that must be in use for the business (spec 51, gap 20); none: always shown. */
+  module?: string;
 }
 
 /**
@@ -24,35 +26,35 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
   { id: 'appointments', phase: 7, icon: '📅', titleKey: 'modules.appointments.title', descriptionKey: 'modules.appointments.description', path: '/bookings', personas: ['business', 'customer'], permission: 'bookings:read' },
 
   // Schedule
-  { id: 'schedule', phase: 7, icon: '🗓️', titleKey: 'modules.schedule.title', descriptionKey: 'modules.schedule.description', path: '/schedule', personas: ['business'], permission: 'staff:read' },
+  { id: 'schedule', phase: 7, icon: '🗓️', titleKey: 'modules.schedule.title', descriptionKey: 'modules.schedule.description', path: '/schedule', personas: ['business'], permission: 'staff:read', module: 'module.schedule' },
 
   // Time Clock — shared screen; visible to EVERY business user (no permission gate)
   // since it's a walk-up terminal and each punch is authorized by the employee's
   // own PIN rather than by the logged-in session. No single seeded permission is
   // held by owner, manager, AND staff alike, so leaving it ungated is what makes
   // it reachable by all of them.
-  { id: 'clock', phase: 12, icon: '⏱️', titleKey: 'modules.clock.title', descriptionKey: 'modules.clock.description', path: '/clock', personas: ['business'] },
+  { id: 'clock', phase: 12, icon: '⏱️', titleKey: 'modules.clock.title', descriptionKey: 'modules.clock.description', path: '/clock', personas: ['business'], module: 'module.time_clock' },
 
   // Timesheets — manager/owner view of clock records, corrections, and PINs.
-  { id: 'timesheets', phase: 12, icon: '🕗', titleKey: 'modules.timesheets.title', descriptionKey: 'modules.timesheets.description', path: '/clock/admin', personas: ['business'], permission: 'staff:read' },
+  { id: 'timesheets', phase: 12, icon: '🕗', titleKey: 'modules.timesheets.title', descriptionKey: 'modules.timesheets.description', path: '/clock/admin', personas: ['business'], permission: 'staff:read', module: 'module.time_clock' },
 
   // My Hours — read-only self-service; any business user sees their OWN clock
   // records. Ungated for the same reason as Time Clock: no single seeded
   // permission is held by owner, manager, AND staff alike, and the data is
   // self-scoped server-side so there's nothing to over-expose.
-  { id: 'my-hours', phase: 12, icon: '⏲️', titleKey: 'modules.my-hours.title', descriptionKey: 'modules.my-hours.description', path: '/clock/mine', personas: ['business'] },
+  { id: 'my-hours', phase: 12, icon: '⏲️', titleKey: 'modules.my-hours.title', descriptionKey: 'modules.my-hours.description', path: '/clock/mine', personas: ['business'], module: 'module.time_clock' },
 
   // Accounting
-  { id: 'accounting', phase: 11, icon: '📊', titleKey: 'modules.accounting.title', descriptionKey: 'modules.accounting.description', path: '/accounting', personas: ['business'], permission: 'reports:*' },
+  { id: 'accounting', phase: 11, icon: '📊', titleKey: 'modules.accounting.title', descriptionKey: 'modules.accounting.description', path: '/accounting', personas: ['business'], permission: 'reports:*', module: 'module.accounting' },
 
   // Reports
   { id: 'reports', phase: 17, icon: '📈', titleKey: 'modules.reports.title', descriptionKey: 'modules.reports.description', path: '/reports', personas: ['business'], permission: 'reports:read' },
 
   // Marketing
   // Inbox (THE-18): every staff role (owner, 3 Dec 2026); customers write from "Messages".
-  { id: 'inbox', phase: 47, icon: '💬', titleKey: 'modules.inbox.title', descriptionKey: 'modules.inbox.description', path: '/inbox', personas: ['business'], permission: 'inbox:read' },
-  { id: 'messages', phase: 47, icon: '💬', titleKey: 'modules.messages.title', descriptionKey: 'modules.messages.description', path: '/messages', personas: ['customer'] },
-  { id: 'marketing', phase: 16, icon: '📣', titleKey: 'modules.marketing.title', descriptionKey: 'modules.marketing.description', path: '/marketing', personas: ['business'], permission: 'marketing:read' },
+  { id: 'inbox', phase: 47, icon: '💬', titleKey: 'modules.inbox.title', descriptionKey: 'modules.inbox.description', path: '/inbox', personas: ['business'], permission: 'inbox:read', module: 'module.inbox' },
+  { id: 'messages', phase: 47, icon: '💬', titleKey: 'modules.messages.title', descriptionKey: 'modules.messages.description', path: '/messages', personas: ['customer'], module: 'module.inbox' },
+  { id: 'marketing', phase: 16, icon: '📣', titleKey: 'modules.marketing.title', descriptionKey: 'modules.marketing.description', path: '/marketing', personas: ['business'], permission: 'marketing:read', module: 'module.marketing' },
 
   // Offerings
   { id: 'offerings', phase: 28, icon: '🛍️', titleKey: 'modules.offerings.title', descriptionKey: 'modules.offerings.description', path: '/offers', personas: ['business'], permission: 'services:read' },
@@ -61,14 +63,14 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
   { id: 'business', phase: 12, icon: '🏢', titleKey: 'modules.business.title', descriptionKey: 'modules.business.description', path: '/business', personas: ['business'], permission: 'staff:read' },
 
   // Website
-  { id: 'website', phase: 18, icon: '🌐', titleKey: 'modules.website.title', descriptionKey: 'modules.website.description', path: '/cms', personas: ['business'], permission: 'cms:read' },
+  { id: 'website', phase: 18, icon: '🌐', titleKey: 'modules.website.title', descriptionKey: 'modules.website.description', path: '/cms', personas: ['business'], permission: 'cms:read', module: 'module.website' },
 
   // Settings
   { id: 'business-settings', phase: 0, icon: '⚙️', titleKey: 'modules.business-settings.title', descriptionKey: 'modules.business-settings.description', path: '/settings', personas: ['business'], permission: 'settings:*' },
 
   // Feature-flagged modules
-  { id: 'events', phase: 14, icon: '🎪', titleKey: 'modules.events.title', descriptionKey: 'modules.events.description', path: '/events', personas: ['business', 'customer'], featureFlag: 'feature.events' },
-  { id: 'community', phase: 22, icon: '🤝', titleKey: 'modules.community.title', descriptionKey: 'modules.community.description', path: '/community', personas: ['business', 'customer'], featureFlag: 'feature.community' },
+  { id: 'events', phase: 14, icon: '🎪', titleKey: 'modules.events.title', descriptionKey: 'modules.events.description', path: '/events', personas: ['customer'], featureFlag: 'feature.events' },
+  { id: 'community', phase: 22, icon: '🤝', titleKey: 'modules.community.title', descriptionKey: 'modules.community.description', path: '/community', personas: ['business', 'customer'], module: 'module.community' },
 
   // Tenant-level modules
   { id: 'tenant-businesses', phase: 0, icon: '🏪', titleKey: 'modules.tenant-businesses.title', descriptionKey: 'modules.tenant-businesses.description', path: '/admin/businesses', personas: ['tenant'] },
@@ -106,6 +108,8 @@ export function getVisibleModules(
   userPermissions: string[],
   featureFlags: Record<string, boolean>,
   contextLevel?: 'system' | 'tenant' | 'business',
+  /** The modules the business in view uses (spec 51, gap 20); null: no business in view, nothing filtered. */
+  modulesInUse: Set<string> | null = null,
 ): ModuleDefinition[] {
   const effectivePersonas: Persona[] =
     contextLevel === 'system' ? ['system'] :
@@ -132,13 +136,16 @@ export function getVisibleModules(
     // Must have feature flag enabled (if specified)
     if (mod.featureFlag && !featureFlags[mod.featureFlag]) return false;
 
+    // Must be in use for the business (if it belongs to a module)
+    if (mod.module && modulesInUse && !modulesInUse.has(mod.module)) return false;
+
     return true;
   });
 }
 
 // Business screens that belong to a module but live outside its path.
-const EXTRA_MODULE_PATHS: Array<{ path: string; permission: string }> = [
-  { path: '/payroll', permission: 'reports:*' },
+const EXTRA_MODULE_PATHS: Array<{ path: string; permission: string; module?: string }> = [
+  { path: '/payroll', permission: 'reports:*', module: 'module.accounting' },
   { path: '/payments', permission: 'reports:*' },
   { path: '/gift-cards', permission: 'bookings:*' },
   { path: '/integrations', permission: 'settings:*' },
@@ -164,4 +171,19 @@ export function mayOpenBusinessPath(pathname: string, userPermissions: string[])
   // The most specific module decides (/clock/admin before /clock).
   const owner = candidates.sort((a, b) => b.path.length - a.path.length)[0];
   return permissionGranted(userPermissions, owner.permission);
+}
+
+/**
+ * Whether a business screen opened by its address belongs to a module the business does not use (spec 51, gap 20).
+ * `modulesInUse` null: no business in view, nothing refused.
+ */
+export function moduleOffForPath(pathname: string, modulesInUse: Set<string> | null): boolean {
+  if (!modulesInUse) return false;
+  const owners = [
+    ...MODULE_REGISTRY.filter((m) => m.module).map((m) => ({ path: m.path, module: m.module! })),
+    ...EXTRA_MODULE_PATHS.filter((m) => m.module).map((m) => ({ path: m.path, module: m.module! })),
+  ].filter((m) => pathname === m.path || pathname.startsWith(`${m.path}/`));
+  if (owners.length === 0) return false;
+  const owner = owners.sort((a, b) => b.path.length - a.path.length)[0];
+  return !modulesInUse.has(owner.module);
 }

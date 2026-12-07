@@ -9,11 +9,15 @@ import { removeTestData } from './helpers/cleanup';
 // list cannot be deleted until it is cancelled (David, 2026-10-28).
 
 const TENANT_ID = '00000000-0000-0000-0000-000000000001';
-const TITLES = ['Archive Me Empty', 'Archive Me Busy'];
+const SLUG = 'event-archive-test-biz';
+let businessId: string;
+let locationId: string;
+let ownerId: string;
+let staffId: string;
 let ownerToken: string;
-let typeId: string;
 let customerId: string;
 
+const u = (path: string) => `/api/v1/events${path}${path.includes('?') ? '&' : '?'}business_id=${businessId}`;
 function request(method: string, path: string, body?: any, token?: string): Promise<{ statusCode: number; body: any }> {
   return new Promise((resolve, reject) => {
     const server = app.listen(0, () => {
@@ -32,86 +36,90 @@ function request(method: string, path: string, body?: any, token?: string): Prom
   });
 }
 
-async function cleanUp() {
-  const mine = `SELECT id FROM evt_events WHERE tenant_id = $1 AND title = ANY($2)`;
-  await adminPool.query(`DELETE FROM evt_registrations WHERE event_id IN (${mine})`, [TENANT_ID, TITLES]);
-  await adminPool.query(`DELETE FROM evt_waitlist WHERE event_id IN (${mine})`, [TENANT_ID, TITLES]);
-  await adminPool.query(`DELETE FROM evt_ticket_tiers WHERE event_id IN (${mine})`, [TENANT_ID, TITLES]);
-  await adminPool.query(`DELETE FROM evt_events WHERE id IN (${mine})`, [TENANT_ID, TITLES]);
-}
-
 async function makeEvent(title: string) {
   const start = new Date(Date.now() + 7 * 86400000);
   const { rows } = await adminPool.query(
-    `INSERT INTO evt_events (tenant_id, event_type_id, title, slug, start_time, end_time, capacity, status, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, 10, 'published', '00000000-0000-0000-0000-000000000021') RETURNING id`,
-    [TENANT_ID, typeId, title, `${title.toLowerCase().replace(/ /g, '-')}-${Date.now().toString(36)}`, start, new Date(start.getTime() + 3600000)]);
+    `INSERT INTO evt_events (tenant_id, business_id, place_kind, location_id, title, slug, start_time, end_time, capacity, status, created_by)
+     VALUES ($1, $2, 'location', $3, $4, $5, $6, $7, 10, 'published', $8) RETURNING id`,
+    [TENANT_ID, businessId, locationId, title, `arc-${title.toLowerCase().replace(/ /g, '-')}-${Date.now().toString(36)}`, start, new Date(start.getTime() + 3600000), ownerId]);
   return rows[0].id as string;
 }
-
 describe('Deleting and restoring an event', () => {
   beforeAll(async () => {
-    await cleanUp();
-    // Its own event type, so other tests' clean-ups of their types never meet these events.
-    const { rows: t } = await adminPool.query(`SELECT id FROM evt_types WHERE tenant_id = $1 AND name = 'Archive Test Type'`, [TENANT_ID]);
-    typeId = t[0]?.id || (await adminPool.query(`INSERT INTO evt_types (tenant_id, name, slug) VALUES ($1, 'Archive Test Type', 'archive-test-type') RETURNING id`, [TENANT_ID])).rows[0].id;
-    // Its own customer in the seed business (another test's customer could be removed while this runs).
-    const { rows: c } = await adminPool.query(
-      `INSERT INTO cus_customers (tenant_id, business_id, reference_number, email, first_name, last_name, created_by)
-       VALUES ($1, '00000000-0000-0000-0000-000000000002', 'CUST-EVARC', 'event-archive@example.com', 'Eve', 'Archive', '00000000-0000-0000-0000-000000000010')
-       ON CONFLICT (business_id, email) DO UPDATE SET first_name = EXCLUDED.first_name RETURNING id`, [TENANT_ID]);
-    customerId = c[0].id;
-    ownerToken = authService.generateAccessToken('00000000-0000-0000-0000-000000000021', TENANT_ID, 'business_owner', ['events:*']);
+    const { rows: biz } = await adminPool.query(
+      `INSERT INTO sys_businesses (tenant_id, name, slug, status) VALUES ($1, 'Event Archive Test Biz', $2, 'active')
+       ON CONFLICT (tenant_id, slug) DO UPDATE SET name = EXCLUDED.name RETURNING id`, [TENANT_ID, SLUG]);
+    businessId = biz[0].id;
+    locationId = (await adminPool.query(
+      `INSERT INTO sys_locations (business_id, name, slug, status) VALUES ($1, 'Archive Studio', $2, 'active') RETURNING id`,
+      [businessId, `${SLUG}-studio`])).rows[0].id;
+    const user = async (suffix: string, role: string) => (await adminPool.query(
+      `INSERT INTO usr_users (tenant_id, business_id, email, first_name, last_name, password_hash, role, status, persona)
+       VALUES ($1, $2, $3, $4, 'Tester', 'hashed', $5, 'active', 'business')
+       ON CONFLICT (tenant_id, email) DO UPDATE SET business_id = EXCLUDED.business_id RETURNING id`,
+      [TENANT_ID, businessId, `${SLUG}-${suffix}@example.com`, suffix, role])).rows[0].id as string;
+    ownerId = await user('owner', 'business_owner');
+    staffId = await user('staff', 'business_staff');
+    customerId = (await adminPool.query(
+      `INSERT INTO cus_customers (tenant_id, business_id, reference_number, email, first_name, last_name)
+       VALUES ($1, $2, 'CUST-EVARC', 'event-archive@example.com', 'Eve', 'Archive')
+       ON CONFLICT (business_id, email) DO UPDATE SET first_name = EXCLUDED.first_name RETURNING id`, [TENANT_ID, businessId])).rows[0].id;
+    ownerToken = authService.generateAccessToken(ownerId, TENANT_ID, 'business_owner', ['bookings:*', 'customers:*', 'settings:*']);
   });
-  // Leave the shared demo organisation as it was: these events and their type go.
-  afterAll(async () => {
-    await cleanUp();
-    await removeTestData({ customerIds: [customerId] });
-    await adminPool.query("DELETE FROM evt_types WHERE tenant_id = $1 AND name = 'Archive Test Type' AND id NOT IN (SELECT event_type_id FROM evt_events WHERE event_type_id IS NOT NULL)", [TENANT_ID]);
-  });
+  // The business, its events, registrations and logins go with it.
+  afterAll(() => removeTestData({ businessIds: [businessId] }));
 
   it('archives an event without registrations, hides it, and restores it', async () => {
     const id = await makeEvent('Archive Me Empty');
-    const del = await request('DELETE', `/api/v1/events/${id}`, undefined, ownerToken);
+    const del = await request('DELETE', u(`/${id}`), undefined, ownerToken);
     expect(del.statusCode).toBe(200);
     expect(del.body.data.deleted_at).toBeTruthy();
 
-    const listed = await request('GET', `/api/v1/events?search=${encodeURIComponent('Archive Me Empty')}`, undefined, ownerToken);
+    const listed = await request('GET', u(`?search=${encodeURIComponent('Archive Me Empty')}`), undefined, ownerToken);
     expect(listed.body.data.some((e: any) => e.id === id)).toBe(false);
-    const deleted = await request('GET', `/api/v1/events?deleted=true&search=${encodeURIComponent('Archive Me Empty')}`, undefined, ownerToken);
+    const deleted = await request('GET', u(`?deleted=true&search=${encodeURIComponent('Archive Me Empty')}`), undefined, ownerToken);
     expect(deleted.body.data.some((e: any) => e.id === id)).toBe(true);
-    const publicList = await request('GET', `/api/v1/events/calendar?tenant_id=${TENANT_ID}&search=${encodeURIComponent('Archive Me Empty')}`);
-    expect(publicList.body.data.some((e: any) => e.id === id)).toBe(false);
 
-    const again = await request('DELETE', `/api/v1/events/${id}`, undefined, ownerToken);
+    const again = await request('DELETE', u(`/${id}`), undefined, ownerToken);
     expect(again.statusCode).toBe(409);
 
-    const restored = await request('PUT', `/api/v1/events/${id}/restore`, undefined, ownerToken);
+    const restored = await request('PUT', u(`/${id}/restore`), undefined, ownerToken);
     expect(restored.statusCode).toBe(200);
     expect(restored.body.data.deleted_at).toBeNull();
     expect(restored.body.data.status).toBe('published');
-    const back = await request('GET', `/api/v1/events?search=${encodeURIComponent('Archive Me Empty')}`, undefined, ownerToken);
+    const back = await request('GET', u(`?search=${encodeURIComponent('Archive Me Empty')}`), undefined, ownerToken);
     expect(back.body.data.some((e: any) => e.id === id)).toBe(true);
   });
 
   it('refuses an event with registrations until it is cancelled', async () => {
     const id = await makeEvent('Archive Me Busy');
-    const { rows: tier } = await adminPool.query(`INSERT INTO evt_ticket_tiers (event_id, name, price) VALUES ($1, 'Standard', 0) RETURNING id`, [id]);
+    // A free event: the registration has no fee.
     await adminPool.query(
-      `INSERT INTO evt_registrations (event_id, ticket_tier_id, customer_id, status, reference_number) VALUES ($1, $2, $3, 'confirmed', $4)`,
-      [id, tier[0].id, customerId, `ARC-${Date.now().toString(36)}`]);
-    const refused = await request('DELETE', `/api/v1/events/${id}`, undefined, ownerToken);
+      `INSERT INTO evt_registrations (event_id, customer_id, status, reference_number) VALUES ($1, $2, 'confirmed', $3)`,
+      [id, customerId, `ARC-${Date.now().toString(36)}`]);
+    const refused = await request('DELETE', u(`/${id}`), undefined, ownerToken);
     expect(refused.statusCode).toBe(409);
     expect(refused.body.code).toBe('HAS_REGISTRATIONS');
     expect(refused.body.error).toContain('1 registration');
 
-    expect((await request('PUT', `/api/v1/events/${id}/cancel`, undefined, ownerToken)).statusCode).toBe(200);
-    expect((await request('DELETE', `/api/v1/events/${id}`, undefined, ownerToken)).statusCode).toBe(200);
+    expect((await request('PUT', u(`/${id}/cancel`), undefined, ownerToken)).statusCode).toBe(200);
+    expect((await request('DELETE', u(`/${id}`), undefined, ownerToken)).statusCode).toBe(200);
   });
 
-  it('needs the right to manage events', async () => {
+  it('refuses an event with someone on the waiting list', async () => {
+    const id = await makeEvent('Archive Me Waiting');
+    await adminPool.query(`INSERT INTO evt_waitlist (event_id, customer_id, status, position) VALUES ($1, $2, 'waiting', 1)`, [id, customerId]);
+    const refused = await request('DELETE', u(`/${id}`), undefined, ownerToken);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.body.error).toContain('waiting list');
+  });
+
+  it('needs the right to manage events (Bookings), not only to read them', async () => {
     const id = await makeEvent('Archive Me Empty');
-    const staff = authService.generateAccessToken('00000000-0000-0000-0000-000000000022', TENANT_ID, 'business_staff', ['events:read']);
-    expect((await request('DELETE', `/api/v1/events/${id}`, undefined, staff)).statusCode).toBe(403);
+    const reader = authService.generateAccessToken(staffId, TENANT_ID, 'business_staff', ['bookings:read']);
+    expect((await request('DELETE', u(`/${id}`), undefined, reader)).statusCode).toBe(403);
+    expect((await request('PUT', u(`/${id}/restore`), undefined, reader)).statusCode).toBe(403);
+    const manager = authService.generateAccessToken(staffId, TENANT_ID, 'business_staff', ['bookings:*']);
+    expect((await request('DELETE', u(`/${id}`), undefined, manager)).statusCode).toBe(200);
   });
 });

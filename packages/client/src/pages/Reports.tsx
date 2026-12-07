@@ -7,8 +7,9 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from '@dnd-kit/utilities';
 import { useAuth } from '../context/AuthContext';
 import { getPermissionsFromRole } from '../context/ContextManager';
-import { REPORT_CATALOG, ReportCatalogEntry, ReportCategory } from './reports/reportCatalog';
+import { REPORT_CATALOG, ReportCatalogEntry, ReportCategory, reportModule } from './reports/reportCatalog';
 import { getPreference, setPreference } from '../api/preferences';
+import { useModules } from '../context/ModulesContext';
 
 function matchPermission(userPerm: string, required: string): boolean {
   if (userPerm === '*:*') return true;
@@ -38,6 +39,8 @@ export function Reports() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const permissions = getPermissionsFromRole(user?.role || '');
+  // Reports of a module the business does not use are not shown (spec 51, gap 20).
+  const { isOn, modules } = useModules();
   const [savedOrder, setSavedOrder] = useState<string[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
@@ -46,13 +49,15 @@ export function Reports() {
   }, []);
 
   function canView(entry: ReportCatalogEntry): boolean {
+    const owner = reportModule(entry.id);
+    if (owner && !isOn(owner)) return false;
     const required = entry.permission || 'reports:read';
     return permissions.some((p) => matchPermission(p, required));
   }
 
   const categories = useMemo(
     () => ordered(savedOrder).map((c) => ({ ...c, reports: c.reports.filter(canView) })).filter((c) => c.reports.length > 0),
-    [savedOrder, user?.role], // eslint-disable-line react-hooks/exhaustive-deps
+    [savedOrder, user?.role, modules], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const sensors = useSensors(

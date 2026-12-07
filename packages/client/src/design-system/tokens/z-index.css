@@ -10,4 +10,7 @@
   --z-popover: 600;
   --z-tooltip: 700;
   --z-toast: 800;
+  /* The app's questions and messages (askConfirm, showMessage, askText): above every window, including
+     the screens' own windows (1000-1100), so a question asked from a window is never hidden behind it. */
+  --z-dialog: 1200;
 }

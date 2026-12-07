@@ -1,3 +1,4 @@
+import { todayIn } from '../../utils/zonedTime';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -8,9 +9,11 @@ import { applyTableFilters } from '../../design-system/components/data/Table';
 import type { TableFilters } from '../../design-system/components/data/Table';
 import { useContextManager } from '../../context/ContextManager';
 import * as reportsApi from '../../api/reports';
-import { REPORT_CATALOG } from './reportCatalog';
+import { REPORT_CATALOG, reportModule } from './reportCatalog';
+import { useModules } from '../../context/ModulesContext';
 import { formatReportValue, columnAlign, isNumericType } from './reportFormat';
 import { formatDay, formatNumber } from '../../utils/format';
+import { DateInput } from '../../design-system/components/forms/DateInput';
 
 function findCatalogEntry(reportId: string) {
   for (const category of REPORT_CATALOG) {
@@ -99,8 +102,9 @@ function isoFirstOfMonth(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 }
 
+/** Today where the business is (not UTC's day). */
 function isoToday(): string {
-  return new Date().toISOString().slice(0, 10);
+  return todayIn();
 }
 
 /** Today in the browser's time zone (yyyy-mm-dd). */
@@ -116,7 +120,10 @@ export function ReportRunner() {
   const { activeContext } = useContextManager();
   const businessId = activeContext.businessId;
 
-  const entry = findCatalogEntry(reportId);
+  // A report of a module the business does not use is not run by its address (spec 51, gap 20).
+  const { isOn } = useModules();
+  const owner = reportModule(reportId);
+  const entry = owner && !isOn(owner) ? undefined : findCatalogEntry(reportId);
 
   const [fromDate, setFromDate] = useState<string>(isoFirstOfMonth());
   // A report 'as of' one date (catalog asOf) shows one date, today by default (the local day), and
@@ -272,23 +279,21 @@ export function ReportRunner() {
           <>
             <div style={styles.dateField}>
               <label htmlFor="report-from" style={styles.dateLabel}>{t('runner.from')}</label>
-              <input
+              <DateInput
                 id="report-from"
-                type="date"
                 value={fromDate}
                 max={toDate || undefined}
-                onChange={(e) => setFromDate(e.target.value)}
+                onChange={(val) => setFromDate(val)}
                 style={styles.dateInput}
               />
             </div>
             <div style={styles.dateField}>
               <label htmlFor="report-to" style={styles.dateLabel}>{t('runner.to')}</label>
-              <input
+              <DateInput
                 id="report-to"
-                type="date"
                 value={toDate}
                 min={fromDate || undefined}
-                onChange={(e) => setToDate(e.target.value)}
+                onChange={(val) => setToDate(val)}
                 style={styles.dateInput}
               />
             </div>

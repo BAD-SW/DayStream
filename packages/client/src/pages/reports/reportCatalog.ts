@@ -22,6 +22,8 @@ export interface ReportCatalogEntry {
   comingSoon?: boolean;
   /** A position on one date: one 'As of' date (today by default) instead of From and To. */
   asOf?: boolean;
+  /** The module the report belongs to (spec 51, gap 20): shown only when the business uses it. */
+  module?: string;
 }
 
 export interface ReportCategory {
@@ -29,6 +31,8 @@ export interface ReportCategory {
   label: string;
   accentColor: string;
   accentColorDark: string;
+  /** The module the whole category belongs to (spec 51, gap 20). */
+  module?: string;
   reports: ReportCatalogEntry[];
 }
 
@@ -52,6 +56,7 @@ function report(id: string, icon: string, extra: Partial<ReportCatalogEntry> = {
 export const REPORT_CATALOG: ReportCategory[] = [
   {
     id: 'accounting',
+    module: 'module.accounting',
     get label() { return text('catalog.category.accounting'); },
     accentColor: '#6B8F63',
     accentColorDark: '#8FBF86',
@@ -87,6 +92,7 @@ export const REPORT_CATALOG: ReportCategory[] = [
   },
   {
     id: 'memberships',
+    module: 'module.memberships',
     get label() { return text('catalog.category.memberships'); },
     accentColor: '#8064B0',
     accentColorDark: '#A98AD1',
@@ -116,14 +122,15 @@ export const REPORT_CATALOG: ReportCategory[] = [
     reports: [
       report('staff-performance', '👥'),
       report('commissions', '💵'),
-      report('payroll-summary', '🧮'),
-      report('timesheet', '⏱️'),
+      report('payroll-summary', '🧮', { module: 'module.accounting' }),
+      report('timesheet', '⏱️', { module: 'module.time_clock' }),
       // Spec 51, gap 14
       report('tips', '🙏'),
     ],
   },
   {
     id: 'marketing',
+    module: 'module.marketing',
     get label() { return text('catalog.category.marketing'); },
     accentColor: '#C25E8B',
     accentColorDark: '#DE86AC',
@@ -147,6 +154,7 @@ export const REPORT_CATALOG: ReportCategory[] = [
   {
     // Spec 51, gap 7 (owner, 19 Nov 2026: a category of its own).
     id: 'inventory',
+    module: 'module.products',
     get label() { return text('catalog.category.inventory'); },
     accentColor: '#8A6E4B',
     accentColorDark: '#B8976D',
@@ -157,3 +165,12 @@ export const REPORT_CATALOG: ReportCategory[] = [
     ],
   },
 ];
+
+/** The module a report belongs to: its own, else its category's (spec 51, gap 20). */
+export function reportModule(reportId: string): string | undefined {
+  for (const category of REPORT_CATALOG) {
+    const entry = category.reports.find((r) => r.id === reportId);
+    if (entry) return entry.module ?? category.module;
+  }
+  return undefined;
+}

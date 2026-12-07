@@ -53,7 +53,7 @@ export function SlotPicker({ slots, participantCount, selectedTime, onSlotSelect
             // style here would visually tell the admin the slot can't be clicked when it can.
             const overriding = !clickable && overrideCapacity;
             const isSelected = selectedTime === slot.start_time;
-            const label = formatTime(slot.start_time, businessTimezone, { hour: '2-digit' });
+            const label = formatTime(slot.start_time, businessTimezone);
             let stateClass = 'slot-picker__slot--available';
             if (overriding) stateClass = 'slot-picker__slot--overriding';
             else if (!clickable) stateClass = 'slot-picker__slot--over-capacity';

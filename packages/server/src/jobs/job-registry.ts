@@ -135,6 +135,22 @@ export const jobRegistry: Record<string, JobHandler> = {
   // with pending charges) so nothing needs per-business provisioning. If invoked
   // with a businessId (manual/scoped trigger), it reconciles just that business.
   // Inbox (THE-18): unanswered conversations and the daily summary, every 15 minutes, all businesses.
+  // Repeating events (spec 51, gap 6, stage 2): every active schedule's sessions made up to 12 weeks ahead.
+  // Hourly; each business's schedules are done once a night, from 02:00 in its own time zone (part 5d).
+  'event_schedules': async () => {
+    const { runEventSchedules } = await import('../services/event-schedules.service');
+    return { status: 'done', ...(await runEventSchedules(new Date(), { nightly: true })) };
+  },
+  // Waiting-list offers (spec 51, gap 6, stage 5b): offers not taken in time expire and the places go to the next people.
+  'event_waitlist_offers': async () => {
+    const { runWaitlistOffers } = await import('../services/event-waitlist.service');
+    return { status: 'done', ...(await runWaitlistOffers()) };
+  },
+  // Event reminders (spec 51, gap 6, part 5d): at the business's Appointment reminders times, every 15 minutes.
+  'event_reminders': async () => {
+    const { runEventReminders } = await import('../services/event-communications.service');
+    return { status: 'done', ...(await runEventReminders()) };
+  },
   'inbox_reminders': async () => {
     const inbox = await import('../services/inbox.service');
     return { status: 'done', ...(await inbox.runReminders()) };

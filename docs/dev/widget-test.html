@@ -1,0 +1,45 @@
+<!doctype html>
+<!--
+  Developer page: a stand-in for a business's website, to try the booking widget the way a customer sees it
+  (as a popup over the page, where Done closes it). Not served by DayStream; open this file in a browser.
+
+  - Needs `npm run dev` running (client on 4000, server on 4001) and the business's booking widget switched on
+    (Settings > Booking widget).
+  - The business: add ?business_id=<id> to the address, else the development database's Transcend Health is used.
+  - Paste any snippet copied from DayStream ("Copy widget snippet" on a service, package, membership or event,
+    or "Copy events snippet" on Bookings) where it says "paste here".
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>DayStream widget test page</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 48px auto; padding: 0 16px; }
+    button { margin: 6px 0; padding: 10px 16px; font-size: 16px; cursor: pointer; }
+    code { background: #f2f2f2; padding: 2px 4px; }
+  </style>
+</head>
+<body>
+  <h1>Widget test page</h1>
+  <p>Business: <code id="business"></code></p>
+
+  <!-- The snippet copied from Bookings > Copy events snippet (all events) -->
+  <button data-daystream-product="events" data-daystream-action="events">Our events</button>
+
+  <p>Paste any other snippet below this line:</p>
+  <!-- paste here -->
+
+  <script>
+    // The widget script reads its business from its own tag (document.currentScript), so the tag is written
+    // into the page while it loads, once the business is known (a tag added later would have no currentScript).
+    (function () {
+      var businessId = new URLSearchParams(window.location.search).get('business_id')
+        || '83e81f01-93eb-4895-a9a6-c44912748978'; // Transcend Health in the development database
+      if (!/^[0-9a-f-]{36}$/i.test(businessId)) businessId = '';
+      document.getElementById('business').textContent = businessId || '(not a valid business id)';
+      document.write('<script src="http://localhost:4001/widget/daystream-widget.js" data-business-id="' + businessId
+        + '" data-app-url="http://localhost:4000"><\/script>');
+    })();
+  </script>
+</body>
+</html>

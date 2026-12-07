@@ -25,6 +25,8 @@ import { apRouter } from './accounts-payable';
 import { staffRouter } from './staff';
 import { resourcesRouter } from './resources';
 import { queryEditorRouter } from './query-editor';
+import { modulesRouter } from './modules';
+import { requireModules } from '../middleware/require-module';
 import { eventsRouter } from './events';
 import { checkInRouter } from './check-in';
 import { marketingRouter } from './marketing';
@@ -49,6 +51,7 @@ import { inventoryRouter } from './inventory';
 import { purchaseOrdersRouter } from './purchase-orders';
 import { publicFormsRouter } from './public-forms';
 import { publicCheckInRouter } from './public-check-in';
+import { publicEventOffersRouter } from './public-event-offers';
 import { customerFormsRouter } from './customer-forms';
 import { inboxRouter } from './inbox';
 import { leadsRouter } from './leads';
@@ -59,6 +62,9 @@ export const router = Router();
 
 // Health check (unversioned — always available, no rate limit)
 router.use('/health', healthRouter);
+// A module that is off for a business refuses new use (spec 51, gap 20).
+router.use(requireModules());
+router.use('/v1/modules', modulesRouter);
 
 // Versioned routes
 router.use('/v1/auth', authLimiter, authRouter);
@@ -111,6 +117,8 @@ router.use('/v1/inventory', inventoryRouter);
 router.use('/v1/purchase-orders', purchaseOrdersRouter);
 router.use('/v1/public/forms', publicFormsRouter);
 router.use('/v1/public/check-in', publicCheckInRouter);
+// Accepting a waiting-list offer from its personal link (spec 51, gap 6, part 5b-2): no login.
+router.use('/v1/public/event-offers', publicEventOffersRouter);
 router.use('/v1/customers/:id/forms', customerFormsRouter);
 router.use('/v1/inbox', inboxRouter);
 router.use('/v1/leads', leadsRouter);

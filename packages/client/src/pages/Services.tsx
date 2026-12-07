@@ -1,3 +1,5 @@
+import { BookingTypeHelp } from '../components/services/BookingTypeHelp';
+import { DateInput } from '../design-system/components/forms/DateInput';
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Table } from '../design-system/components/data/Table';
@@ -11,6 +13,7 @@ import { formatCurrency } from '../utils/currency';
 import { formatPercent } from '../utils/format';
 import { formatDateOnly } from '../utils/date';
 import { useTranslation } from 'react-i18next';
+import { useModules } from '../context/ModulesContext';
 
 const STATUS_VARIANTS: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutral'> = {
   active: 'success', draft: 'neutral', paused: 'warning', archived: 'error', inactive: 'neutral',
@@ -18,12 +21,21 @@ const STATUS_VARIANTS: Record<string, 'success' | 'warning' | 'error' | 'info' |
 
 const VALID_TABS = ['services', 'products', 'memberships', 'packages', 'promotions'] as const;
 type Tab = typeof VALID_TABS[number];
+/** The module each tab belongs to (spec 51, gap 20): a tab shows only when the business uses it. */
+const TAB_MODULE: Record<Tab, string> = {
+  services: 'module.services', products: 'module.products', memberships: 'module.memberships',
+  packages: 'module.packages', promotions: 'module.promotions',
+};
 
 export function Services() {
   const { t } = useTranslation('offerings');
   const [searchParams] = useSearchParams();
   const tabParam = searchParams.get('tab') as Tab | null;
-  const [activeTab, setActiveTab] = useState<Tab>(tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'services');
+  const { isOn } = useModules();
+  const tabs = VALID_TABS.filter((tab) => isOn(TAB_MODULE[tab]));
+  const [chosenTab, setActiveTab] = useState<Tab>(tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'services');
+  // A tab of a module not in use is never shown: the first tab in use instead.
+  const activeTab: Tab | undefined = tabs.includes(chosenTab) ? chosenTab : tabs[0];
 
   return (
     <div style={styles.page}>
@@ -31,7 +43,7 @@ export function Services() {
         <h1 style={styles.title}>{t('offerings.title')}</h1>
       </div>
       <div style={styles.tabBar}>
-        {(['services', 'products', 'memberships', 'packages', 'promotions'] as const).map((tab) => {
+        {tabs.map((tab) => {
           const isActive = activeTab === tab;
           const labels: Record<string, string> = { services: t('offerings.tab.services'), products: t('offerings.tab.products'), memberships: t('offerings.tab.memberships'), packages: t('offerings.tab.packages'), promotions: t('offerings.tab.promotions') };
           return (
@@ -54,6 +66,7 @@ export function Services() {
       {activeTab === 'memberships' && <MembershipsTab />}
       {activeTab === 'packages' && <PackagesTab />}
       {activeTab === 'promotions' && <PromotionsTab />}
+      {!activeTab && <p style={{ color: 'var(--color-text-secondary)' }}>{t('offerings.noneInUse')}</p>}
     </div>
   );
 }
@@ -259,7 +272,7 @@ function CreateServiceModal({ businessId, categories, onClose, onCreated }: { bu
         <form onSubmit={handleSubmit} style={styles.formGrid}>
           <div style={styles.formGroup}><label style={styles.label}>{t('shared.nameRequired')}</label><input style={styles.input} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></div>
           <div style={styles.formGroup}><label style={styles.label}>{t('shared.categoryRequired')}</label><select style={styles.input} value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })} required><option value="">{t('shared.select')}</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-          <div style={styles.formGroup}><label style={styles.label}>{t('shared.bookingType')}</label><select style={styles.input} value={form.booking_type} onChange={(e) => setForm({ ...form, booking_type: e.target.value })}><option value="individual">{t('shared.bookingType.individual')}</option><option value="shared">{t('shared.bookingType.shared')}</option><option value="group">{t('shared.bookingType.group')}</option><option value="resource">{t('shared.bookingType.resource')}</option></select></div>
+          <div style={styles.formGroup}><span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-xs)' }}><label style={styles.label}>{t('shared.bookingType')}</label><BookingTypeHelp /></span><select style={styles.input} value={form.booking_type} onChange={(e) => setForm({ ...form, booking_type: e.target.value })}><option value="individual">{t('shared.bookingType.individual')}</option><option value="shared">{t('shared.bookingType.shared')}</option><option value="group">{t('shared.bookingType.group')}</option><option value="resource">{t('shared.bookingType.resource')}</option></select></div>
           <div style={styles.formGroup}><label style={styles.label}>{t('services.durationMin')}</label><input style={styles.input} type="number" min={5} value={form.default_duration} onChange={(e) => setForm({ ...form, default_duration: Number(e.target.value) })} /></div>
           <div style={styles.formGroup}><label style={styles.label}>{t('services.bufferBefore')}</label><input style={styles.input} type="number" min={0} value={form.buffer_before} onChange={(e) => setForm({ ...form, buffer_before: Number(e.target.value) })} /></div>
           <div style={styles.formGroup}><label style={styles.label}>{t('services.durationBuffer.after')}</label><input style={styles.input} type="number" min={0} value={form.buffer_after} onChange={(e) => setForm({ ...form, buffer_after: Number(e.target.value) })} /></div>
@@ -869,8 +882,8 @@ function CreatePromotionModal({ businessId, onClose, onCreated }: { businessId: 
             <input style={styles.input} type="number" step={form.type.includes('percentage') ? '1' : '0.01'} min="0" value={form.value} onChange={(e) => setForm({ ...form, value: Number(e.target.value) })} required />
           </div>
           <div style={styles.formGroup}><label style={styles.label}>{t('promotions.promoCode')}</label><input style={styles.input} value={form.promo_code} onChange={(e) => setForm({ ...form, promo_code: e.target.value.toUpperCase() })} placeholder={t('products.optional')} /></div>
-          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.startDate')}</label><input style={styles.input} type="date" value={form.date_from} onChange={(e) => setForm({ ...form, date_from: e.target.value })} /></div>
-          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.endDate')}</label><input style={styles.input} type="date" value={form.date_to} onChange={(e) => setForm({ ...form, date_to: e.target.value })} /></div>
+          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.startDate')}</label><DateInput style={styles.input} value={form.date_from} onChange={(v) => setForm({ ...form, date_from: v })} /></div>
+          <div style={styles.formGroup}><label style={styles.label}>{t('promotions.endDate')}</label><DateInput style={styles.input} value={form.date_to} onChange={(v) => setForm({ ...form, date_to: v })} /></div>
           <div style={styles.formGroup}><label style={styles.label}>{t('promotions.maxRedemptions')}</label><input style={styles.input} type="number" min="1" value={form.max_redemptions} onChange={(e) => setForm({ ...form, max_redemptions: e.target.value })} placeholder={t('promotions.unlimited')} /></div>
           <div style={styles.formGroup}><label style={styles.label}>{t('promotions.maxPerCustomer')}</label><input style={styles.input} type="number" min="1" value={form.max_per_customer} onChange={(e) => setForm({ ...form, max_per_customer: e.target.value })} placeholder={t('promotions.unlimited')} /></div>
           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--font-size-sm)', color: 'var(--color-text)', gridColumn: '1 / -1' }}>

@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Button } from '../design-system/components/actions/Button';
 import { apiClient } from '../api/client';
 import { ProspectsList } from './ProspectsList';
+import { formatDay } from '../utils/format';
 
 /**
  * TenantProspectsPanel — SYSTEM ADMIN control to generate a tenant's prospect list
@@ -272,7 +273,7 @@ function UsageTable({ usage, onRefresh }: { usage: UsageInfo | null; onRefresh: 
   const remaining = usage.remaining ?? Math.max(0, threshold - calls);
   const pct = threshold > 0 ? Math.min(100, Math.round((calls / threshold) * 100)) : 0;
   const over = threshold > 0 && calls > threshold;
-  const resets = usage.resets_on ? new Date(usage.resets_on).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+  const resets = usage.resets_on ? formatDay(usage.resets_on, { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
 
   return (
     <div style={styles.usageBox}>

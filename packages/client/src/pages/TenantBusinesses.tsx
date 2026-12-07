@@ -1,3 +1,4 @@
+import { DateInput } from '../design-system/components/forms/DateInput';
 import { askConfirm, showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -20,6 +21,7 @@ import { BusinessBillingTab } from '../components/BusinessBillingTab';
 import { BusinessChargeHistory } from '../components/BusinessChargeHistory';
 import { BusinessAuditTrail } from '../components/BusinessAuditTrail';
 import { DataMigration } from './settings/DataMigration';
+import { BusinessModulesTab } from '../components/modules/ModulesUI';
 
 const THEME_TO_FORM_FIELD: Record<ThemeField, 'base_theme' | 'primary_color' | 'secondary_color' | 'title_color' | 'font_family' | 'base_font_size' | 'favicon_url'> = {
   baseTheme: 'base_theme',
@@ -304,6 +306,13 @@ export function TenantBusinesses() {
                   ),
                 },
                 {
+                  id: 'features',
+                  label: t('businesses.tabFeatures'),
+                  content: (
+                    <BusinessModulesTab businessId={selectedBiz.id} />
+                  ),
+                },
+                {
                   id: 'audit-trail',
                   label: t('businesses.tabAuditTrail'),
                   content: (
@@ -492,11 +501,11 @@ function BusinessFormFields({ form, setForm, saving, onSave, onCancel, isCreate 
       <div style={styles.formRow}>
         <div style={styles.formGroup}>
           <label style={styles.label}>{t('businesses.signupDate')}</label>
-          <input style={styles.input} type="date" value={form.signup_date} onChange={(e) => handleSignupChange(e.target.value)} />
+          <DateInput style={styles.input} value={form.signup_date} onChange={(v) => handleSignupChange(v)} />
         </div>
         <div style={styles.formGroup}>
           <label style={styles.label}>{t('businesses.nextBillingDate')}</label>
-          <input style={{ ...styles.input, opacity: 0.7, cursor: 'not-allowed' }} type="date" value={form.next_billing_date} disabled />
+          <DateInput style={{ ...styles.input, opacity: 0.7, cursor: 'not-allowed' }} value={form.next_billing_date} onChange={() => {}} disabled />
           <span style={styles.helper}>{t('businesses.nextBillingHelp')}</span>
         </div>
       </div>

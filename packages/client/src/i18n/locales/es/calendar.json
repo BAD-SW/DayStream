@@ -338,5 +338,24 @@
   "cal.openDay": "Abierto {{date}}",
   "cal.cellBookedOf": "{{date}} · {{name}}: {{booked}} reservado de {{capacity}} {{unit}}.",
   "cal.cellBooked": "{{date}} · {{name}}: {{booked}} reservado.",
-  "cal.clickToBook": "Haz clic para reservar {{name}} en este día."
+  "cal.clickToBook": "Haz clic para reservar {{name}} en este día.",
+  "cal.events": "Eventos",
+  "cal.noCategory": "Sin categoría",
+  "cal.newEvent": "Nuevo evento",
+  "cal.eventCapacity": "{{registered}} / {{capacity}}",
+  "cal.eventNoLimit": "{{registered}} · sin límite",
+  "cal.eventHeadcount": "{{count}} presentes",
+  "cal.eventAria": "Evento: {{details}}, {{time}}",
+  "cal.eventTitle": "Evento: {{details}} · {{time}} · {{category}}",
+  "cal.eventsCount": "{{count}} hoy",
+  "cal.eventCount_one": "{{count}} evento",
+  "cal.eventCount_other": "{{count}} eventos",
+  "cal.moreEvents_one": "+{{count}} evento más",
+  "cal.moreEvents_other": "+{{count}} eventos más",
+  "cal.eventsOn": "Eventos el {{date}}: {{titles}}",
+  "cal.addWhat": "Añadir al calendario",
+  "cal.menuNewAppointment": "Nueva cita",
+  "cal.menuNewEvent": "Nuevo evento",
+
+  "cal.repeats": "Se repite"
 }
