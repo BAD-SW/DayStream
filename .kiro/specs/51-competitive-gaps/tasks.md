@@ -249,10 +249,7 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 2, with its tasks and notes (owner, 3 Dec 2026)
 
 ## 10. Payroll payout (Requirement 10)
-- [ ] Confirm whether payout or filing exists, and choose build vs payroll provider
-- [ ] Design
-- [ ] Build
-- [ ] Verify live and close with the owner
+- [x] ❌ Moved to Phase 52 (Post-MVP Features), Requirement 5, with its tasks and the current state confirmed in the code (owner, 6 Dec 2026)
 
 ## 11. Multi-language (Requirement 11)
 - [x] ✅ Confirm current state and agree the model with the owner (24 Nov 2026; recorded in Phase 44 requirements)
@@ -378,11 +375,14 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 
 ## 20. Features per business, set by the tenant (Requirement 20)
 - [x] ✅ Confirm current state (flags set for the whole platform on Configuration > Feature Flags; a tenant override table and API exist with no screen; no business level; most server routes do not check flags)
-- [ ] Agree requirements with the owner (which features, defaults, what happens to data when a feature is switched off, link to the tenant's pricing)
-- [ ] Design
-- [ ] Build
+- [x] ✅ Agree requirements with the owner (6 Dec 2026): the main menu and the Offerings tabs as the first list; four levels (platform, tenant, business, the business's own choice); Apply lists for many tenants or businesses; what is in force carries on; today's tenants and businesses keep everything; pricing later
+- [x] ✅ Design (design 20)
+- [ ] Migration: modules on the feature list, the tenant and business levels, today's tenants and businesses kept as they are
+- [ ] Server: the modules service (what a business uses, the levels, the Apply lists, the audit trail), the routes, and refusing new use of a module that is off
+- [ ] Client: Feature Flags with the modules and Apply (tenants); the Features tab of the tenant's window; Tenant Settings > Features with Apply (businesses); the Features tab of the business's window; Settings > Features for the business
+- [ ] Client: menus, dashboard, Offerings tabs, Checkout, the customer's pages and the booking widget follow the modules in use
+- [ ] Tests: the four levels, Apply setting exactly the ticked list, taking away and giving back, what carries on, refused new use, new tenants and businesses start with none
 - [ ] Verify live and close with the owner
-
 ## 21. Open items raised along the way
 - [x] ✅ Decided (owner, 3 Dec 2026): no minimum notice or booking-ahead limit at all. A customer booking online can book any free time, like staff (walk-ins take the first free time; some businesses book repeat visits months ahead). The two service settings (2 hours, 30 days, never on a screen in use) removed with their checks (migration 202), and the unused /services/new page deleted
 - [x] ✅ Removed the minimum-notice and booking-ahead limits (availability, booking, booking rules, service API, seed and export, migration 202, tests) and the unused /services/new page; one request for booking times covers at most 92 days (a guard on the work, not a booking limit)
@@ -435,5 +435,5 @@ Not gap work: fixes found while testing the booking workflow (owner, 14 Nov 2026
 
 ---
 
-**Status**: 🟡 In Progress — gaps 1, 2, 3, 7, 11, 14, 15, 17, 18 and 19 complete, and the open items (21) and booking clean-up (22) closed; gaps 8, 9, 12 and 13 moved to Phase 52 (post-MVP; owner, 3 Dec 2026); gaps 4 (two-way SMS and WhatsApp) and 5 (book-and-pay links) wait for the owner's talk with David; gaps 6, 10, 16 and 20 open, 6 (class scheduling depth) next
+**Status**: 🟡 In Progress — gaps 1, 2, 3, 6, 7, 11, 14, 15, 17, 18 and 19 complete, and the open items (21) and booking clean-up (22) closed; gaps 8, 9, 12 and 13 moved to Phase 52 (post-MVP; owner, 3 Dec 2026), and gap 10 (owner, 6 Dec 2026); gaps 4 (two-way SMS and WhatsApp) and 5 (book-and-pay links) wait for the owner's talk with David; gaps 16 and 20 open, 20 (features per business) being worked (owner, 6 Dec 2026), then 16 (customer self-service)
 **Dependencies**: Phase 47, Phase 21, Phase 44, Phase 15, Phase 28

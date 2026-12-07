@@ -39,6 +39,7 @@ Requirements: requirements.md, Requirement 1 (criteria 1-11).
 17. [Starter templates (Requirement 17)](#17-starter-templates-requirement-17)
 18. [Appointment history (Requirement 18)](#18-appointment-history-requirement-18)
 19. [Paying with a membership or package (Requirement 19)](#19-paying-with-a-membership-or-package-requirement-19)
+20. [Features per business, set by the tenant (Requirement 20)](#20-features-per-business-set-by-the-tenant-requirement-20)
 
 ---
 
@@ -1164,3 +1165,73 @@ CREATE TABLE pay_benefit_uses (
 3. New Appointment price box with the choice; payment step and quote follow it.
 4. Checkout: benefit per line, change, used on completion; refund releases.
 5. Receipt lines; verification live with the owner.
+
+## 20. Features per business, set by the tenant (Requirement 20)
+
+Agreed with the owner on 6 Dec 2026. A module is used by a business only when four levels have it on; each level gives only what it has.
+
+### 20.1 The modules
+
+| Key | Module | Menu items | Also hides (for the business and its customers) |
+|---|---|---|---|
+| `module.inbox` | Inbox | Inbox; the customer's Messages | Inbox notifications |
+| `module.schedule` | Schedule | Schedule | |
+| `module.accounting` | Accounting | Accounting (books, invoices, accounts payable, payroll pages) | Accounting reports |
+| `module.marketing` | Marketing | Marketing | Campaigns and automations sending |
+| `module.website` | Website | Website (CMS) | |
+| `module.time_clock` | Time clock | Time Clock, Timesheets, My Hours | Kiosk clock-in |
+| `module.community` | Community | Community (staff and customers) | |
+| `module.services` | Services | Offerings > Services | New appointments for services (staff and widget), service snippets |
+| `module.products` | Products | Offerings > Products | Products at Checkout, stock reports, purchase orders |
+| `module.memberships` | Memberships | Offerings > Memberships | Selling memberships, the membership widget snippet, memberships on the customer's pages |
+| `module.packages` | Packages | Offerings > Packages | Selling packages, the package widget snippet |
+| `module.promotions` | Promotions | Offerings > Promotions | Entering promotion codes |
+
+Always shown: Dashboard, People, Bookings, Offerings (its page, with the tabs in use), Reports, Business Setup, Settings. The exact pages, server routes and Checkout parts each module hides are listed with the build and checked one by one.
+
+### 20.2 Data model (migration, next free number)
+
+- `sys_feature_flags` gains `kind` (`module` or `flag`, default `flag`), `label`, `parent_key` (`offerings` for the Offerings tabs, else null) and `display_order`. The twelve modules are added as `kind = 'module'`, on for the platform except Community.
+- The platform level is `sys_feature_flags.enabled`.
+- The tenant level is `sys_feature_flag_overrides` (one row per tenant and module; `enabled` = given), with `updated_by` and `updated_at` added. For a module, no row means not given (a module never falls back to the platform setting).
+- The business level is a new table `sys_business_modules`: `id`, `tenant_id`, `business_id`, `flag_id`, `granted` (given by the tenant), `in_use` (the owner's choice, true when given), `updated_by`, `created_at`, `updated_at`; unique `(business_id, flag_id)`; RLS by `tenant_id`.
+- Today's tenants and businesses: every module except Community is given to every tenant and every business and in use, so nothing changes for them. New tenants and businesses get no rows, so no switchable module until given.
+- The flags replaced by modules (`feature.memberships`, `feature.packages`, `feature.community`) are removed; the other flags stay on Feature Flags as technical switches.
+
+### 20.3 The rule
+
+- Available to a business: platform on, given to its tenant, and given to the business.
+- In use: available and `in_use`.
+- Taking a module away at a level changes no row below it: the lower levels' choices are kept and come back when the module is given back.
+- A level can only give what it has: the server refuses giving a tenant a module that is off for the platform, and a business one its tenant does not have.
+
+### 20.4 Service and API
+
+`modules.service.ts`: the module list, what a business has and uses (cached briefly, cleared on every change), the setters for each level, the Apply lists (set exactly the ticked tenants or businesses, in one transaction) and what carries on when a module is switched off (counts per module, for example active memberships, packages with sessions left, promotion codes in force). Every change is written to the audit trail.
+
+Routes (`/api/v1/modules`, `tenantContext` on all):
+- `GET /mine?business_id=`: the modules in use for the active business (any signed-in user of it, customers included).
+- System administrator (`*:*`): `GET /platform` (modules, platform state, how many tenants have each); `PUT /platform/:key`; `GET /platform/:key/tenants` (every tenant: name, country, status, has it); `PUT /platform/:key/tenants` (`tenant_ids`, the exact list); `GET` and `PUT /tenants/:tenantId` (one tenant).
+- Tenant (tenant persona, `settings:*`): `GET /tenant` (modules given to the tenant, how many businesses have each); `GET` and `PUT /tenant/:key/businesses`; `GET` and `PUT /businesses/:businessId` (one business of the tenant).
+- Business (`settings:*`, `business_id` required): `GET /business` (modules given, in use, and what would carry on); `PUT /business/:key` (`in_use`).
+
+Refusing new use: a `requireModule(key)` middleware on each module's own routers (for example `/v1/inbox`, `/v1/schedule`, `/v1/marketing`, `/v1/cms`, `/v1/clock`, `/v1/community`, `/v1/merchandise`, `/v1/memberships`, `/v1/packages`, `/v1/promotions`), answering 403 `MODULE_OFF` with the module's name for the business of the request. Reads and jobs that keep what is in force running (renewals, using sessions left at Checkout, posting to the books, existing bookings reading their service) are not refused. Checkout, the customer's pages and the widget check the module before selling or setting up anything new.
+
+### 20.5 Screens
+
+- **Configuration > Feature Flags** (system): the modules first (the Offerings tabs under Offerings), each with its platform switch and an **Apply** button; the technical flags below, as today.
+- **Apply list** (one shared window for tenants and for businesses): ticked where the module is given; search; filters (country or region and status for tenants, location and status for businesses); Select all and Unselect all for the rows shown; Save asks "Switch on for N, off for M?" first.
+- **Tenants > a tenant's window**, new **Features** tab: each module with a switch (given or not); a module off for the platform is shown greyed with the reason.
+- **Tenant Settings** (`/admin/tenant-settings`), new **Features** tab: the modules the tenant has, how many of its businesses have each, and **Apply** (businesses).
+- **Businesses > a business's window**, new **Features** tab: each module the tenant has, with a switch (given or not).
+- **Settings** (`/settings`), new **Features** tab: the modules the business has been given, each with an on/off switch; switching one off first says what will carry on.
+- The client loads `/modules/mine` with the user and again when the active business changes; the menu, the dashboard, the Offerings tabs, Checkout, the customer's pages and the widget use it. A system administrator or tenant viewing a business sees what that business sees.
+
+### 20.6 Build order
+
+1. Migration and the modules service, with tests of the rule.
+2. Routes, the audit trail and `requireModule` on the module routers.
+3. Feature Flags with Apply; the tenant's Features tab.
+4. Tenant Settings > Features with Apply; the business window's Features tab.
+5. Settings > Features; menus, dashboard, Offerings tabs, Checkout, customer pages and widget following the modules in use.
+6. Verification live with the owner.

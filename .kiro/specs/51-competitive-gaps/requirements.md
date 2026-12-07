@@ -243,14 +243,7 @@ Customers
 
 #### Requirement 10: Payroll Payout
 
-**User Story**: As a business owner, I want to pay staff from DayStream after a pay run, so that payroll doesn't need a second system.
-
-**Current state**: Partial. Time tracking, pay periods, commission, deductions and tax tables are built (Phase 12). Payout to staff bank accounts and tax filing were not found and need confirming.
-
-##### Acceptance Criteria
-
-1. THE system SHALL pay a finalised pay run to staff bank accounts, directly or through a payroll provider.
-2. THE system SHALL produce the payslips and tax filings the business's country requires, or hand them to a provider that does.
+**Current state**: ➡ Moved to **Phase 52 (Post-MVP Features)**, Requirement 5, by the owner on 6 Dec 2026: planned for after the first (MVP) release. Its user story, current state (confirmed in the code that day) and acceptance criteria are there.
 
 #### Requirement 11: Multi-Language
 
@@ -290,7 +283,7 @@ Customers
 4. THE system SHALL let a business decide whether a tip may be added to cash and other manual payments (allowed by default) or to card payments only.
 5. THE system SHALL record a tip as money owed to staff (a Tips Payable liability), separate from revenue, tax and commission, and SHALL keep it out of sales and profit reports.
 6. THE system SHALL give each tip to the staff who served the customer, as the business chooses: split by the value of each staff member's services on the order (the default), or split evenly between every staff member on the order's services. An order credited to one staff member only gives them the whole tip. Staff SHALL be able to change who gets the tip, or split it by hand, before the order is paid.
-7. THE system SHALL include each staff member's card and other electronic tips in the payroll calculation of the pay period they were collected in, as their own line of gross pay on the payslip, and SHALL clear them from what is owed once that pay run is finalised (owner, 19 Nov 2026). A tip added to a cash or other manual payment SHALL be recorded as handed to the staff member at the time and SHALL NOT be added to pay. THE system SHALL show each business the tips collected, paid and owed to each staff member for a period. Paying the staff member's bank account is Requirement 10.
+7. THE system SHALL include each staff member's card and other electronic tips in the payroll calculation of the pay period they were collected in, as their own line of gross pay on the payslip, and SHALL clear them from what is owed once that pay run is finalised (owner, 19 Nov 2026). A tip added to a cash or other manual payment SHALL be recorded as handed to the staff member at the time and SHALL NOT be added to pay. THE system SHALL show each business the tips collected, paid and owed to each staff member for a period. Paying the staff member's bank account is Requirement 10, moved to Phase 52 (Requirement 5).
 8. WHEN an order is refunded, THE system SHALL leave its tip unchanged unless the tip is refunded as its own line; refunding a tip SHALL take it off what each staff member is owed, in the same shares.
 9. WHEN a tip is paid on an order with no staff member on it, THE system SHALL put the tip in the business's tip pool, and SHALL let the owner or a manager share the pool for a range of dates in one of three ways: by hand (amounts per staff member that add up to the pool for those dates), by the hours each staff member was clocked in on the day of each tip, or evenly among the staff clocked in on the day of each tip (owner, 22 Nov 2026). A tip from a day when nobody was clocked in SHALL stay in the pool until it is shared by hand. Once shared, each part SHALL be treated as that staff member's own tip (electronic parts paid in payroll, cash parts handed over from the till), and THE system SHALL show what is waiting in the pool.
 10. WHEN an appointment whose service was paid at reservation is checked out, THE system SHALL show the service lines and their payment at Checkout as already paid, SHALL base a suggested tip and the staff it goes to on them as well as on anything else sold at the visit, and SHALL charge only what is sold at the visit and the tip (owner, 23 Nov 2026). THE system SHALL NOT let those lines or their payment be changed or removed at the visit, SHALL NOT post their revenue or payment again, and SHALL show them on the visit's receipt with the earlier payment taken off.
@@ -409,22 +402,31 @@ Customers
 
 #### Requirement 20: Features per Business, Set by the Tenant
 
-**User Story**: As a tenant owner, I want to switch features on or off for each of my businesses, so that a small business gets a simple product without the parts it does not need, and I can price my businesses by the features they have.
+**User Story**: As the platform owner, I want to roll a module out step by step (tested on the platform, then given to chosen tenants, then by each tenant to chosen businesses, then used by each business that wants it), so that a business only sees what fits it, and a module for one industry or region is not shown to everyone else.
 
-**Current state**: Confirmed in the code (15 Nov 2026):
+**Current state**: Confirmed in the code (15 Nov 2026, checked again 6 Dec 2026):
 - Features (online booking, waitlist, memberships, packages, two-way SMS, community, advanced reporting, prospects, loyalty points, events) are switched on or off on the system's Configuration > Feature Flags page, for the whole platform.
 - The database already has a tenant level: a flag can be overridden for one tenant (`sys_feature_flag_overrides`, with an API route to set it), but no screen sets it, and there is no business level at all.
-- The sidebar and dashboard hide a module when its flag is off, but the flags are worked out for the tenant only, and most of the server does not check them (a switched-off feature is hidden, not refused).
+- The sidebar and dashboard hide a module when its flag is off, but the flags are worked out for the tenant only, and most of the server does not check them (a switched-off feature is hidden, not refused). Reading the flags needs the settings permission, so other users get none.
+
+**Agreed with the owner (6 Dec 2026)**: the first list is the main menu, with the Offerings tabs below it. A module is used by a business only when all four levels have it on: the platform (for testing, then release), the tenant (given by the system administrator), the business (given by the tenant) and the business itself (the owner's own choice). Nothing reaches a tenant or a business by itself. Features inside a menu item, and features for one industry or region (for example auto body repair), are added to the same list later in the same way.
 
 ##### Acceptance Criteria
 
-1. THE system SHALL let a system administrator decide which features a tenant may use at all, and which are switched on by default for its businesses.
-2. THE system SHALL let a tenant owner switch each feature the tenant may use on or off for each of the tenant's businesses, and SHALL show, per business, which features are on.
-3. WHEN a feature is off for a business, THE system SHALL hide it from that business's screens, menus and dashboard, and SHALL refuse its use through the server (pages, links and API), with a clear message.
-4. WHEN a feature is switched off, THE system SHALL keep the business's data for it (for example memberships already sold, events already published) and SHALL say what stays in force; switching it back on SHALL restore it as it was.
-5. THE system SHALL record who switched a feature on or off for a business, and when.
-6. THE system SHALL make each business's features available to the tenant's own pricing and billing of its businesses (when that exists), and SHALL show the tenant a summary of features per business.
-7. THE system SHALL treat features that depend on each other together (for example, packages offered through online booking), and SHALL say what else is affected when a feature is switched off.
+1. THE system SHALL always show Dashboard, People, Bookings, Offerings, Reports, Business Setup and Settings to every business; THE system SHALL let these modules be switched off level by level: Inbox, Schedule, Accounting, Marketing, Website, Time clock (Time Clock, Timesheets and My Hours together), Community, and the Offerings tabs Services, Products, Memberships, Packages and Promotions.
+2. THE system SHALL let a system administrator switch each module on or off for the whole platform on Configuration > Feature Flags; WHEN a module is off for the platform, THE system SHALL hide it from every tenant and business.
+3. THE system SHALL let a system administrator give a module to many tenants at once from an Apply button beside the module on Feature Flags: a list of all tenants, ticked where the tenant has the module, with search, filters (country or region, status), Select all and Unselect all for the tenants shown, and a confirmation of how many tenants it switches on and off before saving. Saving SHALL make the tenants who have the module exactly those ticked.
+4. THE system SHALL let a system administrator give a module to one tenant, or take it away, on a Features tab of the tenant's window (Tenants), showing the same state as the Apply list.
+5. THE system SHALL let a tenant give each module it has to many businesses at once, from an Apply button beside the module on a Features tab of Tenant Settings, with the same list, filters, Select all, Unselect all and confirmation as criterion 3, for the tenant's businesses.
+6. THE system SHALL let a tenant give a module to one business, or take it away, on a Features tab of the business's window (Businesses), showing the same state as the Apply list.
+7. THE system SHALL show a business owner, on a Features tab of Settings, the modules the business has been given, and SHALL let the owner switch each on or off for their business. A module given to a business SHALL be on for it straight away.
+8. THE system SHALL let a level give only what it has: a tenant only the modules given to it, a business only those given to it.
+9. WHEN a module is taken away at a level, THE system SHALL hide it from everything below, and SHALL keep each lower level's own choice, so that giving the module back restores it as it was.
+10. WHEN a module is off for a business, THE system SHALL hide it everywhere it shows for that business (menus, dashboard, related pages, Checkout, the customer's own pages and the booking widget), and SHALL refuse new use of it through the server (pages, links and API) with a clear message.
+11. WHEN a module is switched off, THE system SHALL let what is already in force carry on (memberships already sold keep renewing, packages already sold keep their sessions, the books keep being posted) and SHALL only prevent new use. Before a module is switched off, THE system SHALL say what will carry on (for example "12 active memberships will keep renewing"). THE system SHALL keep the module's data, and switching it back on SHALL restore it as it was.
+12. THE system SHALL keep every module as it is today for the tenants and businesses that exist when this is introduced (every module given and in use, Community left off), and SHALL give a new tenant or a new business no switchable module until the level above gives it.
+13. THE system SHALL record in the audit trail who switched a module on or off, at which level, and for which tenants or businesses.
+14. THE system SHALL let new modules, features inside a module, and industry or regional features be added to the list later with the same levels, Apply lists and rules.
 
 ---
 
@@ -438,7 +440,7 @@ Customers
 - Checkout and payments (orders, payment transactions, the ledger): where tips are added and recorded
 - Booking widget, customer portal routes, events and the cancellation settings: the customer self-service that already exists and gets joined up
 - Phase 44 (Language Support): where the multi-language gap was finished
-- Phase 52 (Post-MVP Features): where gaps 8, 9, 12 and 13 were moved (owner, 3 Dec 2026)
+- Phase 52 (Post-MVP Features): where gaps 8, 9, 12 and 13 were moved (owner, 3 Dec 2026), and gap 10 (owner, 6 Dec 2026)
 
 ## Success Criteria
 
@@ -447,6 +449,8 @@ Customers
 - No gap is specified twice: gaps with their own spec are finished there
 
 ## Out of Scope
+
+- Pricing a business by its modules (Requirement 20): a price form adding up module charges for a monthly subscription may come later; for now tenants price outside the system (owner, 6 Dec 2026)
 
 - Data migration (Phase 50): set aside for now, resumed separately
 - Re-pricing DayStream: pricing stays as in the comparison unless the owner decides otherwise

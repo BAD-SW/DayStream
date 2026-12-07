@@ -2,7 +2,7 @@
 
 ## Overview
 
-Four features planned for after DayStream's first (MVP) release, moved from Phase 51 (Competitive Gaps) by the owner on 3 Dec 2026. Each was one of Phase 51's gaps; the gap number is given with each requirement. Their user stories, current state and acceptance criteria are as they were in Phase 51.
+Five features planned for after DayStream's first (MVP) release, moved from Phase 51 (Competitive Gaps) by the owner on 3 Dec 2026 (payroll payout on 6 Dec 2026). Each was one of Phase 51's gaps; the gap number is given with each requirement. Their user stories, current state and acceptance criteria are as they were in Phase 51.
 
 ## Goals
 
@@ -10,6 +10,7 @@ Four features planned for after DayStream's first (MVP) release, moved from Phas
 - Host videos and stream live classes inside DayStream
 - Answer and book for customers when staff are busy (finished in Phase 21)
 - Bring the business's phone calls into DayStream, with the caller recognised
+- Pay staff after a pay run, with their payslips, without a second payroll system
 
 ## Requirements
 
@@ -71,6 +72,22 @@ Formerly Phase 51, gap 13.
 2. THE system SHALL log each call on the customer's timeline, with missed calls shown to staff.
 3. THE system SHALL let a missed call be answered by text.
 
+#### Requirement 5: Payroll Payout
+
+Formerly Phase 51, gap 10.
+
+**User Story**: As a business owner, I want to pay staff from DayStream after a pay run, so that payroll doesn't need a second system.
+
+**Current state**: Partial. Confirmed in the code (6 Dec 2026):
+- Built (Phase 12, and tips from Phase 51 gap 14): pay periods, time entries with approval, compensation (commission) rules and deductions. Running payroll works out each staff member's gross pay, deductions and net pay, tips included. Finalising a run posts it to the books: wages owed, in Payroll Payable (2200).
+- Tax is US-shaped only: staff tax profiles (federal and state, filing status, allowances), tax tables (brackets, flat taxes), and W-2 and 1099-NEC records for a tax year (`tax-documents.service.ts`), kept as data, with no document produced.
+- Missing: payslips (staff get nothing showing their pay); staff bank details; any payment to staff and a "paid" step (a finalised run's wages stay owed in Payroll Payable); tax filing in any country; anything for Spain (IRPF withholding, Social Security contributions, Modelo 111 and 190, the Social Security returns).
+
+##### Acceptance Criteria
+
+1. THE system SHALL pay a finalised pay run to staff bank accounts, directly or through a payroll provider.
+2. THE system SHALL produce the payslips and tax filings the business's country requires, or hand them to a provider that does.
+
 ---
 
 ## Dependencies
@@ -80,6 +97,7 @@ Formerly Phase 51, gap 13.
 - Phase 22 (Community): on-demand video and courses
 - Phase 21 (AI Features): where the AI assistant is finished
 - Phase 47 (Inbox): the conversation model a phone line and missed-call texts build on
+- Phase 12 (Staff Management): the pay runs, time tracking, commission and tax tables payroll payout builds on
 
 ## Success Criteria
 
@@ -95,9 +113,10 @@ Formerly Phase 51, gap 13.
 
 - Work on any requirement starts by confirming its current state in the code again, because the state above was confirmed in November 2026.
 - The video service and the telephony provider each have usage-based costs; the provider is chosen with the owner before design.
+- Payroll payout (Requirement 5) starts with two decisions, raised with the owner on 6 Dec 2026: build it or use a payroll provider, and which countries come first. The options put forward: (A) payslips, a bank payment file the business uploads to its bank (SEPA in Spain, NACHA in the US), a "paid" step that clears Payroll Payable, and an export of the tax figures for the accountant (gestoría), with DayStream never holding or moving money; (B) a payroll provider that pays staff and files (for example Gusto or Check in the US; Spain has no common provider with an API, payroll there is usually done by the gestoría); (C) DayStream paying staff itself, not advised (holding and moving money brings licensing and compliance duties). For Spain, whether DayStream works out IRPF and Social Security or records what the gestoría works out is also to decide.
 
 ---
 
 **Status**: 📋 Planned
-**Dependencies**: Phase 51, Phase 19, Phase 22, Phase 21, Phase 47
+**Dependencies**: Phase 51, Phase 19, Phase 22, Phase 21, Phase 47, Phase 12
 **Next Phase**: To be decided
