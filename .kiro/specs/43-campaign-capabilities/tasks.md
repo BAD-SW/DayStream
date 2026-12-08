@@ -27,7 +27,7 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ The language model: switchable, GroqCloud first, Google AI Studio as the fallback; the query re-used for recurring runs
 - [x] ✅ Email connections like card processors (the business's own, or provided by DayStream or the tenant)
 - [x] ✅ Single customers can be added and removed
-- [x] ✅ No shortest interval: the job runs every minute
+- [x] ✅ No shortest interval: the job runs every minute (changed 8 Dec 2026: recurring campaigns at most every 15 minutes)
 - [x] ✅ Email over plain SMTP only
 - [x] ✅ Saved segments are not a criterion (each list is curated from its sentence)
 - [x] ✅ Phase 16 sequences retired
@@ -70,9 +70,12 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ Tests and live check with the owner (8 Dec 2026)
 
 ## 5. Schedules (When)
-- [ ] Fixed and recurring runs, the campaign runs job (every minute), pause, resume, switching, the resend rule
-- [ ] Campaigns switched off for a business: recurring campaigns paused and fixed ones held, staying so until the owner resumes, reschedules or sends each one
-- [ ] Tests and live check with the owner
+- [x] ✅ Fixed and recurring runs, the campaign runs job (every minute), pause, resume, switching, the resend rule
+- [x] ✅ Campaigns switched off for a business: recurring campaigns paused and fixed ones held, staying so until the owner resumes, reschedules or sends each one
+- [x] ✅ Sending: readiness, each customer's language, agreement checked again, the audience's placeholders, 100 a minute per business, channels not connected recorded as not sent
+- [x] ✅ Settings > Processes: the old Campaigns process removed; a Send campaigns switch in its place
+- [x] ✅ From the live check: Run now for both kinds; at most every 15 minutes; the 5 latest sends with View all sends; empty sends not recorded (last checked instead); a completed campaign can be sent again; date and time as separate fields
+- [x] ✅ Tests and live check with the owner (8 Dec 2026; the stop date of a recurring campaign still to be tried by hand)
 
 ## 6. Results (Responses)
 - [ ] Deliveries and run counts, email open and click tracking, bounces, the results screen
