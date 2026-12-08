@@ -129,10 +129,27 @@ Campaign template (business)
 
 - Kept apart from document templates (requirement 3.1), in their own tables and screen, but built from the same parts: the rich text editor (`RichTextEditor`), placeholders, link handling and the business's branding (logo, colours) for email and post.
 - A campaign chooses a template; it uses the channel versions it needs. A template may be shared by several campaigns.
+- **Branding on the template** (owner, 7 and 8 Dec 2026), as on document templates: a logo and a primary and secondary colour, set on the template only (`cmp_templates.logo_url`, `color_primary`, `color_secondary`), shared by its email and post versions; there is no option to follow the business's own logo or colours. The logo is optional (an image link, https, or an upload); without one the header shows the business's name. The colours start as the document-template defaults (#1A1A1A and #C9A96E). A logo is a link, so templates that link to the same image address all change when that image is replaced.
+- Templates are listed on Campaigns > Templates (new, copy, archive, restore) and opened on their own page, `/campaigns/templates/:id`: the name, description and branding, then a tab per channel and, inside it, the business's languages (`sys_businesses.languages`).
+
+### 4.1a The editor, images and links
+
+- Email and post bodies use `RichTextEditor` with media switched on (`allowMedia`); document templates keep it switched off and are unchanged.
+- **Images are containers** (owner, 7 Dec 2026): inserted from an upload or a link (https), shown as a block the business selects to resize (width as a share of the message, 10 to 100%) and align (left, centre, right), replace or remove. Stored as `<img src width style>` (the width also as pixels of the 600-pixel message, for email programs that ignore percentages), with alternative text.
+- **Links**: text can be made a link (https, http, mailto, tel).
+- Uploaded body images are public (email programs fetch them): `businesses/{b}/public/campaigns/{templateId}/{uuid}.{ext}` (PNG, JPEG, GIF, WebP, up to 5 MB each). Attachments are private: `businesses/{b}/private/campaigns/{templateId}/{uuid}.{ext}` (PDF, PNG, JPEG; 5 MB in total per version), read by the server when sending.
+- The server cleans every body before saving (an allow-list: the editor's formatting tags, `a` with a safe `href`, `img` with `src`, `alt`, `width` and a width and alignment style; nothing else), whatever the client sends.
+
+### 4.1b Preview and test send
+
+- The preview is made by the server with the renderer used for sending (`campaign-render.service.ts`), from what is on screen, saved or not, so it shows exactly what will arrive: the branded email (logo or name header, the colours, the body, the unsubscribe footer); an SMS with its STOP line, characters and parts; a WhatsApp bubble with its image or document; the post page on an A4 sheet.
+- The email version's test send uses the same render with the sample values and goes through the business's email connection, marked as a test. SMS and WhatsApp test sends, WhatsApp approval (versions show "Not submitted" until then) and the post PDF come with Twilio and post (section 11, part 7).
 
 ### 4.2 Placeholders
 
-The document-template placeholder machinery, with a campaign catalog: customer (`customer_first_name`, `customer_name`, …), business (`business_name`, address, phone, website), and the campaign's criteria context (`sessions_left`, `package_name`, `membership_name`, `membership_ends`, `last_visit_date`, `next_appointment`, `event_name` …), filled from the row that matched. A placeholder that is empty for a customer disappears with its line, as the check-in link does in event emails.
+The document-template placeholder machinery, with a campaign catalog: customer (`customer_first_name`, `customer_name`, …), business (`business_name`, address, phone, email), and the campaign's criteria context (`sessions_left`, `package_name`, `membership_name`, `membership_ends`, `last_visit_date`, `next_appointment`, `event_name` …), filled from the row that matched. A placeholder that is empty for a customer disappears with its line, as the check-in link does in event emails.
+
+The catalog is in `packages/shared/src/campaigns/catalog.ts` (token and group). The business placeholders are its name, address, phone and email; DayStream holds no business website address, and a booking link waits for book-and-pay links (Phase 51 gap 5). The customer's address is a placeholder for the post address block. Only context placeholders take their line when empty; an empty name or other detail is left blank. The catalog's each placeholder's label, description and sample value are in the campaigns translations, so the preview's sample data is in the language shown. Placeholders are inserted with chips, as on document templates. The criteria-context placeholders show their samples in the preview from part 3 and are filled for real once the audience is built (part 4).
 
 ### 4.3 Channel rules
 
@@ -192,7 +209,7 @@ New tables, all with `tenant_id` and `business_id`, RLS by tenant (next free mig
 | Table | Holds |
 |---|---|
 | `cmp_campaigns` | name, status, `audience_prompt`, `audience_exchange` JSONB (questions, choices, answers), `audience_criteria` JSONB, `audience_query` JSONB (SQL and parameters), `schedule_kind` (fixed / recurring), `send_at`, `starts_at`, `every_value`, `every_unit`, `ends_at`, `resend_to_previous`, `next_run_at`, `paused_reason`, `template_id`, `channels` (array), `default_channel`, `created_by`, timestamps |
-| `cmp_templates` | name, status, description, timestamps |
+| `cmp_templates` | name, status, description, `logo_url` (optional), `color_primary`, `color_secondary` (the template's own), timestamps |
 | `cmp_template_versions` | `template_id`, `channel`, `language`, `subject`, `body`, `attachments` (files in storage), `provider_template_id` and `approval_status` (WhatsApp), timestamps |
 | `cmp_runs` | `campaign_id`, `started_at`, `finished_at`, status, counts (matched, sent, delivered, failed, opened, clicked, unsubscribed, bounced) |
 | `cmp_campaign_members` | `campaign_id`, `customer_id`, `kind` (`included` or `excluded`), `added_by`, timestamps |

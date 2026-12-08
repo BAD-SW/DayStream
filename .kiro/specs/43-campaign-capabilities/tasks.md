@@ -43,9 +43,11 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ Tests and live check with the owner (7 Dec 2026: email connection and test send checked; the preference page to be checked with the first real campaign)
 
 ## 3. Templates (What)
-- [ ] Campaign templates with channel and language versions, the editor, placeholders, attachments, channel rules, and a preview of each version with sample data
-- [ ] Test send
-- [ ] Tests and live check with the owner
+- [x] ✅ Campaign templates with channel and language versions, the editor, placeholders, attachments, channel rules, and a preview of each version with sample data
+- [x] ✅ Branding on the template (its own logo, optional, and colours; no business option)
+- [x] ✅ Images as resizable containers (upload or link) and links in the editor; the server cleans every body
+- [x] ✅ Test send (email; SMS and WhatsApp with part 7)
+- [x] ✅ Tests and live check with the owner (8 Dec 2026: a version on every channel, each previewed, and an email test sent)
 
 ## 4. Audience (Who)
 - [ ] The criteria catalog, the query builder with its guardrails, the preview with pills and counts by channel
