@@ -36,11 +36,11 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ Marketing renamed Campaigns, its own module at every level; connections on Settings > Integrations; Leads moved to People
 
 ## 2. Sending and providers
-- [ ] Marketing renamed Campaigns: the main menu item and page with tabs (Campaigns, Templates), the module (`module.campaigns`) and the permission (`campaigns:*`); Leads moved to People
-- [ ] Migration: campaigns, templates, versions, runs, deliveries, provider connections, the customer's preferred channel
-- [ ] Providers: email over SMTP (the business's own, or provided by DayStream or the tenant, at platform, tenant and business levels); Settings > Integrations
-- [ ] Sending one delivery; unsubscribe link and header; the public preference page
-- [ ] Tests and live check with the owner
+- [x] ✅ Marketing renamed Campaigns: the main menu item and page with tabs (Campaigns, Templates), the module (`module.campaigns`) and the permission (`campaigns:*`); Leads moved to People
+- [x] ✅ Migration: campaigns, templates, versions, runs, deliveries, provider connections, the customer's preferred channel
+- [x] ✅ Providers: email over SMTP (the business's own, or DayStream's provided by a system administrator); Settings > Integrations; the tenant level moved to Phase 52, Requirement 6 (owner, 7 Dec 2026)
+- [x] ✅ Sending one delivery; unsubscribe link and header; the public preference page
+- [x] ✅ Tests and live check with the owner (7 Dec 2026: email connection and test send checked; the preference page to be checked with the first real campaign)
 
 ## 3. Templates (What)
 - [ ] Campaign templates with channel and language versions, the editor, placeholders, attachments, channel rules, and a preview of each version with sample data

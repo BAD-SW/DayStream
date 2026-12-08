@@ -2,7 +2,7 @@
 
 ## Overview
 
-Five features planned for after DayStream's first (MVP) release, moved from Phase 51 (Competitive Gaps) by the owner on 3 Dec 2026 (payroll payout on 6 Dec 2026). Each was one of Phase 51's gaps; the gap number is given with each requirement. Their user stories, current state and acceptance criteria are as they were in Phase 51.
+Features planned for after DayStream's first (MVP) release. Five were moved from Phase 51 (Competitive Gaps) by the owner on 3 Dec 2026 (payroll payout on 6 Dec 2026); each was one of Phase 51's gaps, and the gap number is given with each requirement. Their user stories, current state and acceptance criteria are as they were in Phase 51. The tenant email server (Requirement 6) was added from Phase 43 on 7 Dec 2026.
 
 ## Goals
 
@@ -11,6 +11,7 @@ Five features planned for after DayStream's first (MVP) release, moved from Phas
 - Answer and book for customers when staff are busy (finished in Phase 21)
 - Bring the business's phone calls into DayStream, with the caller recognised
 - Pay staff after a pay run, with their payslips, without a second payroll system
+- Let a tenant send campaign-type emails to its businesses from its own email server
 
 ## Requirements
 
@@ -88,6 +89,20 @@ Formerly Phase 51, gap 10.
 1. THE system SHALL pay a finalised pay run to staff bank accounts, directly or through a payroll provider.
 2. THE system SHALL produce the payslips and tax filings the business's country requires, or hand them to a provider that does.
 
+#### Requirement 6: Tenant Email Server
+
+Raised during Phase 43 (Campaigns), 7 Dec 2026.
+
+**User Story**: As a tenant owner, I want my own email server connection for campaign-type emails, so that I can send them to my businesses and offer the connection to businesses that have none.
+
+**Current state**: Partial. Built in Phase 43 (7 Dec 2026): each business has one email connection (plain SMTP) on Settings > Integrations, either its own account or DayStream's email server, which only a system administrator can provide. A tenant can neither hold a connection nor provide one, and campaigns are sent by a business to its customers only.
+
+##### Acceptance Criteria
+
+1. THE system SHALL let a tenant hold an email connection (plain SMTP) of its own, kept encrypted and tested like a business's.
+2. THE system SHALL let a tenant send campaign-type emails to its businesses through that connection.
+3. THE system SHALL let a tenant provide its connection to its businesses, as card processors are provided, with a business's own connection used first.
+
 ---
 
 ## Dependencies
@@ -98,6 +113,7 @@ Formerly Phase 51, gap 10.
 - Phase 21 (AI Features): where the AI assistant is finished
 - Phase 47 (Inbox): the conversation model a phone line and missed-call texts build on
 - Phase 12 (Staff Management): the pay runs, time tracking, commission and tax tables payroll payout builds on
+- Phase 43 (Campaigns): the email connections, sending and unsubscribe the tenant email server builds on
 
 ## Success Criteria
 
@@ -118,5 +134,5 @@ Formerly Phase 51, gap 10.
 ---
 
 **Status**: 📋 Planned
-**Dependencies**: Phase 51, Phase 19, Phase 22, Phase 21, Phase 47, Phase 12
+**Dependencies**: Phase 51, Phase 19, Phase 22, Phase 21, Phase 47, Phase 12, Phase 43
 **Next Phase**: To be decided

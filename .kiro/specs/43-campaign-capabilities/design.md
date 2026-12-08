@@ -164,11 +164,11 @@ As on Business Setup > Templates: each channel and language version has a Previe
 
 ### 5.2 Providers, connected by the business
 
-`msg_provider_connections`, modelled on `pay_processor_connections` and its encrypted secrets (`processor-config.service.ts`): one connection per channel and owner (platform, tenant or business, `owner_level`), with a provider, its settings and its secrets. A business uses its own connection; DayStream (or the tenant) can provide one to a business instead, as with card processors.
+`msg_provider_connections`, with encrypted secrets as for card processors (`utils/encryption`): one connection per business and channel (`business_id`, `channel`), with a provider, its settings and its secrets. For email the provider is `smtp` (the business's own account) or `daystream` (DayStream's email server, provided to the business by a system administrator only; the business can replace it with its own account but not change it). A tenant-level connection, for tenants sending to their businesses and providing a connection to them, is deferred to Phase 52, Requirement 6 (owner, 7 Dec 2026).
 
 | Channel | First provider(s) | Notes |
 |---|---|---|
-| Email | plain SMTP only (owner, 7 Dec 2026): the business's own account (any provider that offers SMTP: Amazon SES, SendGrid, Mailgun, Microsoft 365, Google Workspace), or DayStream's server where DayStream provides it to the business | provided like card processors: owner levels platform, tenant and business, the business using its own, else one provided to it (owner, 7 Dec 2026) |
+| Email | plain SMTP only (owner, 7 Dec 2026): the business's own account (any provider that offers SMTP: Amazon SES, SendGrid, Mailgun, Microsoft 365, Google Workspace), or DayStream's server where DayStream provides it to the business | the business's own, or DayStream's provided to it by a system administrator; tenant level in Phase 52, Requirement 6 (owner, 7 Dec 2026) |
 | SMS | Twilio (the business's account and number or messaging service) | more providers later behind the same adapter interface |
 | WhatsApp | Twilio (the business's WhatsApp sender, approved templates) | the same Twilio account as SMS and as the Inbox (gap 4) |
 | Post | none: DayStream produces the PDFs | |
@@ -197,7 +197,7 @@ New tables, all with `tenant_id` and `business_id`, RLS by tenant (next free mig
 | `cmp_runs` | `campaign_id`, `started_at`, `finished_at`, status, counts (matched, sent, delivered, failed, opened, clicked, unsubscribed, bounced) |
 | `cmp_campaign_members` | `campaign_id`, `customer_id`, `kind` (`included` or `excluded`), `added_by`, timestamps |
 | `cmp_deliveries` | `run_id`, `campaign_id`, `customer_id`, `channel`, `language`, `address`, status (pending, sent, delivered, failed, bounced, produced), `provider_message_id`, `sent_at`, `delivered_at`, `opened_at`, `clicked_at`, `unsubscribed_at`, `error` |
-| `msg_provider_connections` | `owner_level` (platform, tenant, business), `channel`, `provider`, settings, encrypted secrets, status |
+| `msg_provider_connections` | `business_id`, `channel` (one per business and channel), `provider` (`smtp`, `daystream`; `twilio` later), settings, encrypted secrets, status, last test |
 
 `cus_customers` gains `preferred_channel`.
 
@@ -232,7 +232,7 @@ New tables, all with `tenant_id` and `business_id`, RLS by tenant (next free mig
 Taken with the owner (7 Dec 2026):
 
 1. **Language model**: switchable; GroqCloud first, Google AI Studio as the fallback (section 2.1a). Used only to turn the sentence into criteria (and to draft a message); the query built from the criteria is re-used for recurring runs.
-2. **Email for a business**: like card processors: the business enters its own connection, or DayStream (or the tenant) provides one to it (section 5.2).
+2. **Email for a business**: the business enters its own connection, or a system administrator provides DayStream's server to it (section 5.2). Tenant-provided connections: Phase 52, Requirement 6.
 3. **Single customers** can be added to and removed from the list (section 2.1).
 4. **Shortest interval**: no 15-minute limit; the job runs every minute (section 3).
 5. **Email over plain SMTP only**; bounces only as refused at sending (section 6).
