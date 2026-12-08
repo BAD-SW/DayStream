@@ -64,8 +64,10 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ Tests and live check with the owner (8 Dec 2026)
 
 ### 4.3 Draft it for me (4c)
-- [ ] Draft it for me: the "What is this campaign about?" line (required only for a draft), a subject and body per channel and language, changes asked in the business's own words
-- [ ] Tests and live check with the owner
+- [x] ✅ What on the campaign page: the template chosen, the versions written or missing, the "about" line
+- [x] ✅ Draft it for me: the "What is this campaign about?" line (required only for a draft), a subject and body per channel and language, changes asked in the business's own words
+- [x] ✅ One language at a time (a Language list) and drafts editable in place before saving
+- [x] ✅ Tests and live check with the owner (8 Dec 2026)
 
 ## 5. Schedules (When)
 - [ ] Fixed and recurring runs, the campaign runs job (every minute), pause, resume, switching, the resend rule
