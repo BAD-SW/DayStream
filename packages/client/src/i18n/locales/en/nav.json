@@ -23,8 +23,6 @@
   "modules.inbox.description": "Messages with leads and customers",
   "modules.messages.title": "Messages",
   "modules.messages.description": "Write to the business",
-  "modules.marketing.title": "Marketing",
-  "modules.marketing.description": "Campaigns and automation",
   "modules.offerings.title": "Offerings",
   "modules.offerings.description": "Services, products, memberships, and promotions",
   "modules.business.title": "Business Setup",
@@ -163,5 +161,7 @@
   "bell.mark_all_read": "Mark all read",
   "bell.empty": "Nothing new.",
   "sidebar.adminDashboard": "Admin Dashboard",
-  "sidebar.brandTag": "Admin"
+  "sidebar.brandTag": "Admin",
+  "modules.campaigns.title": "Campaigns",
+  "modules.campaigns.description": "Reach your customers by email, SMS, WhatsApp and post"
 }

@@ -29,7 +29,7 @@ import { modulesRouter } from './modules';
 import { requireModules } from '../middleware/require-module';
 import { eventsRouter } from './events';
 import { checkInRouter } from './check-in';
-import { marketingRouter } from './marketing';
+import { messagingRouter, publicCampaignPreferencesRouter } from './messaging';
 import { reportsRouter } from './reports';
 import { cmsRouter } from './cms';
 import { integrationsRouter } from './integrations';
@@ -94,7 +94,8 @@ router.use('/v1/staff', staffRouter);
 router.use('/v1/resources', resourcesRouter);
 router.use('/v1/events', eventsRouter);
 router.use('/v1/check-in', checkInRouter);
-router.use('/v1/marketing', marketingRouter);
+// Phase 43: Marketing became Campaigns; the business's messaging connections (Settings > Integrations).
+router.use('/v1/messaging-providers', messagingRouter);
 router.use('/v1/reports', reportsRouter);
 router.use('/v1/cms', cmsRouter);
 router.use('/v1/integrations', integrationsRouter);
@@ -119,6 +120,7 @@ router.use('/v1/public/forms', publicFormsRouter);
 router.use('/v1/public/check-in', publicCheckInRouter);
 // Accepting a waiting-list offer from its personal link (spec 51, gap 6, part 5b-2): no login.
 router.use('/v1/public/event-offers', publicEventOffersRouter);
+router.use('/v1/public/campaign-preferences', publicCampaignPreferencesRouter);
 router.use('/v1/customers/:id/forms', customerFormsRouter);
 router.use('/v1/inbox', inboxRouter);
 router.use('/v1/leads', leadsRouter);

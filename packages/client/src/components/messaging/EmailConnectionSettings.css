@@ -1,0 +1,23 @@
+/* The email connection of campaigns (Phase 43) on Settings > Integrations */
+.ecs { margin-top: var(--spacing-lg, var(--space-lg)); display: grid; gap: var(--space-sm); }
+.ecs-title { margin: 0; font-size: var(--font-size-lg); color: var(--color-text); }
+.ecs-muted { margin: 0; font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.ecs-note { margin: 0; font-size: var(--font-size-sm); color: var(--color-text); }
+.ecs-req { color: var(--color-text-secondary); margin-left: 2px; }
+.ecs-label { display: inline; }
+.ecs-error { font-size: var(--font-size-xs, var(--font-size-sm)); color: var(--color-error); }
+.ecs input[aria-invalid='true'] { border-color: var(--color-error); }
+.ecs-choice { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-sm) var(--space-md); display: flex; gap: var(--space-lg); flex-wrap: wrap; }
+.ecs-choice legend { font-size: var(--font-size-sm); color: var(--color-text-secondary); padding: 0 var(--space-xs); }
+.ecs-choice label { display: flex; align-items: center; gap: var(--space-xs); font-size: var(--font-size-sm); color: var(--color-text); }
+.ecs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-sm) var(--space-md); max-width: 760px; }
+.ecs-grid label { display: grid; gap: 4px; font-size: var(--font-size-sm); color: var(--color-text); }
+.ecs-grid .ecs-check { display: flex; align-items: center; gap: var(--space-xs); align-self: end; }
+.ecs input:not([type='checkbox']):not([type='radio']) {
+  padding: 8px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md);
+  background: var(--color-surface); color: var(--color-text); font-family: var(--font-family); font-size: var(--font-size-sm);
+}
+.ecs input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.ecs-test { display: grid; gap: var(--space-xs); margin-top: var(--space-sm); }
+.ecs-row { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+.ecs-row input { min-width: 240px; }

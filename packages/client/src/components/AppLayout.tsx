@@ -24,7 +24,7 @@ const NAV_ICONS: Record<string, NavIconName> = {
   'my-hours': 'Clock',
   accounting: 'Wallet',
   reports: 'ChartLine',
-  marketing: 'Megaphone',
+  campaigns: 'Megaphone',
   offerings: 'Tag',
   business: 'Briefcase',
   website: 'Globe',
@@ -56,7 +56,7 @@ type GroupDef = { label: string; ids: string[] };
 const NAV_GROUPS: Record<'business' | 'tenant' | 'system', GroupDef[]> = {
   business: [
     { label: 'sidebar.group.daily_work', ids: ['dashboard', 'inbox', 'customers', 'appointments', 'schedule'] },
-    { label: 'sidebar.group.business', ids: ['offerings', 'accounting', 'reports', 'marketing', 'community'] },
+    { label: 'sidebar.group.business', ids: ['offerings', 'accounting', 'reports', 'campaigns', 'community'] },
     { label: 'sidebar.group.admin', ids: ['business', 'website', 'business-settings', 'clock', 'timesheets', 'my-hours'] },
   ],
   tenant: [

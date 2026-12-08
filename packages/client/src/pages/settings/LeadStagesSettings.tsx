@@ -8,7 +8,7 @@ import { useDraft, draftBox, fieldMark, UnsavedTag } from '../../components/unsa
 
 /**
  * Settings → Leads (THE-17): the business's lead stages. Business-wide setup lives under
- * Settings (David, 28 October 2026); Marketing → Leads links here.
+ * Settings (David, 28 October 2026); People → Leads links here.
  * Changes wait for the page's Save changes like the rest of Settings (David, 2026-10-28):
  * new, renamed and moved stages are marked, and a deleted stage stays listed, crossed out,
  * with the stage its leads move to, until the page is saved.
@@ -116,7 +116,7 @@ export function LeadStagesSettings() {
     <div style={{ ...styles.section, ...draftBox(draft.dirty) }} data-testid="lead-stages-settings">
       <h2 style={styles.title}>{t('leadStages.title')}<UnsavedTag dirty={draft.dirty} /></h2>
       <p style={styles.muted}>
-        <Trans i18nKey="leadStages.intro" ns="settings" components={{ leadsLink: <Link to="/marketing" style={styles.link} /> }} />
+        <Trans i18nKey="leadStages.intro" ns="settings" components={{ leadsLink: <Link to="/customers/leads" style={styles.link} /> }} />
       </p>
 
       <ol style={styles.list}>

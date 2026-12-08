@@ -30,6 +30,8 @@ export interface Customer {
   date_of_birth?: string;
   gender?: string;
   preferred_language?: string;
+  /** How they prefer to receive campaigns (Phase 43); null: no preference. */
+  preferred_channel?: 'email' | 'sms' | 'whatsapp' | 'post' | null;
   country?: string;
   // Customer profile (THE-16)
   address_line?: string | null;

@@ -1683,5 +1683,19 @@
   "modules.businessNotFound": "Business not found",
   "modules.notGivenToOrganisation": "{{module}} is not available to this organisation",
   "modules.notGivenToBusiness": "{{module}} is not available to this business",
-  "auth.tenantHasNoCustomerRole": "The organisation {{tenantId}} has no Customer role"
+  "auth.tenantHasNoCustomerRole": "The organisation {{tenantId}} has no Customer role",
+  "messaging.businessNotFound": "Business not found",
+  "messaging.businessIdRequired": "business_id required",
+  "messaging.providerRequired": "Choose how email is sent (provider: smtp or daystream)",
+  "messaging.onlyDayStreamProvides": "Only DayStream can provide DayStream's email server to a business",
+  "messaging.hostPortRequired": "Give the SMTP server and its port",
+  "messaging.fromInvalid": "Send from must be an email address, such as news@yourbusiness.com (the business's name goes in Sender name)",
+  "messaging.replyToInvalid": "The reply-to address is not a valid email address",
+  "messaging.passwordRequired": "Give the SMTP password",
+  "messaging.testAddressRequired": "Give an email address to send the test to",
+  "messaging.testFailed": "The test email was not sent: {{error}}",
+  "messaging.noEmailConnection": "This business has no email connection: set it on Settings > Integrations",
+  "messaging.linkInvalid": "This link is not valid",
+  "messaging.pageFailed": "Something went wrong: please try again",
+  "messaging.keyMissing": "The server has no encryption key set"
 }

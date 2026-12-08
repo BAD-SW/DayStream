@@ -50,11 +50,11 @@ export const MODULE_REGISTRY: ModuleDefinition[] = [
   // Reports
   { id: 'reports', phase: 17, icon: '📈', titleKey: 'modules.reports.title', descriptionKey: 'modules.reports.description', path: '/reports', personas: ['business'], permission: 'reports:read' },
 
-  // Marketing
+  // Messaging and Campaigns
   // Inbox (THE-18): every staff role (owner, 3 Dec 2026); customers write from "Messages".
   { id: 'inbox', phase: 47, icon: '💬', titleKey: 'modules.inbox.title', descriptionKey: 'modules.inbox.description', path: '/inbox', personas: ['business'], permission: 'inbox:read', module: 'module.inbox' },
   { id: 'messages', phase: 47, icon: '💬', titleKey: 'modules.messages.title', descriptionKey: 'modules.messages.description', path: '/messages', personas: ['customer'], module: 'module.inbox' },
-  { id: 'marketing', phase: 16, icon: '📣', titleKey: 'modules.marketing.title', descriptionKey: 'modules.marketing.description', path: '/marketing', personas: ['business'], permission: 'marketing:read', module: 'module.marketing' },
+  { id: 'campaigns', phase: 43, icon: '📣', titleKey: 'modules.campaigns.title', descriptionKey: 'modules.campaigns.description', path: '/campaigns', personas: ['business'], permission: 'campaigns:read', module: 'module.campaigns' },
 
   // Offerings
   { id: 'offerings', phase: 28, icon: '🛍️', titleKey: 'modules.offerings.title', descriptionKey: 'modules.offerings.description', path: '/offers', personas: ['business'], permission: 'services:read' },

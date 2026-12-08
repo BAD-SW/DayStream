@@ -1,0 +1,16 @@
+{
+  "page.title": "Campaigns",
+  "page.tab.campaigns": "Campaigns",
+  "page.tab.templates": "Templates",
+  "page.noCampaigns": "No campaigns yet.",
+  "page.noTemplates": "No campaign templates yet.",
+  "preferences.intro": "Choose how {{business}} may send you news and offers.",
+  "preferences.introName": "Hi {{name}}, choose how {{business}} may send you news and offers.",
+  "preferences.channel.email": "Email",
+  "preferences.channel.sms": "Text messages (SMS)",
+  "preferences.channel.whatsapp": "WhatsApp",
+  "preferences.save": "Save my choices",
+  "preferences.stopAll": "Stop all messages",
+  "preferences.saved": "Your choices are saved.",
+  "preferences.invalid": "This link is not valid."
+}

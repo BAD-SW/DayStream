@@ -33,6 +33,7 @@ import { QuarterTimeInput } from '../design-system/components/forms/QuarterTimeI
 import { weekdayOrder } from '../utils/displayFormats';
 import { OwnModulesPanel } from '../components/modules/ModulesUI';
 import { useModules } from '../context/ModulesContext';
+import { EmailConnectionSettings } from '../components/messaging/EmailConnectionSettings';
 
 type SettingsTab = 'system' | 'lifecycle' | 'leads' | 'inbox' | 'people-lists' | 'processes' | 'kiosk' | 'notifications' | 'payment-methods' | 'integrations' | 'booking-widget' | 'appearance' | 'features';
 
@@ -1422,9 +1423,8 @@ function IntegrationsSettings() {
         )}
       </div>
 
-      <p style={{ ...styles.muted, marginTop: 'var(--spacing-lg)' }}>
-        {t('business.integrations.more')}
-      </p>
+      {/* The email connection campaigns are sent through (Phase 43). */}
+      {businessId && <EmailConnectionSettings businessId={businessId} />}
     </div>
   );
 }

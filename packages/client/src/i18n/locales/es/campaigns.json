@@ -1,0 +1,16 @@
+{
+  "page.title": "Campañas",
+  "page.tab.campaigns": "Campañas",
+  "page.tab.templates": "Plantillas",
+  "page.noCampaigns": "Aún no hay campañas.",
+  "page.noTemplates": "Aún no hay plantillas de campaña.",
+  "preferences.intro": "Elige cómo puede enviarte {{business}} noticias y ofertas.",
+  "preferences.introName": "Hola, {{name}}: elige cómo puede enviarte {{business}} noticias y ofertas.",
+  "preferences.channel.email": "Correo electrónico",
+  "preferences.channel.sms": "Mensajes de texto (SMS)",
+  "preferences.channel.whatsapp": "WhatsApp",
+  "preferences.save": "Guardar mis preferencias",
+  "preferences.stopAll": "No recibir ningún mensaje",
+  "preferences.saved": "Tus preferencias se han guardado.",
+  "preferences.invalid": "Este enlace no es válido."
+}

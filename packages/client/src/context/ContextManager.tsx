@@ -39,7 +39,7 @@ export function getPermissionsFromRole(rawRole: string): string[] {
     case 'system_admin': case 'system_support': case 'super_admin': return ['*:*'];
     case 'tenant_owner': return ['*:*'];
     case 'tenant_manager': return ['reports:read', 'settings:*'];
-    case 'business_owner': return ['services:*', 'bookings:*', 'staff:*', 'reports:*', 'settings:*', 'customers:*', 'resources:*', 'marketing:*', 'cms:*', 'integrations:*', 'checkin:*', 'community:*', 'inbox:*', 'clinical:*'];
+    case 'business_owner': return ['services:*', 'bookings:*', 'staff:*', 'reports:*', 'settings:*', 'customers:*', 'resources:*', 'campaigns:*', 'cms:*', 'integrations:*', 'checkin:*', 'community:*', 'inbox:*', 'clinical:*'];
     case 'business_manager': case 'manager': return ['services:read', 'bookings:*', 'staff:read', 'reports:read', 'customers:*', 'schedule:*', 'checkin:*', 'inbox:*', 'clinical:*'];
     // Front desk: as staff, plus the Inbox (THE-18).
     case 'reception': return ['bookings:read', 'bookings:update', 'customers:read', 'schedule:read', 'checkin:*', 'inbox:*'];

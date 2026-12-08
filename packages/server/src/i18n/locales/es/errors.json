@@ -1683,5 +1683,19 @@
   "modules.businessNotFound": "Negocio no encontrado",
   "modules.notGivenToOrganisation": "{{module}} no está disponible para esta organización",
   "modules.notGivenToBusiness": "{{module}} no está disponible para este negocio",
-  "auth.tenantHasNoCustomerRole": "La organización {{tenantId}} no tiene el rol Cliente"
+  "auth.tenantHasNoCustomerRole": "La organización {{tenantId}} no tiene el rol Cliente",
+  "messaging.businessNotFound": "Negocio no encontrado",
+  "messaging.businessIdRequired": "Falta business_id",
+  "messaging.providerRequired": "Elige cómo se envía el correo (provider: smtp o daystream)",
+  "messaging.onlyDayStreamProvides": "Solo DayStream puede ofrecer su servidor de correo a un negocio",
+  "messaging.hostPortRequired": "Indica el servidor SMTP y su puerto",
+  "messaging.fromInvalid": "Enviar desde debe ser una dirección de correo, como noticias@tunegocio.com (el nombre del negocio va en Nombre del remitente)",
+  "messaging.replyToInvalid": "La dirección de respuesta no es un correo válido",
+  "messaging.passwordRequired": "Indica la contraseña SMTP",
+  "messaging.testAddressRequired": "Indica un correo al que enviar la prueba",
+  "messaging.testFailed": "No se envió el correo de prueba: {{error}}",
+  "messaging.noEmailConnection": "Este negocio no tiene conexión de correo: configúrala en Configuración > Integraciones",
+  "messaging.linkInvalid": "Este enlace no es válido",
+  "messaging.pageFailed": "Algo salió mal: inténtalo de nuevo",
+  "messaging.keyMissing": "El servidor no tiene una clave de cifrado configurada"
 }

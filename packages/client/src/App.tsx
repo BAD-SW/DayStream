@@ -78,13 +78,11 @@ import { CustomerEvents } from './pages/CustomerEvents';
 import { CustomerEventDetail } from './pages/CustomerEventDetail';
 import { useContextManager } from './context/ContextManager';
 import { EventPage } from './pages/EventPage';
-import { Marketing } from './pages/Marketing';
+import { Campaigns } from './pages/Campaigns';
+import { CampaignPreferences } from './pages/CampaignPreferences';
+import { PeopleLeads } from './pages/PeopleLeads';
 import { Inbox } from './pages/Inbox';
 import { CustomerMessages } from './pages/CustomerMessages';
-import { CampaignCreate } from './pages/CampaignCreate';
-import { CampaignDetail } from './pages/CampaignDetail';
-import { SequenceCreate } from './pages/SequenceCreate';
-import { SequenceDetail } from './pages/SequenceDetail';
 import { Reports } from './pages/Reports';
 import { ReportView } from './pages/ReportView';
 import { ReportRunner } from './pages/reports/ReportRunner';
@@ -127,6 +125,8 @@ export function App() {
         <Route path="/check-in/:code" element={<PhoneCheckIn />} />
       {/* Accept a waiting-list offer from its personal link: no login (spec 51, gap 6, part 5b-2). */}
       <Route path="/event-offer/:code" element={<EventOffer />} />
+        {/* A customer's campaign preferences, from an unsubscribe link (Phase 43): no login. */}
+        <Route path="/preferences/:token" element={<CampaignPreferences />} />
 
         {/* Embeddable booking widget (spec 38) — standalone, no admin chrome, no auth gate */}
         <Route path="/booking-widget" element={<BookingWidget />} />
@@ -143,6 +143,7 @@ export function App() {
         {/* Data migration moved under Business Setup (spec 50). Keep the old path working. */}
         <Route path="/customers/import" element={<Navigate to="/business?tab=migration" replace />} />
         <Route path="/customers/segments" element={<ProtectedRoute><Segments /></ProtectedRoute>} />
+        <Route path="/customers/leads" element={<ProtectedRoute><PeopleLeads /></ProtectedRoute>} />
         <Route path="/customers/:id" element={<ProtectedRoute><CustomerDetail /></ProtectedRoute>} />
 
         {/* Offerings (Phase 28) */}
@@ -224,14 +225,12 @@ export function App() {
         <Route path="/events/:id" element={<ProtectedRoute><ForPersona customer={<CustomerEventDetail />} staff={<ToEventWindow />} /></ProtectedRoute>} />
 
 
-        {/* Marketing */}
-        <Route path="/marketing" element={<ProtectedRoute><Marketing /></ProtectedRoute>} />
+        {/* Campaigns (Phase 43; Marketing renamed). Old addresses lead there; Leads moved to People. */}
+        <Route path="/campaigns" element={<ProtectedRoute><Campaigns /></ProtectedRoute>} />
+        <Route path="/marketing" element={<Navigate to="/campaigns" replace />} />
+        <Route path="/marketing/*" element={<Navigate to="/campaigns" replace />} />
         <Route path="/inbox" element={<ProtectedRoute><Inbox /></ProtectedRoute>} />
         <Route path="/messages" element={<ProtectedRoute><CustomerMessages /></ProtectedRoute>} />
-        <Route path="/marketing/campaigns/new" element={<ProtectedRoute><CampaignCreate /></ProtectedRoute>} />
-        <Route path="/marketing/campaigns/:id" element={<ProtectedRoute><CampaignDetail /></ProtectedRoute>} />
-        <Route path="/marketing/sequences/new" element={<ProtectedRoute><SequenceCreate /></ProtectedRoute>} />
-        <Route path="/marketing/sequences/:id" element={<ProtectedRoute><SequenceDetail /></ProtectedRoute>} />
 
         {/* Reports */}
         <Route path="/reports" element={<ProtectedRoute><Reports /></ProtectedRoute>} />

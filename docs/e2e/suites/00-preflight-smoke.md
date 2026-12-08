@@ -79,7 +79,7 @@ Smoke scripts do not create data. A smoke screen "opens cleanly" when: the page 
 
 ### SMK-04 · Business day-to-day screens open
 `P0` `smoke` · As: owner · Status: Verified
-1. Open in turn: `/customers`, `/bookings`, `/bookings/calendar`, `/schedule`, `/clock`, `/clock/admin`, `/clock/mine`, `/offers`, `/business`, `/accounting`, `/payroll`, `/reports`, `/marketing`, `/cms`, `/settings`.
+1. Open in turn: `/customers`, `/bookings`, `/bookings/calendar`, `/schedule`, `/clock`, `/clock/admin`, `/clock/mine`, `/offers`, `/business`, `/accounting`, `/payroll`, `/reports`, `/campaigns`, `/cms`, `/settings`.
 **Expect:** each opens cleanly with the active business shown in the header; Customers, Offerings and the calendar show seeded data.
 
 ### SMK-05 · Business secondary screens open

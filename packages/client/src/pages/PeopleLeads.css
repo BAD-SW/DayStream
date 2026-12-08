@@ -1,0 +1,4 @@
+/* People > Leads (Phase 43) */
+.pl-page { padding: var(--space-lg); }
+.pl-back { background: none; border: none; color: var(--color-text-secondary); cursor: pointer; font-size: var(--font-size-sm); padding: 0; margin-bottom: var(--space-sm); font-family: var(--font-family); }
+.pl-back:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }

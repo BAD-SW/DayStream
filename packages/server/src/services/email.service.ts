@@ -138,6 +138,8 @@ export interface EmailOptions {
   replyTo?: string;
   /** Optional file attachments, e.g. a completed form as a PDF. */
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
+  /** Extra headers, e.g. List-Unsubscribe on a campaign email (Phase 43). */
+  headers?: Record<string, string>;
 }
 
 /**
@@ -171,6 +173,7 @@ export async function sendEmail(options: EmailOptions): Promise<{ messageId: str
     html: options.html,
     ...(options.replyTo ? { replyTo: options.replyTo } : {}),
     ...(options.attachments?.length ? { attachments: options.attachments } : {}),
+    ...(options.headers ? { headers: options.headers } : {}),
   });
 
   const previewUrl = nodemailer.getTestMessageUrl(info) || undefined;
