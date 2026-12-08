@@ -12,6 +12,7 @@ import { useBusinessLanguages } from '../context/useBusinessLanguages';
 import { errorText } from '../components/events/eventHelpers';
 import { CriterionEditor } from '../components/campaigns/CriterionEditor';
 import { AudienceSentence } from '../components/campaigns/AudienceSentence';
+import { CampaignWhat } from '../components/campaigns/CampaignWhat';
 import { describeCriterion } from '../components/campaigns/criteriaText';
 import * as api from '../api/campaigns';
 import type { Campaign, AudienceSummary, CustomerHit } from '../api/campaigns';
@@ -23,8 +24,8 @@ import '../components/campaigns/CampaignTemplates.css';
  * (part 4b), What and When (parts 4c and 5) come next.
  */
 
-interface Form { name: string; criteria: Criterion[]; channels: CampaignChannel[]; default_channel: CampaignChannel }
-const formOf = (c: Campaign): Form => ({ name: c.name, criteria: c.audience_criteria, channels: c.channels, default_channel: c.default_channel });
+interface Form { name: string; criteria: Criterion[]; channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null }
+const formOf = (c: Campaign): Form => ({ name: c.name, criteria: c.audience_criteria, channels: c.channels, default_channel: c.default_channel, template_id: c.template_id, about: c.about });
 const personName = (r: { first_name: string | null; last_name: string | null }) => [r.first_name, r.last_name].filter(Boolean).join(' ') || '—';
 const PAGE = 50;
 
@@ -159,6 +160,7 @@ export function CampaignEditor() {
         <h2 id="cmp-who" className="cte-card-title">{t('who.title')}</h2>
         <AudienceSentence businessId={businessId} campaignId={id} initialSentence={campaign.audience_prompt ?? ''} initialExchange={campaign.audience_exchange ?? []}
           channels={form.channels} onCriteria={setCriteria}
+          onTopic={(topic) => setForm((f) => (f && !(f.about ?? '').trim() ? { ...f, about: topic } : f))}
           onChannel={(ch) => setForm({ ...form, channels: CAMPAIGN_CHANNELS.filter((x) => x === ch || form.channels.includes(x)), default_channel: ch })} />
         <p className="cte-muted">{t('who.intro')}</p>
         <div className="cmp-pills" role="list" aria-label={t('who.criteria')}>
@@ -251,6 +253,10 @@ export function CampaignEditor() {
           )}
         </div>
       </section>
+
+      <CampaignWhat businessId={businessId} campaignId={id} templateId={form.template_id} about={form.about ?? ''} channels={form.channels} languages={languages}
+        dirty={dirty} onTemplate={(tid) => setForm({ ...form, template_id: tid })} onAbout={(a) => setForm({ ...form, about: a })}
+        onSavedDrafts={(tid) => { setCampaign((c) => (c ? { ...c, template_id: tid, about: form.about } : c)); setForm((f) => (f ? { ...f, template_id: tid } : f)); }} />
 
       {/* How */}
       <section className="cte-card" aria-labelledby="cmp-how">

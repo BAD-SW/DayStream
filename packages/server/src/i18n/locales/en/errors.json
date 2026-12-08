@@ -1733,10 +1733,10 @@
   "campaigns.memberKindInvalid": "Choose to add the customer, remove them, or put them back",
   "campaigns.lookupInvalid": "Unknown list",
   "campaigns.failed": "Something went wrong with the campaign: please try again",
-  "llm.dailyLimit": "Your business has used its {{limit}} language model requests for today. Add the criteria by hand, or try again tomorrow.",
+  "llm.dailyLimit": "Your business has used its {{limit}} language model requests for today. Try again tomorrow, or do this by hand.",
   "llm.tooLong": "The description is too long. Make it shorter.",
-  "llm.notConfigured": "The language model is not set up yet. Add the criteria by hand.",
-  "llm.unavailable": "The language model could not answer just now. Try again in a minute, or add the criteria by hand.",
+  "llm.notConfigured": "The language model is not set up yet. Do this by hand for now.",
+  "llm.unavailable": "The language model could not answer just now. Please try again in a minute.",
   "llm.sentenceRequired": "Describe who should receive the campaign",
   "llm.whichOne": "Which of these do you mean by \"{{name}}\" ({{what}})?",
   "llm.notFound": "No {{what}} called \"{{name}}\" was found. Which one do you mean?",
@@ -1749,5 +1749,8 @@
   "llm.lookup.membership_plans": "membership plan",
   "llm.lookup.packages": "package",
   "llm.lookup.events": "event",
-  "llm.lookup.event_categories": "event category"
+  "llm.lookup.event_categories": "event category",
+  "campaigns.aboutRequired": "Say what the campaign is about, for example \"20% off any massage until Friday\"",
+  "campaigns.noDrafts": "There is no draft to save",
+  "campaigns.templateInvalid": "Choose one of your campaign templates"
 }

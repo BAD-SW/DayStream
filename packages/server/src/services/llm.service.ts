@@ -80,7 +80,7 @@ async function countFailure(businessId: string): Promise<void> {
 
 // ── The providers ────────────────────────────────────────────────────────────────────────────────────────
 
-export interface JsonRequest { system: string; user: string }
+export interface JsonRequest { system: string; user: string; /** Longest answer, in tokens (default 1500, at most 4000). */ maxTokens?: number; /** 0 (default) for criteria; a little more for writing. */ temperature?: number }
 export interface JsonAnswer { json: unknown; provider: LlmProvider; model: string }
 
 async function post(url: string, headers: Record<string, string>, body: unknown): Promise<unknown> {
@@ -98,6 +98,8 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
   } finally { clearTimeout(timer); }
 }
 
+const outputTokens = (r: JsonRequest) => Math.min(4000, Math.max(100, Math.trunc(r.maxTokens ?? MAX_OUTPUT_TOKENS)));
+
 /** The answer's text as JSON (a model may wrap it in a code fence). */
 function parseJson(text: string): unknown {
   const t = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
@@ -106,7 +108,7 @@ function parseJson(text: string): unknown {
 
 async function askGroq(model: string, r: JsonRequest): Promise<unknown> {
   const data = await post('https://api.groq.com/openai/v1/chat/completions', { Authorization: `Bearer ${process.env.GROQ_API_KEY}` }, {
-    model, temperature: 0, max_completion_tokens: MAX_OUTPUT_TOKENS, response_format: { type: 'json_object' },
+    model, temperature: r.temperature ?? 0, max_completion_tokens: outputTokens(r), response_format: { type: 'json_object' },
     messages: [{ role: 'system', content: r.system }, { role: 'user', content: r.user }],
   }) as { choices?: Array<{ message?: { content?: string } }> };
   return parseJson(data.choices?.[0]?.message?.content ?? '');
@@ -116,7 +118,7 @@ async function askGoogle(model: string, r: JsonRequest): Promise<unknown> {
   const data = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, { 'x-goog-api-key': String(process.env.GOOGLE_AI_API_KEY) }, {
     systemInstruction: { parts: [{ text: r.system }] },
     contents: [{ role: 'user', parts: [{ text: r.user }] }],
-    generationConfig: { temperature: 0, maxOutputTokens: MAX_OUTPUT_TOKENS, responseMimeType: 'application/json' },
+    generationConfig: { temperature: r.temperature ?? 0, maxOutputTokens: outputTokens(r), responseMimeType: 'application/json' },
   }) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
   return parseJson((data.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join(''));
 }

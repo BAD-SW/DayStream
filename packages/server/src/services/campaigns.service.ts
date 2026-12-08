@@ -21,7 +21,7 @@ export interface Campaign {
   id: string; name: string; status: CampaignStatus;
   audience_prompt: string | null; audience_exchange: Array<{ question: string; choices: string[]; answer: string | null }>;
   audience_criteria: Criterion[]; has_query: boolean;
-  channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null;
+  channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null;
   created_at: string; updated_at: string;
   members: Array<{ customer_id: string; kind: 'included' | 'excluded'; first_name: string | null; last_name: string | null; email: string | null }>;
 }
@@ -46,7 +46,7 @@ export async function listCampaigns(businessId: string, archived: boolean): Prom
 export async function getCampaign(businessId: string, id: string): Promise<Campaign> {
   const { rows } = await adminPool.query<Omit<Campaign, 'members' | 'audience_criteria'> & { audience_criteria: Criterion[] | null }>(
     `SELECT id, name, status, audience_prompt, audience_exchange, audience_criteria, (audience_query IS NOT NULL) AS has_query,
-            channels, default_channel, template_id, created_at, updated_at
+            channels, default_channel, template_id, about, created_at, updated_at
        FROM cmp_campaigns WHERE id = $1 AND business_id = $2`, [id, businessId]);
   if (!rows[0]) throw notFound();
   const { rows: members } = await adminPool.query<Campaign['members'][number]>(
@@ -76,7 +76,7 @@ export function channelsOf(channelsIn: unknown, defaultIn: unknown): { channels:
   return { channels, defaultChannel };
 }
 
-export interface CampaignInput { name?: unknown; criteria?: unknown; channels?: unknown; default_channel?: unknown }
+export interface CampaignInput { name?: unknown; criteria?: unknown; channels?: unknown; default_channel?: unknown; template_id?: unknown; about?: unknown }
 
 /** Save the name, the Who and the How. The query is built from the criteria here and stored (design 2.1). */
 export async function updateCampaign(businessId: string, id: string, input: CampaignInput, actorId: string): Promise<Campaign> {
@@ -86,6 +86,16 @@ export async function updateCampaign(businessId: string, id: string, input: Camp
   const name = typeof input.name === 'string' ? input.name.trim().slice(0, 200) : current.name;
   if (!name) throw new CampaignError(msg('errors:campaigns.nameRequired'));
   const { channels, defaultChannel } = channelsOf(input.channels ?? current.channels, input.default_channel ?? current.default_channel);
+  // The template (What): one of the business's active templates, or none.
+  let templateId = current.template_id;
+  if (input.template_id !== undefined) {
+    templateId = typeof input.template_id === 'string' && input.template_id ? input.template_id : null;
+    if (templateId) {
+      const { rows } = await adminPool.query(`SELECT 1 FROM cmp_templates WHERE id = $1 AND business_id = $2 AND status = 'active'`, [templateId, businessId]);
+      if (!rows[0]) throw new CampaignError(msg('errors:campaigns.templateInvalid'));
+    }
+  }
+  const about = input.about === undefined ? current.about : (typeof input.about === 'string' ? input.about.trim().slice(0, 500) || null : null);
   let criteria = current.audience_criteria;
   let query: AudienceQuery | null = null;
   if (input.criteria !== undefined) {
@@ -93,11 +103,11 @@ export async function updateCampaign(businessId: string, id: string, input: Camp
     catch (err) { if (err instanceof AudienceError) throw new CampaignError(msg('errors:campaigns.criteriaInvalid'), 400, 'VALIDATION_ERROR', err.problems); throw err; }
   }
   await adminPool.query(
-    `UPDATE cmp_campaigns SET name = $3, channels = $4, default_channel = $5,
+    `UPDATE cmp_campaigns SET name = $3, channels = $4, default_channel = $5, template_id = $9, about = $10,
             audience_criteria = CASE WHEN $6::boolean THEN $7::jsonb ELSE audience_criteria END,
             audience_query = CASE WHEN $6::boolean THEN $8::jsonb ELSE audience_query END, updated_at = NOW()
       WHERE id = $1 AND business_id = $2`,
-    [id, businessId, name, channels, defaultChannel, query !== null, JSON.stringify(criteria), query ? JSON.stringify(query) : null]);
+    [id, businessId, name, channels, defaultChannel, query !== null, JSON.stringify(criteria), query ? JSON.stringify(query) : null, templateId, about]);
   await logAudit({ tenantId, userId: actorId, action: 'campaign.updated', resourceType: 'campaign', resourceId: id, details: { businessId, criteria: criteria.length, channels } });
   return getCampaign(businessId, id);
 }

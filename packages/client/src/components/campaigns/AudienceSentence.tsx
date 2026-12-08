@@ -13,11 +13,13 @@ import type { ExchangeTurn, InterpretResult } from '../../api/campaigns';
  * question with suggested choices, answered by choosing or typing, until nothing is asked. The business then checks
  * the pills, the count and the list, and saves.
  */
-export function AudienceSentence({ businessId, campaignId, initialSentence, initialExchange, channels, onCriteria, onChannel }: {
+export function AudienceSentence({ businessId, campaignId, initialSentence, initialExchange, channels, onCriteria, onChannel, onTopic }: {
   businessId: string; campaignId: string; initialSentence: string; initialExchange: ExchangeTurn[];
   channels: CampaignChannel[];
   onCriteria: (criteria: Criterion[]) => void;
   onChannel: (channel: CampaignChannel) => void;
+  /** What the sentence says the campaign is about: it starts the What's line when that is empty (design 4.4). */
+  onTopic?: (topic: string) => void;
 }) {
   const { t } = useTranslation('campaigns');
   const [sentence, setSentence] = useState(initialSentence);
@@ -42,6 +44,7 @@ export function AudienceSentence({ businessId, campaignId, initialSentence, init
       setOpenFrom(answered.length);
       setDrafts({});
       onCriteria(r.criteria);
+      if (r.topic) onTopic?.(r.topic);
     } catch (err: unknown) { setProblem(errorText(err, t('sentence.failed'))); }
     finally { setBusy(false); }
   };

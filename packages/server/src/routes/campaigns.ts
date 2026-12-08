@@ -8,6 +8,8 @@ import { CampaignError } from '../services/campaigns.service';
 import { msg } from '../i18n';
 import { interpretAudience, InterpretError } from '../services/campaign-interpret.service';
 import { LlmError } from '../services/llm.service';
+import { draftMessages, saveDrafts } from '../services/campaign-draft.service';
+import { CampaignTemplateError } from '../services/campaign-templates.service';
 
 /** Campaigns (Phase 43 part 4a; design 8): the list, a campaign's Who and How, and the audience preview. */
 export const campaignsRouter = Router();
@@ -67,6 +69,7 @@ campaignsRouter.put('/:id', requirePermission('campaigns:*'), async (req: Reques
   try {
     success(res, await campaigns.updateCampaign(businessId, id, {
       name: req.body?.name, criteria: req.body?.criteria, channels: req.body?.channels, default_channel: req.body?.default_channel,
+      template_id: req.body?.template_id, about: req.body?.about,
     }, actor(req)));
   } catch (err) { fail(res, err, 'Update campaign'); }
 });
@@ -103,6 +106,28 @@ campaignsRouter.post('/:id/audience/interpret', requirePermission('campaigns:*')
   } catch (err) {
     if (err instanceof LlmError || err instanceof InterpretError) { error(res, err.message, err.code, err.status); return; }
     fail(res, err, 'Interpret audience');
+  }
+});
+
+/** Draft it for me (design 4.4): a subject and body per channel and language from the "about" line. */
+campaignsRouter.post('/:id/draft', requirePermission('campaigns:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  try { success(res, await draftMessages(businessId, id, { about: req.body?.about, change: req.body?.change, previous: req.body?.previous, language: req.body?.language })); }
+  catch (err) {
+    if (err instanceof LlmError) { error(res, err.message, err.code, err.status); return; }
+    fail(res, err, 'Draft campaign messages');
+  }
+});
+
+/** Save drafts as the versions of the campaign's template (created when the campaign has none). */
+campaignsRouter.post('/:id/draft/save', requirePermission('campaigns:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  try { success(res, await saveDrafts(businessId, id, req.body?.drafts, req.body?.replace === true, actor(req))); }
+  catch (err) {
+    if (err instanceof CampaignTemplateError) { error(res, err.message, err.code, err.status); return; }
+    fail(res, err, 'Save campaign drafts');
   }
 });
 

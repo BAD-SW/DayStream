@@ -1733,10 +1733,10 @@
   "campaigns.memberKindInvalid": "Elige añadir al cliente, quitarlo o devolverlo a los criterios",
   "campaigns.lookupInvalid": "Lista desconocida",
   "campaigns.failed": "Algo salió mal con la campaña: inténtalo de nuevo",
-  "llm.dailyLimit": "Tu negocio ya ha usado sus {{limit}} consultas al modelo de lenguaje de hoy. Añade los criterios a mano o vuelve a intentarlo mañana.",
+  "llm.dailyLimit": "Tu negocio ya ha usado sus {{limit}} consultas al modelo de lenguaje de hoy. Vuelve a intentarlo mañana o hazlo a mano.",
   "llm.tooLong": "La descripción es demasiado larga. Hazla más corta.",
-  "llm.notConfigured": "El modelo de lenguaje todavía no está configurado. Añade los criterios a mano.",
-  "llm.unavailable": "El modelo de lenguaje no ha podido responder ahora. Inténtalo dentro de un minuto o añade los criterios a mano.",
+  "llm.notConfigured": "El modelo de lenguaje todavía no está configurado. Por ahora, hazlo a mano.",
+  "llm.unavailable": "El modelo de lenguaje no ha podido responder ahora. Inténtalo de nuevo dentro de un minuto.",
   "llm.sentenceRequired": "Describe quién debe recibir la campaña",
   "llm.whichOne": "¿Cuál de estos quieres decir con «{{name}}» ({{what}})?",
   "llm.notFound": "No se encontró ningún {{what}} llamado «{{name}}». ¿Cuál quieres decir?",
@@ -1749,5 +1749,8 @@
   "llm.lookup.membership_plans": "plan de membresía",
   "llm.lookup.packages": "bono",
   "llm.lookup.events": "evento",
-  "llm.lookup.event_categories": "categoría de eventos"
+  "llm.lookup.event_categories": "categoría de eventos",
+  "campaigns.aboutRequired": "Di de qué trata la campaña, por ejemplo «20 % de descuento en cualquier masaje hasta el viernes»",
+  "campaigns.noDrafts": "No hay ningún borrador que guardar",
+  "campaigns.templateInvalid": "Elige una de tus plantillas de campaña"
 }

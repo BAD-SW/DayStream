@@ -8,7 +8,7 @@ export interface CampaignMember { customer_id: string; kind: 'included' | 'exclu
 export interface Campaign {
   id: string; name: string; status: CampaignStatus;
   audience_prompt: string | null; audience_exchange: ExchangeTurn[]; audience_criteria: Criterion[]; has_query: boolean;
-  channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null;
+  channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null;
   created_at: string; updated_at: string; members: CampaignMember[];
 }
 export interface ExchangeTurn { question: string; choices: string[]; answer: string | null }
@@ -39,7 +39,7 @@ export async function createCampaign(businessId: string, name: string): Promise<
 export async function getCampaign(businessId: string, id: string): Promise<Campaign> {
   const res = await apiClient.get(`${base}/${id}`, scope(businessId)); return res.data.data;
 }
-export async function updateCampaign(businessId: string, id: string, input: { name: string; criteria: Criterion[]; channels: CampaignChannel[]; default_channel: CampaignChannel }): Promise<Campaign> {
+export async function updateCampaign(businessId: string, id: string, input: { name: string; criteria: Criterion[]; channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null }): Promise<Campaign> {
   const res = await apiClient.put(`${base}/${id}`, input, scope(businessId)); return res.data.data;
 }
 export async function setCampaignArchived(businessId: string, id: string, archived: boolean): Promise<Campaign> {
@@ -53,6 +53,14 @@ export async function previewAudience(businessId: string, id: string, input: {
 /** The sentence and the answers so far, to criteria and questions (the language model; design 2.1b). */
 export async function interpretAudience(businessId: string, id: string, input: { sentence: string; exchange: ExchangeTurn[]; language: string }): Promise<InterpretResult> {
   const res = await apiClient.post(`${base}/${id}/audience/interpret`, input, scope(businessId)); return res.data.data;
+}
+export interface Draft { channel: CampaignChannel; language: string; subject: string | null; body: string }
+/** Draft it for me (design 4.4): a subject and body per channel and language; change asks for a new version of previous. */
+export async function draftMessages(businessId: string, id: string, input: { about: string; language: string; change?: string; previous?: Draft[] }): Promise<{ drafts: Draft[]; provider: string }> {
+  const res = await apiClient.post(`${base}/${id}/draft`, input, scope(businessId)); return res.data.data;
+}
+export async function saveDrafts(businessId: string, id: string, drafts: Draft[], replace: boolean): Promise<{ campaign: Campaign; template_id: string; saved: number; kept: number }> {
+  const res = await apiClient.post(`${base}/${id}/draft/save`, { drafts, replace }, scope(businessId)); return res.data.data;
 }
 export async function setMember(businessId: string, id: string, customerId: string, kind: 'included' | 'excluded' | null): Promise<Campaign> {
   const res = await apiClient.put(`${base}/${id}/members/${customerId}`, { kind }, scope(businessId)); return res.data.data;

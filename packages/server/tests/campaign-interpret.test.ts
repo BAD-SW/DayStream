@@ -181,6 +181,62 @@ describe('Campaign audience from a sentence (Phase 43, part 4b)', () => {
     process.env.GROQ_API_KEY = 'test-groq-key'; process.env.GOOGLE_AI_API_KEY = 'test-google-key';
   });
 
+  it('drafts a message per channel from the "about" line, cleaned to each channel\'s rules, and changes it on request', async () => {
+    const d = (body: unknown) => request('POST', `/api/v1/campaigns/${CAMPAIGN}/draft?business_id=${BIZ}`, body, OWNER);
+    expect((await d({ about: '  ' })).statusCode).toBe(400);
+    await request('PUT', `/api/v1/campaigns/${CAMPAIGN}?business_id=${BIZ}`, { channels: ['email', 'sms'], default_channel: 'email' }, OWNER);
+    groqReply = groqJson({ drafts: [
+      { channel: 'email', subject: 'A treat for you, {{customer_first_name}}', paragraphs: ['Hi {{customer_first_name}}, 20% off any massage until Friday.', '- Any massage\n- Until Friday', '<script>x()</script> {{secret_token}} {{business_name}}'] },
+      { channel: 'sms', subject: 'ignored', body: '<b>Hi {{customer_first_name}}</b>, 20% off any massage until Friday. {{business_name}}' },
+      { channel: 'post', body: '<p>not asked for</p>' },
+    ] });
+    const r = await d({ about: '20% off any massage until Friday' });
+    expect(r.statusCode).toBe(200);
+    const drafts = r.body.data.drafts as Array<{ channel: string; language: string; subject: string | null; body: string }>;
+    expect(drafts.map((x) => `${x.channel}:${x.language}`)).toEqual(['email:en', 'sms:en']);
+    expect(drafts[0].subject).toBe('A treat for you, {{customer_first_name}}');
+    // The model writes plain paragraphs; DayStream builds the HTML, so anything it writes is only text.
+    expect(drafts[0].body).toContain('<p>Hi {{customer_first_name}}, 20% off any massage until Friday.</p><ul><li>Any massage</li><li>Until Friday</li></ul>');
+    expect(drafts[0].body).not.toMatch(/<script|secret_token/);
+    expect(drafts[0].body).toContain('{{business_name}}');
+    expect(drafts[1]).toMatchObject({ subject: null, body: 'Hi {{customer_first_name}}, 20% off any massage until Friday. {{business_name}}' });
+    // The model is told the brief, the business and its services; never customer data.
+    const sent = JSON.parse(JSON.parse(calls[0].body).messages[1].content);
+    expect(sent).toMatchObject({ brief: '20% off any massage until Friday', business: 'Llm Biz' });
+    expect(sent.business_services).toContain('Hot Stone Massage');
+    expect(calls[0].body).not.toContain('secret.person@example.test');
+    expect((await adminPool.query(`SELECT about FROM cmp_campaigns WHERE id = $1`, [CAMPAIGN])).rows[0].about).toBe('20% off any massage until Friday');
+    // A change request sends the previous drafts with the change.
+    groqReply = groqJson({ drafts: [{ channel: 'email', subject: 'Shorter', paragraphs: ['Short.'] }, { channel: 'sms', body: 'Short.' }] });
+    await d({ about: '20% off any massage until Friday', change: 'make it shorter', previous: drafts });
+    const again = JSON.parse(JSON.parse(calls[1].body).messages[1].content);
+    expect(again.change_requested).toBe('make it shorter');
+    expect(again.previous_drafts).toHaveLength(2);
+    expect(again.previous_drafts[0].paragraphs[0]).toBe('Hi {{customer_first_name}}, 20% off any massage until Friday.');
+  });
+
+  it('saves drafts into the campaign\'s template (a new one when it has none), replacing versions only when asked', async () => {
+    const save = (drafts: unknown, replace: boolean) => request('POST', `/api/v1/campaigns/${CAMPAIGN}/draft/save?business_id=${BIZ}`, { drafts, replace }, OWNER);
+    expect((await save([], false)).statusCode).toBe(400);
+    const first = await save([{ channel: 'email', language: 'en', subject: 'Hello', body: '<p>Hello {{customer_first_name}}</p>' }, { channel: 'sms', language: 'en', subject: null, body: 'Hello' }], false);
+    expect(first.statusCode).toBe(200);
+    expect(first.body.data).toMatchObject({ saved: 2, kept: 0 });
+    const templateId = first.body.data.template_id as string;
+    expect(first.body.data.campaign.template_id).toBe(templateId);
+    const tpl = await request('GET', `/api/v1/campaign-templates/${templateId}?business_id=${BIZ}`, undefined, OWNER);
+    expect(tpl.body.data.name).toBe('Sentence test');
+    expect(tpl.body.data.versions).toHaveLength(2);
+    const keep = await save([{ channel: 'email', language: 'en', subject: 'Other', body: '<p>Other</p>' }], false);
+    expect(keep.body.data).toMatchObject({ saved: 0, kept: 1, template_id: templateId });
+    const replaced = await save([{ channel: 'email', language: 'en', subject: 'Other', body: '<p>Other</p>' }], true);
+    expect(replaced.body.data).toMatchObject({ saved: 1, kept: 0 });
+    const after = await request('GET', `/api/v1/campaign-templates/${templateId}?business_id=${BIZ}`, undefined, OWNER);
+    expect(after.body.data.versions.find((v: { channel: string }) => v.channel === 'email').subject).toBe('Other');
+    // A template of another business, or an archived one, cannot be chosen.
+    expect((await request('PUT', `/api/v1/campaigns/${CAMPAIGN}?business_id=${BIZ}`, { template_id: '00000000-0000-0000-0000-000000000123' }, OWNER)).statusCode).toBe(400);
+    await adminPool.query(`DELETE FROM cmp_templates WHERE business_id = $1`, [BIZ]);
+  });
+
   it('Configuration shows whether each key is set, never the key; only DayStream can change it', async () => {
     const view = await request('GET', '/api/v1/admin/system-config/language-model', undefined, SYSTEM);
     expect(view.body.data.keys).toEqual({ groq: true, google: true });
