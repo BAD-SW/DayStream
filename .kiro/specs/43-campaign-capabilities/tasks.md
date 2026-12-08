@@ -50,8 +50,20 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ Tests and live check with the owner (8 Dec 2026: a version on every channel, each previewed, and an email test sent)
 
 ## 4. Audience (Who)
-- [ ] The criteria catalog, the query builder with its guardrails, the preview with pills and counts by channel
-- [ ] The language model (switchable: GroqCloud, then Google AI Studio): interpreting the sentence, checking its answer, the exchange with the business (questions with choices, answers, pills at each step) until the audience is clear; the stored query re-used for runs; adding and removing single customers
+
+### 4.1 Campaigns and their audience, without the language model (4a)
+- [x] ✅ Campaigns tab: the list, New campaign, the campaign page with its name, Who and How, archive and restore
+- [x] ✅ The criteria catalog, the query builder with its guardrails, the stored query, the preview with pills and counts by channel and reasons left out
+- [x] ✅ Adding and removing single customers
+- [x] ✅ How: the channels used and the default channel
+- [x] ✅ Tests and live check with the owner (8 Dec 2026)
+
+### 4.2 The language model (4b)
+- [x] ✅ The language model (switchable: GroqCloud, then Google AI Studio; order and models in Configuration, keys in the environment; 100 requests a day per business): interpreting the sentence, checking its answer, the exchange with the business (questions with choices, answers, pills at each step) until the audience is clear; the stored query re-used for runs
+- [x] ✅ Criteria added from the live check: a detail missing or recorded; the card on a membership expiring or expired; parts no criterion can express shown once, not asked about
+- [x] ✅ Tests and live check with the owner (8 Dec 2026)
+
+### 4.3 Draft it for me (4c)
 - [ ] Draft it for me: the "What is this campaign about?" line (required only for a draft), a subject and body per channel and language, changes asked in the business's own words
 - [ ] Tests and live check with the owner
 

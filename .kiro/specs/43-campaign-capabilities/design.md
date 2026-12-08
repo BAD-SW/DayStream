@@ -77,33 +77,46 @@ The business and the language model talk until the audience is clear (owner, 7 D
 4. The business answers by choosing a suggestion or typing; the model is called again with the sentence, the exchange so far and the answer.
 5. Repeat until every part is matched and nothing is asked; then the count and the preview appear, and the business confirms. Only then is the query built and stored.
 
-- The model can only return criteria (from the catalog), questions and suggested choices; anything else in its answer is refused. It never sees customer data, only the sentence, the exchange and the catalog.
+- The model can only return criteria (from the catalog), questions and suggested choices, and the parts it cannot express (`unsupported`); anything else in its answer is refused.
+- It asks only when the answer would change the criteria: never to confirm what the business wrote, nor to suggest workarounds (such as creating tags). A part no criterion can express is returned as unsupported and shown once ("Not available as a criterion yet, so left out: ..."), not asked about again (owner, 8 Dec 2026, after "customers without a birth date" led to repeated questions). It never sees customer data, only the sentence, the exchange and the catalog.
 - The exchange (`audience_exchange`: each question, the choices offered and the answer) is kept with the campaign; changing the sentence later starts from it.
 - A long exchange is not cut off, but after a few rounds the screen also offers editing the pills directly.
 
 ### 2.1a The language model, switchable
 
-`llm.service.ts` with one interface (`toCriteria(sentence, exchange, catalog)` returning criteria and questions, `draftMessage(brief, channel, language)`) and a provider per adapter: **GroqCloud** first, **Google AI Studio** as the fallback when the first fails or times out (owner, 7 Dec 2026). The providers, their order, models and keys are platform settings (Configuration), so they can be changed without touching campaigns. Every answer is validated against the catalog's JSON Schema whichever provider gave it.
+`llm.service.ts` with one interface (`toCriteria(sentence, exchange, catalog)` returning criteria and questions, `draftMessage(brief, channel, language)`) and a provider per adapter: **GroqCloud** first, **Google AI Studio** as the fallback when the first fails or times out (owner, 7 Dec 2026). The providers, their order and models are platform settings (Configuration), so they can be changed without touching campaigns; the keys stay in the environment (`GROQ_API_KEY`, `GOOGLE_AI_API_KEY`), never in the database (owner, 8 Dec 2026). Starting models: Groq `openai/gpt-oss-120b` (a sentence in about a second, 8 Dec 2026), Google `gemini-flash-lite-latest` (`gemini-flash-latest` was overloaded or too slow on the free plan, and the 2.5 models are closed to new accounts), both on their free plans (no payment method, so nothing can be charged). Each business may make 100 language-model requests a day; each request and answer is capped in length, with a timeout. Every answer is validated against the catalog's JSON Schema whichever provider gave it.
 - The same sentence may also say the channel or topic ("send a WhatsApp message … about an upcoming event"): the model may return `channel` and `topic`, used to suggest the How and the first draft (section 4.4).
 
 ### 2.2 The criteria catalog (the go-live list, owner 7 Dec 2026; more fields are added later as needed)
 
 | Group | Criterion | Values |
 |---|---|---|
-| Profile | gender, age (range), birthday (today, this week, this month, in N days), language, customer since (before/after a date or N days), lifecycle stage, tags | from the customer record |
+| Profile | gender, age (range), birthday (today, this week, this month, in N days), language, customer since (before/after a date or N days), lifecycle stage, tags; a detail missing or recorded (date of birth, gender, email, phone, postal address; owner, 8 Dec 2026) | from the customer record |
 | Location | city, region / state / province, postcode (or prefix), country | from the customer's address |
 | Visits | last visit (more/less than N days ago, never), number of visits in a period, first visit (N days ago), a service or category booked, staff member seen, upcoming appointment (yes/no) | appointments |
 | Purchases | total spent (in a period), bought a product, service, category, gift card; last purchase (N days ago) | orders |
-| Memberships | has an active membership (any, a plan), membership ends or renews in N days, membership cancelled in a period | memberships |
+| Memberships | has an active membership (any, a plan), membership ends or renews in N days, membership cancelled in a period; the card an active membership is paid with expires in N days or has expired (owner, 8 Dec 2026; `pay_payment_methods.exp_month` and `exp_year`, valid to the end of the month, active cards only) | memberships |
 | Packages | has a package (any, a package), sessions left (=, ≤ N), package expires in N days | packages |
 | Events | registered for an event or category, attended, on a waiting list | events |
 | Location of service | visited a location of the business | appointments |
 
 "Western New York" style places: the model may return a list of regions or postcodes for a named area; the preview shows the list it chose so the owner can correct it. Only customers with an address can match a location criterion.
 
+The catalog is `packages/shared/src/campaigns/criteria.ts` (each criterion's fields and their types: a choice, choices, a number of days, an amount in cents, the business's own things by id, texts, languages) with `validateCriteria`, used by the screen, the server and, from part 4b, the language model's answer. The data each criterion reads (confirmed 8 Dec 2026):
+
+- Visits: `apt_bookings`, a visit being `completed` or `checked_in`; a service booked counts any booking not cancelled or a no-show; an upcoming appointment is `pending` or `confirmed` in the future. "Last visit more than N days ago" needs at least one visit (never-visited customers are "Never visited").
+- Purchases: `fin_orders` that are `completed`, `partially_refunded` or `refunded`, the amount spent being the total less refunds (items and tips), in cents; a purchase of an item counts only while not fully refunded.
+- Memberships: `mbr_enrollments` (`active`, `paused`, `cancelled`), its end or renewal being `current_period_end`. Packages: `pkg_purchases` that are `active` and not expired, sessions left being the session items less their redemptions. Events: `evt_registrations` (registered, attended: checked in or confirmed and over) and `evt_waitlist`.
+- Gender is free text in customer records: the usual spellings (F, female, woman, mujer; M, male, man, hombre) count as women or men; any other value as "other".
+- Birthdays and ages use the business's own day (its time zone).
+
 ### 2.3 The query builder
 
+`campaign-audience.service.ts`; campaigns and their preview in `campaigns.service.ts`, under `/api/v1/campaigns` (with `/audience/options` for the business's own names and `/audience/customers` to add someone by hand).
+
 - One SQL fragment per criterion, parameterised (no text from the model is put into SQL), combined with AND (OR within one criterion's values).
+- The stored query (`audience_query`) holds the SQL condition and its parameters (the business first, then its time zone); it is built when the campaign is saved, and the preview builds it from what is on screen, saved or not.
+- The preview gives the customers matched, those who would receive it by channel, and those left out with the reason: not agreed on that channel, no email or phone for it, an address marked undeliverable, no postal address (post), removed by hand. Post has no separate agreement: a postal address is needed.
 - Guardrails always added: `c.business_id = $business`, `c.status = 'active'`, and reachability and consent for the channel each customer would receive (section 5.1) through the existing contactability rules, with `purpose = 'marketing'`.
 - Consent is checked again for each customer at the moment their message is sent (requirement 7.1).
 
