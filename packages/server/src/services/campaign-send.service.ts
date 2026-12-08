@@ -1,7 +1,9 @@
 import { adminPool } from '../db/pool';
 import { campaignMailer } from './messaging-connections.service';
 import { preferenceUrl, oneClickUrl } from './campaign-preferences.service';
-import { msg, msgIn } from '../i18n';
+import { msg } from '../i18n';
+import { resolveBranding, campaignFooter, emailDocument } from './campaign-render.service';
+import type { Branding } from './campaign-render.service';
 
 /**
  * Sending one campaign delivery (Phase 43, part 2; design 5 and 6). Every campaign email carries an unsubscribe
@@ -13,14 +15,14 @@ export class CampaignSendError extends Error {
   constructor(message: string, public status = 400, public code = 'SEND_FAILED') { super(message); this.name = 'CampaignSendError'; }
 }
 
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
 export interface EmailDelivery {
   businessId: string;
   to: string;
   subject: string;
-  html: string;
-  text: string;
+  /** The message's body (filled and cleaned); the branded header and the unsubscribe footer are added here. */
+  bodyHtml: string;
+  /** The template's branding; the business's when not given. */
+  branding?: Branding;
   /** The customer it is for: their preference link goes in the footer. A test may have none. */
   customerId?: string | null;
   language?: string | null;
@@ -28,19 +30,6 @@ export interface EmailDelivery {
   runId?: string | null;
   isTest?: boolean;
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
-}
-
-/** The footer every campaign email ends with: why they get it, and how to stop. */
-function footer(business: string, language: string | null, link: string | null): { html: string; text: string } {
-  const why = msgIn(language, 'email:campaign.footerWhy', { business });
-  if (!link) {
-    return { html: `<hr style="border:none;border-top:1px solid #ddd;margin:24px 0 8px"><p style="font-size:12px;color:#777">${esc(why)}</p>`, text: `\n\n--\n${why}` };
-  }
-  const stop = msgIn(language, 'email:campaign.footerStop');
-  return {
-    html: `<hr style="border:none;border-top:1px solid #ddd;margin:24px 0 8px"><p style="font-size:12px;color:#777">${esc(why)} <a href="${esc(link)}">${esc(stop)}</a></p>`,
-    text: `\n\n--\n${why} ${stop}: ${link}`,
-  };
 }
 
 /** Send one campaign email and record it. Returns the delivery. */
@@ -51,7 +40,8 @@ export async function sendCampaignEmail(d: EmailDelivery): Promise<{ id: string;
   if (!mailer) throw new CampaignSendError(msg('errors:messaging.noEmailConnection'), 409, 'NO_CONNECTION');
   const language = d.language || biz[0].default_language || null;
   const link = d.customerId ? preferenceUrl(d.customerId) : null;
-  const foot = footer(biz[0].name, language, link);
+  const branding = d.branding ?? await resolveBranding(d.businessId, null);
+  const doc = emailDocument(branding, d.bodyHtml, campaignFooter(biz[0].name, language, link));
   const headers: Record<string, string> = {};
   if (d.customerId) {
     headers['List-Unsubscribe'] = `<${oneClickUrl(d.customerId, 'email')}>`;
@@ -63,7 +53,7 @@ export async function sendCampaignEmail(d: EmailDelivery): Promise<{ id: string;
     [biz[0].tenant_id, d.businessId, d.runId ?? null, d.campaignId ?? null, d.customerId ?? null, language, d.to, d.isTest === true]);
   const id = rows[0].id;
   try {
-    const out = await mailer.send({ to: d.to, subject: d.subject, html: `${d.html}${foot.html}`, text: `${d.text}${foot.text}`, headers, attachments: d.attachments });
+    const out = await mailer.send({ to: d.to, subject: d.subject, html: doc.html, text: doc.text, headers, attachments: d.attachments });
     await adminPool.query(`UPDATE cmp_deliveries SET status = 'sent', sent_at = NOW(), provider_message_id = $2 WHERE id = $1`, [id, out.messageId || null]);
     return { id, status: 'sent', error: null };
   } catch (err) {

@@ -68,5 +68,7 @@
   "campaign.footerWhy": "You are receiving this because you agreed to hear from {{business}}.",
   "campaign.footerStop": "Unsubscribe or change your preferences",
   "campaign.testSubject": "Test email from your campaign connection",
-  "campaign.testBody": "This is a test of the email connection your campaigns will be sent through. If you can read it, it works."
+  "campaign.testBody": "This is a test of the email connection your campaigns will be sent through. If you can read it, it works.",
+  "campaign.smsStop": "Reply STOP to stop",
+  "campaign.testPrefix": "[Test] {{subject}}"
 }

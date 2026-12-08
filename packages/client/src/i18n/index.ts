@@ -24,8 +24,8 @@ export const NAMESPACES = Object.keys(english);
 
 const loaded = new Set<string>([DEFAULT_LANGUAGE]);
 
-/** Load a language's files once, before it is shown. */
-async function loadLanguage(language: string): Promise<void> {
+/** Load a language's files once, before it is shown (also used to show sample text in another language). */
+export async function loadLanguage(language: string): Promise<void> {
   if (loaded.has(language)) return;
   const files = Object.entries(otherFiles).filter(([path]) => languageOf(path) === language);
   await Promise.all(files.map(async ([path, load]) => {

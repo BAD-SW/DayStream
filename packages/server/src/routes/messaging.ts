@@ -63,8 +63,7 @@ messagingRouter.post('/email/test', requirePermission('settings:*'), async (req:
     const out = await sendCampaignEmail({
       businessId, to, isTest: true,
       subject: msg('email:campaign.testSubject'),
-      html: `<p>${msg('email:campaign.testBody')}</p>`,
-      text: msg('email:campaign.testBody'),
+      bodyHtml: `<p>${msg('email:campaign.testBody')}</p>`,
     });
     await connections.recordTest(businessId, 'email', out.status === 'sent', out.error);
     if (out.status !== 'sent') { error(res, msg('errors:messaging.testFailed', { error: out.error ?? '' }), 'SEND_FAILED', 502); return; }

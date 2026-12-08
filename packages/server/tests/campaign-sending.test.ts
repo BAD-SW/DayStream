@@ -103,7 +103,7 @@ describe('Campaigns: email connection, sending and preferences (Phase 43, part 2
   it('a campaign email to a customer carries the unsubscribe link and the one-click headers', async () => {
     const { sendCampaignEmail } = await import('../src/services/campaign-send.service');
     sent.length = 0;
-    const out = await sendCampaignEmail({ businessId: BIZ, to: 'cmp-send-customer@example.test', customerId: CUSTOMER, subject: 'Spring news', html: '<p>Hello</p>', text: 'Hello' });
+    const out = await sendCampaignEmail({ businessId: BIZ, to: 'cmp-send-customer@example.test', customerId: CUSTOMER, subject: 'Spring news', bodyHtml: '<p>Hello</p>' });
     expect(out.status).toBe('sent');
     const token = preferenceToken(CUSTOMER);
     expect(sent[0].html).toContain(`/preferences/${token}`);

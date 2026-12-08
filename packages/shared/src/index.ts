@@ -73,6 +73,12 @@ export {
   DETAILS_TABLE_TOKEN,
 } from './documents/catalog';
 
+// Campaign templates (Phase 43)
+export {
+  CAMPAIGN_CHANNELS, isCampaignChannel, CAMPAIGN_PLACEHOLDERS, CAMPAIGN_PLACEHOLDER_TOKENS, CAMPAIGN_LINK_TOKENS,
+  CAMPAIGN_RULES, measureSms,
+} from './campaigns/catalog';
+export type { CampaignChannel, CampaignPlaceholder, CampaignPlaceholderGroup, SmsMeasure } from './campaigns/catalog';
 // Forms (spec 51)
 export {
   FORM_ITEM_TYPES,
