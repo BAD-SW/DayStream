@@ -8,8 +8,9 @@ import { PaymentProcessorsPanel } from './settings/PaymentProcessorsPanel';
 import { DocumentTemplatesSettings } from './settings/DocumentTemplatesSettings';
 import { apiClient } from '../api/client';
 import { PlatformModulesPanel } from '../components/modules/ModulesUI';
+import { LanguageModelPanel } from './settings/LanguageModelPanel';
 
-type Tab = 'settings' | 'feature-flags' | 'api-keys' | 'email' | 'storage' | 'notifications' | 'logs' | 'query-history' | 'payment-processors' | 'platform-billing' | 'default-theme' | 'templates';
+type Tab = 'settings' | 'feature-flags' | 'api-keys' | 'language-model' | 'email' | 'storage' | 'notifications' | 'logs' | 'query-history' | 'payment-processors' | 'platform-billing' | 'default-theme' | 'templates';
 
 export function AdminConfig() {
   const [activeTab, setActiveTab] = useState<Tab>('settings');
@@ -18,6 +19,7 @@ export function AdminConfig() {
     { key: 'settings', label: 'Settings' },
     { key: 'feature-flags', label: 'Feature Flags' },
     { key: 'api-keys', label: 'API Keys' },
+    { key: 'language-model', label: 'Language Model' },
     { key: 'email', label: 'Email Server' },
     { key: 'storage', label: 'Storage' },
     { key: 'notifications', label: 'Notifications' },
@@ -52,6 +54,7 @@ export function AdminConfig() {
       {activeTab === 'settings' && <><SettingsPanel /><ProspectSettingsPanel /></>}
       {activeTab === 'feature-flags' && <><PlatformModulesPanel /><FeatureFlagsPanel /></>}
       {activeTab === 'api-keys' && <ApiKeysPanel />}
+        {activeTab === 'language-model' && <LanguageModelPanel />}
       {activeTab === 'email' && <EmailServerPanel />}
       {activeTab === 'storage' && <StoragePanel />}
       {activeTab === 'notifications' && <NotificationsPanel />}

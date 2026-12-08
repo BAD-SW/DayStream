@@ -80,6 +80,7 @@ import { useContextManager } from './context/ContextManager';
 import { EventPage } from './pages/EventPage';
 import { Campaigns } from './pages/Campaigns';
 import { CampaignTemplateEditor } from './pages/CampaignTemplateEditor';
+import { CampaignEditor } from './pages/CampaignEditor';
 import { CampaignPreferences } from './pages/CampaignPreferences';
 import { PeopleLeads } from './pages/PeopleLeads';
 import { Inbox } from './pages/Inbox';
@@ -229,6 +230,7 @@ export function App() {
         {/* Campaigns (Phase 43; Marketing renamed). Old addresses lead there; Leads moved to People. */}
         <Route path="/campaigns" element={<ProtectedRoute><Campaigns /></ProtectedRoute>} />
         <Route path="/campaigns/templates/:id" element={<ProtectedRoute><CampaignTemplateEditor /></ProtectedRoute>} />
+        <Route path="/campaigns/:id" element={<ProtectedRoute><CampaignEditor /></ProtectedRoute>} />
         <Route path="/marketing" element={<Navigate to="/campaigns" replace />} />
         <Route path="/marketing/*" element={<Navigate to="/campaigns" replace />} />
         <Route path="/inbox" element={<ProtectedRoute><Inbox /></ProtectedRoute>} />

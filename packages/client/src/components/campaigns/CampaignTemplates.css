@@ -63,3 +63,36 @@
 .ctp-bubble { justify-self: start; max-width: 85%; padding: var(--space-sm) var(--space-md); border-radius: var(--radius-lg, 16px); background: var(--color-surface); border: 1px solid var(--color-border); color: var(--color-text); font-size: var(--font-size-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ctp-bubble-wa { background: var(--color-success-light, var(--color-surface)); }
 .ctp-media { max-width: 100%; border-radius: var(--radius-md); }
+
+/* A campaign's Who (Phase 43 part 4a) */
+.cte-stack { display: grid; gap: var(--space-md); }
+.cmp-pills { display: flex; flex-wrap: wrap; gap: var(--space-xs); align-items: center; }
+.cmp-pill { display: inline-flex; align-items: center; border: 1px solid var(--color-primary); border-radius: 999px; background: var(--color-surface); overflow: hidden; }
+.cmp-pill-text, .cmp-pill-remove { background: none; border: none; color: var(--color-text); font-family: var(--font-family); font-size: var(--font-size-sm); cursor: pointer; }
+.cmp-pill-text { padding: 4px 4px 4px 12px; }
+.cmp-pill-remove { padding: 4px 10px 4px 6px; color: var(--color-text-secondary); font-size: var(--font-size-base); line-height: 1; }
+.cmp-pill-text:focus-visible, .cmp-pill-remove:focus-visible, .cmp-tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+.cmp-pill-remove:hover { color: var(--color-error); }
+.cmp-summary { display: grid; gap: var(--space-xs); padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md); background: var(--color-background); }
+.cmp-count { margin: 0; font-size: var(--font-size-lg); font-weight: 600; color: var(--color-text); }
+.cmp-list { display: grid; gap: var(--space-sm); }
+.cmp-tab { padding: 6px 12px; border: none; border-bottom: 2px solid transparent; background: none; color: var(--color-text-secondary); cursor: pointer; font-family: var(--font-family); font-size: var(--font-size-sm); }
+.cmp-tab[aria-selected='true'] { color: var(--color-text); border-bottom-color: var(--color-primary); font-weight: 600; }
+.cmp-table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); color: var(--color-text); }
+.cmp-table th { text-align: left; font-weight: 600; color: var(--color-text-secondary); padding: 6px 8px; border-bottom: 1px solid var(--color-border); }
+.cmp-table td { padding: 6px 8px; border-bottom: 1px solid var(--color-border); vertical-align: top; }
+.cmp-actions { text-align: right; white-space: nowrap; }
+.cmp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 640px) {
+  .cmp-table thead { display: none; }
+  .cmp-table tr { display: grid; padding: 6px 0; border-bottom: 1px solid var(--color-border); }
+  .cmp-table td { border: none; padding: 2px 8px; }
+  .cmp-actions { text-align: left; }
+}
+/* The Who sentence and the exchange (Phase 43 part 4b) */
+.cmp-sentence { display: grid; gap: var(--space-sm); padding-bottom: var(--space-md); border-bottom: 1px solid var(--color-border); }
+.cmp-sentence-box { min-height: 72px; }
+.cmp-exchange { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-sm); }
+.cmp-turn { display: grid; gap: var(--space-xs); padding: var(--space-sm) var(--space-md); border-left: 3px solid var(--color-primary); background: var(--color-background); border-radius: var(--radius-sm); }
+.cmp-question { margin: 0; font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text); }
+.cte-chip[aria-pressed='true'] { border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }

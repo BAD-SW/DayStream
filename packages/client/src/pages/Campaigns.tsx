@@ -2,9 +2,9 @@ import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '../design-system/components/layout/PageHeader';
 import { TabBar } from '../design-system/components/navigation/TabBar';
-import { ListEmpty } from '../design-system/components/data/ListRow';
 import { useContextManager } from '../context/ContextManager';
 import { CampaignTemplatesList } from '../components/campaigns/CampaignTemplatesList';
+import { CampaignsList } from '../components/campaigns/CampaignsList';
 
 /**
  * Campaigns (Phase 43): the one main page of the campaign tool, so access is given with one permission. Its tabs:
@@ -24,7 +24,7 @@ export function Campaigns() {
       <PageHeader title={t('page.title')} />
       <TabBar aria-label={t('page.title')} active={tab} onChange={(k) => setParams(k === 'campaigns' ? {} : { tab: k })}
         tabs={[{ key: 'campaigns', label: t('page.tab.campaigns') }, { key: 'templates', label: t('page.tab.templates') }]} />
-      {tab === 'campaigns' && <ListEmpty>{t('page.noCampaigns')}</ListEmpty>}
+      {tab === 'campaigns' && businessId && <CampaignsList businessId={businessId} />}
       {tab === 'templates' && businessId && <CampaignTemplatesList businessId={businessId} />}
     </div>
   );

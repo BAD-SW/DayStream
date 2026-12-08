@@ -79,6 +79,8 @@ export {
   CAMPAIGN_RULES, measureSms,
 } from './campaigns/catalog';
 export type { CampaignChannel, CampaignPlaceholder, CampaignPlaceholderGroup, SmsMeasure } from './campaigns/catalog';
+export { CRITERIA, CRITERION_GROUPS, LOOKUP_KINDS, criterionSpec, validateCriteria, MAX_CRITERIA, AUDIENCE_EXCLUSIONS } from './campaigns/criteria';
+export type { Criterion, CriterionSpec, CriterionGroup, CriterionProblem, FieldSpec, LookupKind, AudienceExclusion } from './campaigns/criteria';
 // Forms (spec 51)
 export {
   FORM_ITEM_TYPES,

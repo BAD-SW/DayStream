@@ -31,6 +31,7 @@ import { eventsRouter } from './events';
 import { checkInRouter } from './check-in';
 import { messagingRouter, publicCampaignPreferencesRouter } from './messaging';
 import { campaignTemplatesRouter } from './campaign-templates';
+import { campaignsRouter } from './campaigns';
 import { reportsRouter } from './reports';
 import { cmsRouter } from './cms';
 import { integrationsRouter } from './integrations';
@@ -98,6 +99,7 @@ router.use('/v1/check-in', checkInRouter);
 // Phase 43: Marketing became Campaigns; the business's messaging connections (Settings > Integrations).
 router.use('/v1/messaging-providers', messagingRouter);
 router.use('/v1/campaign-templates', campaignTemplatesRouter);
+router.use('/v1/campaigns', campaignsRouter);
 router.use('/v1/reports', reportsRouter);
 router.use('/v1/cms', cmsRouter);
 router.use('/v1/integrations', integrationsRouter);
