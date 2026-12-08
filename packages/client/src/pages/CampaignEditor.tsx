@@ -13,6 +13,7 @@ import { errorText } from '../components/events/eventHelpers';
 import { CriterionEditor } from '../components/campaigns/CriterionEditor';
 import { AudienceSentence } from '../components/campaigns/AudienceSentence';
 import { CampaignWhat } from '../components/campaigns/CampaignWhat';
+import { CampaignWhen } from '../components/campaigns/CampaignWhen';
 import { describeCriterion } from '../components/campaigns/criteriaText';
 import * as api from '../api/campaigns';
 import type { Campaign, AudienceSummary, CustomerHit } from '../api/campaigns';
@@ -146,7 +147,7 @@ export function CampaignEditor() {
       <PageHeader title={campaign.name} subtitle={t(`campaign.status.${campaign.status}`)}
         actions={<div className="cte-actions">
           {dirty && <Badge variant="warning">{t('editor.unsaved')}</Badge>}
-          <Button onClick={() => { void save(); }} loading={saving} disabled={!dirty || !form.name.trim() || !form.channels.length}>{t('campaign.save')}</Button>
+          <Button onClick={() => { void save(); }} loading={saving} disabled={(!dirty && campaign.has_query) || !form.name.trim() || !form.channels.length}>{t('campaign.save')}</Button>
           <Button variant="ghost" onClick={() => { void toggleArchive(); }}>{campaign.status === 'archived' ? t('templates.restore') : t('templates.archive')}</Button>
         </div>} />
 
@@ -253,6 +254,8 @@ export function CampaignEditor() {
           )}
         </div>
       </section>
+
+      <CampaignWhen businessId={businessId} campaign={campaign} dirty={dirty} onChange={setCampaign} />
 
       <CampaignWhat businessId={businessId} campaignId={id} templateId={form.template_id} about={form.about ?? ''} channels={form.channels} languages={languages}
         dirty={dirty} onTemplate={(tid) => setForm({ ...form, template_id: tid })} onAbout={(a) => setForm({ ...form, about: a })}

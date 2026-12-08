@@ -9,8 +9,18 @@ export interface Campaign {
   id: string; name: string; status: CampaignStatus;
   audience_prompt: string | null; audience_exchange: ExchangeTurn[]; audience_criteria: Criterion[]; has_query: boolean;
   channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null;
+  schedule_kind: 'fixed' | 'recurring'; send_at: string | null; starts_at: string | null; every_value: number | null; every_unit: EveryUnit | null;
+  ends_at: string | null; resend_to_previous: boolean; next_run_at: string | null; paused_reason: string | null; timezone: string; last_checked_at: string | null;
+  /** The business's wall clock ("2026-12-18T10:00"), for the date and time fields. */
+  send_at_local: string | null; starts_at_local: string | null; ends_at_local: string | null; next_run_local: string | null;
   created_at: string; updated_at: string; members: CampaignMember[];
 }
+export type EveryUnit = 'minutes' | 'hours' | 'days' | 'weeks' | 'months';
+export interface Readiness { reason: 'not_saved' | 'no_template' | 'missing_version'; channel?: string; language?: string }
+export interface CampaignRun { id: string; started_at: string; finished_at: string | null; status: 'running' | 'finished' | 'failed'; matched: number; sent: number; failed: number; bounced: number; skipped: number; pending: number }
+export type ScheduleInput =
+  | { kind: 'fixed'; now?: boolean; send_at?: string }
+  | { kind: 'recurring'; starts_at: string; every_value: number; every_unit: EveryUnit; ends_at: string | null; resend_to_previous: boolean };
 export interface ExchangeTurn { question: string; choices: string[]; answer: string | null }
 export interface InterpretResult {
   criteria: Criterion[]; questions: Array<{ question: string; choices: string[] }>; ignored: string[]; unsupported: string[];
@@ -61,6 +71,25 @@ export async function draftMessages(businessId: string, id: string, input: { abo
 }
 export async function saveDrafts(businessId: string, id: string, drafts: Draft[], replace: boolean): Promise<{ campaign: Campaign; template_id: string; saved: number; kept: number }> {
   const res = await apiClient.post(`${base}/${id}/draft/save`, { drafts, replace }, scope(businessId)); return res.data.data;
+}
+export async function campaignReadiness(businessId: string, id: string): Promise<Readiness[]> {
+  const res = await apiClient.get(`${base}/${id}/readiness`, scope(businessId)); return res.data.data;
+}
+export async function campaignRuns(businessId: string, id: string, offset = 0, limit = 20): Promise<{ rows: CampaignRun[]; total: number }> {
+  const res = await apiClient.get(`${base}/${id}/runs`, { params: { business_id: businessId, offset, limit } }); return res.data.data;
+}
+export async function scheduleCampaign(businessId: string, id: string, input: ScheduleInput): Promise<Campaign> {
+  const res = await apiClient.post(`${base}/${id}/schedule`, input, scope(businessId)); return res.data.data;
+}
+/** Run now (to try a campaign): a run at once, outside its schedule. */
+export async function runCampaignNow(businessId: string, id: string): Promise<{ runId: string | null; matched: number; sent: number; failed: number; skipped: number; pending: number }> {
+  const res = await apiClient.post(`${base}/${id}/run-now`, {}, scope(businessId)); return res.data.data;
+}
+export async function pauseCampaign(businessId: string, id: string): Promise<Campaign> {
+  const res = await apiClient.post(`${base}/${id}/pause`, {}, scope(businessId)); return res.data.data;
+}
+export async function resumeCampaign(businessId: string, id: string): Promise<Campaign> {
+  const res = await apiClient.post(`${base}/${id}/resume`, {}, scope(businessId)); return res.data.data;
 }
 export async function setMember(businessId: string, id: string, customerId: string, kind: 'included' | 'excluded' | null): Promise<Campaign> {
   const res = await apiClient.put(`${base}/${id}/members/${customerId}`, { kind }, scope(businessId)); return res.data.data;

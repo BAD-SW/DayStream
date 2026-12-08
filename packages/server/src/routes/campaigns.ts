@@ -10,6 +10,8 @@ import { interpretAudience, InterpretError } from '../services/campaign-interpre
 import { LlmError } from '../services/llm.service';
 import { draftMessages, saveDrafts } from '../services/campaign-draft.service';
 import { CampaignTemplateError } from '../services/campaign-templates.service';
+import { scheduleCampaign, pauseCampaign, resumeCampaign, readiness, sendingEnabled, setSending } from '../services/campaign-schedule.service';
+import { listRuns, runNow } from '../services/campaign-runs.service';
 
 /** Campaigns (Phase 43 part 4a; design 8): the list, a campaign's Who and How, and the audience preview. */
 export const campaignsRouter = Router();
@@ -57,6 +59,16 @@ campaignsRouter.get('/audience/customers', requirePermission('campaigns:read'), 
   try { success(res, await campaigns.searchCustomers(businessId, typeof req.query.q === 'string' ? req.query.q : '')); } catch (err) { fail(res, err, 'Search customers'); }
 });
 
+/** Campaign sending for the business in general (Settings > Processes): on by default. */
+campaignsRouter.get('/sending', requirePermission('campaigns:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try { success(res, { enabled: await sendingEnabled(businessId) }); } catch (err) { fail(res, err, 'Campaign sending'); }
+});
+campaignsRouter.put('/sending', requirePermission('settings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  if (typeof req.body?.enabled !== 'boolean') { error(res, msg('errors:campaigns.sendingInvalid'), 'VALIDATION_ERROR', 400); return; }
+  try { success(res, { enabled: await setSending(businessId, req.body.enabled, actor(req)) }); } catch (err) { fail(res, err, 'Campaign sending'); }
+});
 campaignsRouter.get('/:id', requirePermission('campaigns:read'), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
   const id = idOf(req.params.id, res); if (!id) return;
@@ -129,6 +141,40 @@ campaignsRouter.post('/:id/draft/save', requirePermission('campaigns:*'), async 
     if (err instanceof CampaignTemplateError) { error(res, err.message, err.code, err.status); return; }
     fail(res, err, 'Save campaign drafts');
   }
+});
+
+/** When (design 3): what is still needed before starting, schedule or start, pause, resume, and the runs. */
+campaignsRouter.get('/:id/readiness', requirePermission('campaigns:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  try { success(res, await readiness(businessId, await campaigns.getCampaign(businessId, id))); } catch (err) { fail(res, err, 'Campaign readiness'); }
+});
+campaignsRouter.post('/:id/schedule', requirePermission('campaigns:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  try { success(res, await scheduleCampaign(businessId, id, req.body ?? {}, actor(req))); } catch (err) { fail(res, err, 'Schedule campaign'); }
+});
+campaignsRouter.post('/:id/pause', requirePermission('campaigns:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  try { success(res, await pauseCampaign(businessId, id, actor(req))); } catch (err) { fail(res, err, 'Pause campaign'); }
+});
+campaignsRouter.post('/:id/resume', requirePermission('campaigns:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  try { success(res, await resumeCampaign(businessId, id, actor(req))); } catch (err) { fail(res, err, 'Resume campaign'); }
+});
+/** Run now (to try a campaign): a run at once, outside its schedule (which stays as it was). */
+campaignsRouter.post('/:id/run-now', requirePermission('campaigns:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  try { success(res, await runNow(businessId, id)); } catch (err) { fail(res, err, 'Run campaign now'); }
+});
+campaignsRouter.get('/:id/runs', requirePermission('campaigns:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  try { await campaigns.getCampaign(businessId, id); success(res, await listRuns(businessId, id, Number(req.query.offset) || 0, Number(req.query.limit) || 20)); }
+  catch (err) { fail(res, err, 'Campaign runs'); }
 });
 
 /** Add a customer by hand (`included`), remove one (`excluded`), or put them back to the criteria (`null`). */

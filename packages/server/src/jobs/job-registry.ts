@@ -178,11 +178,11 @@ export const jobRegistry: Record<string, JobHandler> = {
     return { status: 'reconciled', scope: 'platform', ...summary };
   },
 
-  // Marketing campaign dispatch (checks for scheduled campaigns ready to send)
-  'campaign_dispatch': async (ctx) => {
-    logger.info(`Campaign dispatch triggered for business ${ctx.businessId}`);
-    // Would check for campaigns with status='scheduled' and scheduled_at <= NOW()
-    return { status: 'checked' };
+  // Campaigns (Phase 43, design 3): one platform job every minute starts each campaign at its own time and sends
+  // within each business's pace. It replaced the per-business 'campaign_dispatch' placeholder (migration 221).
+  'campaign_runs': async () => {
+    const { runCampaigns } = await import('../services/campaign-runs.service');
+    return { ...(await runCampaigns()) };
   },
 
   // Report aggregation (daily rollup of metrics)
@@ -232,7 +232,6 @@ export function getAvailableJobTypes(): Array<{ type: string; label: string; des
     // its own platform-scoped schedule and is never Run/Scheduled by a business user,
     // so it is excluded from the user-facing Processes list. The job handler + schedule
     // remain active in jobRegistry; only the UI entry is removed.
-    { type: 'campaign_dispatch', label: 'Campaigns', description: 'Send scheduled marketing campaigns', defaultFrequency: 'every_15min' },
     { type: 'lifecycle_evaluation', label: 'Customer Lifecycle', description: 'Automatically transition inactive customers through lifecycle stages', defaultFrequency: 'daily' },
     { type: 'report_aggregation', label: 'Reporting', description: 'Aggregate daily metrics for reporting dashboards', defaultFrequency: 'daily' },
   ];

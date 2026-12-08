@@ -101,3 +101,10 @@
 .cmp-draft-body { font-size: var(--font-size-sm); color: var(--color-text); line-height: 1.5; }
 .cmp-draft-body p { margin: 0 0 var(--space-xs); }
 .cmp-draft-text { margin: 0; font-size: var(--font-size-sm); color: var(--color-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A campaign's When (Phase 43 part 5) */
+.cmp-every-value { width: 6ch; }
+.cmp-time { width: 9rem; }
+
+/* Inputs on the campaign pages include their padding in their width (no field runs into the next). */
+.cte input, .cte select, .cte textarea { box-sizing: border-box; }
+.cmp-time { flex: 0 0 auto; }

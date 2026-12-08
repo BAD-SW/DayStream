@@ -29,6 +29,8 @@ export interface EmailDelivery {
   campaignId?: string | null;
   runId?: string | null;
   isTest?: boolean;
+  /** A delivery prepared by a run: updated, not added. */
+  deliveryId?: string;
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
 }
 
@@ -47,11 +49,16 @@ export async function sendCampaignEmail(d: EmailDelivery): Promise<{ id: string;
     headers['List-Unsubscribe'] = `<${oneClickUrl(d.customerId, 'email')}>`;
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   }
-  const { rows } = await adminPool.query<{ id: string }>(
-    `INSERT INTO cmp_deliveries (tenant_id, business_id, run_id, campaign_id, customer_id, channel, language, address, is_test, status)
-     VALUES ($1, $2, $3, $4, $5, 'email', $6, $7, $8, 'pending') RETURNING id`,
-    [biz[0].tenant_id, d.businessId, d.runId ?? null, d.campaignId ?? null, d.customerId ?? null, language, d.to, d.isTest === true]);
-  const id = rows[0].id;
+  let id = d.deliveryId ?? '';
+  if (id) {
+    await adminPool.query(`UPDATE cmp_deliveries SET language = $2, address = $3 WHERE id = $1`, [id, language, d.to]);
+  } else {
+    const { rows } = await adminPool.query<{ id: string }>(
+      `INSERT INTO cmp_deliveries (tenant_id, business_id, run_id, campaign_id, customer_id, channel, language, address, is_test, status)
+       VALUES ($1, $2, $3, $4, $5, 'email', $6, $7, $8, 'pending') RETURNING id`,
+      [biz[0].tenant_id, d.businessId, d.runId ?? null, d.campaignId ?? null, d.customerId ?? null, language, d.to, d.isTest === true]);
+    id = rows[0].id;
+  }
   try {
     const out = await mailer.send({ to: d.to, subject: d.subject, html: doc.html, text: doc.text, headers, attachments: d.attachments });
     await adminPool.query(`UPDATE cmp_deliveries SET status = 'sent', sent_at = NOW(), provider_message_id = $2 WHERE id = $1`, [id, out.messageId || null]);

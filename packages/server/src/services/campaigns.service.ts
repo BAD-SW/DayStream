@@ -22,6 +22,13 @@ export interface Campaign {
   audience_prompt: string | null; audience_exchange: Array<{ question: string; choices: string[]; answer: string | null }>;
   audience_criteria: Criterion[]; has_query: boolean;
   channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null;
+  /** When (part 5): times also given as the business's wall clock ("2026-12-18T10:00") in 	imezone. */
+  schedule_kind: 'fixed' | 'recurring'; send_at: string | null; starts_at: string | null; every_value: number | null;
+  every_unit: 'minutes' | 'hours' | 'days' | 'weeks' | 'months' | null; ends_at: string | null; resend_to_previous: boolean;
+  next_run_at: string | null; paused_reason: string | null; timezone: string;
+  /** When it last found nobody new to send to (such a check is not recorded as a run). */
+  last_checked_at: string | null;
+  send_at_local: string | null; starts_at_local: string | null; ends_at_local: string | null; next_run_local: string | null;
   created_at: string; updated_at: string;
   members: Array<{ customer_id: string; kind: 'included' | 'excluded'; first_name: string | null; last_name: string | null; email: string | null }>;
 }
@@ -45,9 +52,17 @@ export async function listCampaigns(businessId: string, archived: boolean): Prom
 
 export async function getCampaign(businessId: string, id: string): Promise<Campaign> {
   const { rows } = await adminPool.query<Omit<Campaign, 'members' | 'audience_criteria'> & { audience_criteria: Criterion[] | null }>(
-    `SELECT id, name, status, audience_prompt, audience_exchange, audience_criteria, (audience_query IS NOT NULL) AS has_query,
-            channels, default_channel, template_id, about, created_at, updated_at
-       FROM cmp_campaigns WHERE id = $1 AND business_id = $2`, [id, businessId]);
+    `SELECT m.id, m.name, m.status, m.audience_prompt, m.audience_exchange, m.audience_criteria, (m.audience_query IS NOT NULL) AS has_query,
+            m.channels, m.default_channel, m.template_id, m.about, m.created_at, m.updated_at,
+            m.schedule_kind, m.send_at, m.starts_at, m.every_value, m.every_unit, m.ends_at, m.resend_to_previous, m.next_run_at, m.paused_reason, m.last_checked_at,
+            tz.zone AS timezone,
+            to_char(m.send_at AT TIME ZONE tz.zone, 'YYYY-MM-DD"T"HH24:MI') AS send_at_local,
+            to_char(m.starts_at AT TIME ZONE tz.zone, 'YYYY-MM-DD"T"HH24:MI') AS starts_at_local,
+            to_char(m.ends_at AT TIME ZONE tz.zone, 'YYYY-MM-DD"T"HH24:MI') AS ends_at_local,
+            to_char(m.next_run_at AT TIME ZONE tz.zone, 'YYYY-MM-DD"T"HH24:MI') AS next_run_local
+       FROM cmp_campaigns m JOIN sys_businesses b ON b.id = m.business_id
+       CROSS JOIN LATERAL (SELECT COALESCE(NULLIF(b.timezone, ''), 'UTC') AS zone) tz
+      WHERE m.id = $1 AND m.business_id = $2`, [id, businessId]);
   if (!rows[0]) throw notFound();
   const { rows: members } = await adminPool.query<Campaign['members'][number]>(
     `SELECT m.customer_id, m.kind, c.first_name, c.last_name, c.email
@@ -82,7 +97,8 @@ export interface CampaignInput { name?: unknown; criteria?: unknown; channels?: 
 export async function updateCampaign(businessId: string, id: string, input: CampaignInput, actorId: string): Promise<Campaign> {
   const tenantId = await tenantOf(businessId);
   const current = await getCampaign(businessId, id);
-  if (current.status === 'archived' || current.status === 'completed') throw new CampaignError(msg('errors:campaigns.notEditable'), 409, 'NOT_EDITABLE');
+  // A completed campaign can still be changed (and sent again); only an archived one cannot (owner, 8 Dec 2026).
+  if (current.status === 'archived') throw new CampaignError(msg('errors:campaigns.notEditable'), 409, 'NOT_EDITABLE');
   const name = typeof input.name === 'string' ? input.name.trim().slice(0, 200) : current.name;
   if (!name) throw new CampaignError(msg('errors:campaigns.nameRequired'));
   const { channels, defaultChannel } = channelsOf(input.channels ?? current.channels, input.default_channel ?? current.default_channel);

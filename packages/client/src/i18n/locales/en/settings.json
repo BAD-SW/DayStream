@@ -833,5 +833,10 @@
   "business.email.removeFailed": "The connection was not removed.",
   "business.email.fromPlaceholder": "news@example.com",
   "business.email.fromNotEmail": "This must be an email address. Put the business's name in Sender name.",
-  "business.email.replyToNotEmail": "This must be an email address."
+  "business.email.replyToNotEmail": "This must be an email address.",
+  "business.processes.campaignsTitle": "Campaigns",
+  "business.processes.campaignsDescription": "Each campaign is sent at the time set on the campaign. Switch off to stop all campaign sending for this business.",
+  "business.processes.campaignsOff": "Off: nothing is sent. Recurring campaigns skip their sends; a fixed campaign whose time comes is held until you resume it.",
+  "business.processes.campaignsSwitch": "Send campaigns",
+  "business.processes.campaignsFailed": "The change was not saved."
 }

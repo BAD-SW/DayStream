@@ -845,5 +845,10 @@
   "business.email.removeFailed": "No se quitó la conexión.",
   "business.email.fromPlaceholder": "noticias@ejemplo.com",
   "business.email.fromNotEmail": "Debe ser una dirección de correo. El nombre del negocio va en Nombre del remitente.",
-  "business.email.replyToNotEmail": "Debe ser una dirección de correo."
+  "business.email.replyToNotEmail": "Debe ser una dirección de correo.",
+  "business.processes.campaignsTitle": "Campañas",
+  "business.processes.campaignsDescription": "Cada campaña se envía a la hora indicada en la propia campaña. Desactívalo para detener todos los envíos de campañas de este negocio.",
+  "business.processes.campaignsOff": "Desactivado: no se envía nada. Las campañas periódicas se saltan sus envíos; una campaña de hora fija cuya hora llega queda retenida hasta que la reanudes.",
+  "business.processes.campaignsSwitch": "Enviar campañas",
+  "business.processes.campaignsFailed": "No se guardó el cambio."
 }

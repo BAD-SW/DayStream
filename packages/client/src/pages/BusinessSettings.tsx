@@ -34,6 +34,7 @@ import { weekdayOrder } from '../utils/displayFormats';
 import { OwnModulesPanel } from '../components/modules/ModulesUI';
 import { useModules } from '../context/ModulesContext';
 import { EmailConnectionSettings } from '../components/messaging/EmailConnectionSettings';
+import { CampaignSendingProcess } from '../components/campaigns/CampaignSendingProcess';
 
 type SettingsTab = 'system' | 'lifecycle' | 'leads' | 'inbox' | 'people-lists' | 'processes' | 'kiosk' | 'notifications' | 'payment-methods' | 'integrations' | 'booking-widget' | 'appearance' | 'features';
 
@@ -975,6 +976,8 @@ function ProcessesSettings() {
             </div>
           );
         })}
+        {/* Campaigns send at their own times (set on each campaign): only a switch here (Phase 43 part 5). */}
+        {businessId && <CampaignSendingProcess businessId={businessId} />}
       </div>
     </div>
   );
