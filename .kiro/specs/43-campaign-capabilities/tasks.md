@@ -89,11 +89,11 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ Decisions (owner, 9 Dec 2026): gap 4 built by the owner, not waiting for David; split into 7a, 7b and 7c; the official `twilio` package; webhooks with signature checks and a tunnel for live checks (design 5.2a)
 
 ### 7a. SMS through Twilio
-- [ ] The SMS connection on Settings > Integrations: Account SID, Auth Token, sender; checked on save; Send a test
-- [ ] Sending campaign SMS: E.164 numbers, the stop line, 60 a minute, opted-out and invalid numbers marked
-- [ ] Status and inbound webhooks with signature checks: delivered and failed, STOP and START, replies kept with the delivery
-- [ ] Results: Delivered and Replies
-- [ ] Tests and live check with the owner (a trial account sends only Twilio's example texts; campaign texts need an upgraded account)
+- [x] ✅ The SMS connection on Settings > Integrations: Account SID, Auth Token, sender; checked on save; Send a test
+- [x] ✅ Sending campaign SMS: E.164 numbers, the stop line, 60 a minute, opted-out and invalid numbers marked
+- [x] ✅ Status and inbound webhooks with signature checks: delivered and failed, STOP and START, replies kept with the delivery
+- [x] ✅ Results: Delivered and Replies
+- [x] ✅ Tests and live check with the owner (9 Dec 2026, Twilio trial: the connection saved and a test text received; campaign texts wait for an upgraded account, and status, STOP and replies for a public address; covered by tests)
 
 ### 7b. WhatsApp through Twilio
 - [ ] Design with the owner: the WhatsApp sender, template approval through Twilio, the 24-hour window

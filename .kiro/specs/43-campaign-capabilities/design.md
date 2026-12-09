@@ -233,22 +233,24 @@ Gap 4 is no longer waiting for David: the owner builds it, and decisions are tak
 - To the customer's `phone_e164`; a phone that is not in E.164 is not sent (`no_contact_point`).
 - The body is the SMS version rendered with the placeholders, plus the stop line in the customer's language ("Reply STOP to stop").
 - Pace: 60 SMS a minute per business (one a second, a US long code's usual rate); Twilio queues beyond that.
-- A status callback address is given when `PUBLIC_API_URL` is set (in development, a tunnel such as Cloudflare Tunnel or ngrok). Without it, deliveries stay `sent`.
+- A status callback address is given when `API_PUBLIC_URL` is set (in development, a tunnel such as Cloudflare Tunnel or ngrok). Without it, deliveries stay `sent`.
 - Twilio's answers at sending:
-  - 21610 (the number replied STOP to this sender): the customer's SMS marketing consent is withdrawn (source `twilio`) and the delivery fails with "Customer has opted out", so an opt-out is caught even without callbacks.
+  - 21610 (the number replied STOP to this sender): the customer's SMS marketing consent is withdrawn (method `keyword_reply`) and the delivery fails with "Customer has opted out", so an opt-out is caught even without callbacks.
   - 21211, 21614 (not a valid or not a mobile number): `phone_deliverability = 'invalid'`, as bad email addresses are marked.
   - Others: the delivery fails with Twilio's message.
 
 **Webhooks** (public, `/api/v1/public/twilio/:connectionId/status` and `/inbound`): each request's `X-Twilio-Signature` is checked against the connection's Auth Token and the exact address; anything else is refused (403).
 - Status: `delivered` sets `delivered_at`; `undelivered` and `failed` fail the delivery with Twilio's error code (30005 and 30006, unknown or landline number, also mark the phone invalid).
 - Inbound: the customer is found by `phone_e164` within the connection's business.
-  - STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, REVOKE, OPTOUT: SMS marketing consent withdrawn (method `sms_keyword`), counted as an unsubscribe on the latest SMS sent to them in the last 60 days. Twilio itself sends the confirmation and blocks further texts.
-  - START, UNSTOP: the customer has asked to receive texts again; SMS marketing consent is recorded again (method `sms_keyword`).
+  - STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, REVOKE, OPTOUT: SMS marketing consent withdrawn (method `keyword_reply`), counted as an unsubscribe on the latest SMS sent to them in the last 60 days. Twilio itself sends the confirmation and blocks further texts.
+  - START, UNSTOP: the customer has asked to receive texts again; SMS marketing consent is recorded again (method `keyword_reply`; owner, 9 Dec 2026). YES is not taken as agreement: it is a common answer to a campaign's question.
   - HELP: answered by Twilio; not recorded.
   - Any other text is a reply, kept in `cmp_replies` against the latest SMS delivery to that customer in the last 30 days (or with no delivery when none), and shown on the campaign's Results until gap 4 brings it into the Inbox.
   - The answer is an empty TwiML `<Response/>`, so DayStream never texts back.
 
-**Results**: Delivered (SMS only) and Replies join the totals, each opening who.
+**Results**: Delivered (SMS only) and Replies join the totals, each opening who (a reply shown with the customer).
+
+**Built (9 Dec 2026)**: `twilio-gateway.ts` (the only code that calls Twilio), the SMS connection in `messaging-connections.service.ts` and `SmsConnectionSettings.tsx` (Settings > Integrations, below email, with the incoming-messages address to copy into the Twilio console), `sendCampaignSms` in `campaign-send.service.ts`, `twilio-webhooks.service.ts` and `/api/v1/public/twilio/:connectionId/status` and `/inbound`, migration 224 (`cmp_replies`). A number not in E.164 is not sent (`invalid_phone`). On a trial account the test uses Twilio's example text `sms_marketing_promotions` and campaign texts fail with `twilio_trial`; the account type is read when the connection is saved.
 
 **Trial accounts** (Twilio, Dec 2026): a trial sends only Twilio's own example texts, only to up to 5 verified numbers in the sign-up country, for 30 days. The connection, its test, the callbacks and STOP can be checked on a trial; campaign texts need an upgraded account with its own number (in the US, a toll-free number with toll-free verification, or a local number with A2P 10DLC registration). Automated tests use a fake Twilio client, never the network.
 
