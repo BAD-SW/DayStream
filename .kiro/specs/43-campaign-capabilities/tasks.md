@@ -86,11 +86,27 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ Tests and live check with the owner (8 Dec 2026; the owner is still testing, accepted as complete)
 
 ## 7. SMS, WhatsApp and post
-- [ ] Twilio for SMS and WhatsApp (with Phase 51 gap 4): sending, status, STOP and opt-outs, WhatsApp template approval, replies into the Inbox
-- [ ] Post: the list and print-ready PDFs
+- [x] ✅ Decisions (owner, 9 Dec 2026): gap 4 built by the owner, not waiting for David; split into 7a, 7b and 7c; the official `twilio` package; webhooks with signature checks and a tunnel for live checks (design 5.2a)
+
+### 7a. SMS through Twilio
+- [ ] The SMS connection on Settings > Integrations: Account SID, Auth Token, sender; checked on save; Send a test
+- [ ] Sending campaign SMS: E.164 numbers, the stop line, 60 a minute, opted-out and invalid numbers marked
+- [ ] Status and inbound webhooks with signature checks: delivered and failed, STOP and START, replies kept with the delivery
+- [ ] Results: Delivered and Replies
+- [ ] Tests and live check with the owner (a trial account sends only Twilio's example texts; campaign texts need an upgraded account)
+
+### 7b. WhatsApp through Twilio
+- [ ] Design with the owner: the WhatsApp sender, template approval through Twilio, the 24-hour window
+- [ ] Build, tests and live check with the owner
+
+### 7c. Post
+- [ ] The list and print-ready PDFs
 - [ ] Tests and live check with the owner, and close the phase
+
+### 7d. Replies into the Inbox (Phase 51 gap 4)
+- [ ] Bring SMS (then WhatsApp) replies into the Inbox as conversations with the customer, with gap 4
 
 ---
 
 **Status**: 🟡 In Progress
-**Last Updated**: December 7, 2026
+**Last Updated**: December 9, 2026

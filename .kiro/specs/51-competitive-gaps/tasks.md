@@ -90,6 +90,7 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Verify live and close with the owner
 
 ## 4. Two-way SMS and WhatsApp (Requirement 4)
+- [x] ✅ The owner builds this gap rather than waiting for David (owner, 9 Dec 2026); Twilio chosen, first for campaigns (Phase 43 part 7, design 5.2a)
 - [ ] Write up what the Inbox does today for the owner, and bring Phase 47 documents up to date (with David)
 - [ ] Choose the messaging provider(s) with the owner
 - [ ] Design (in Phase 47)

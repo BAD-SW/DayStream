@@ -223,6 +223,35 @@ As on Business Setup > Templates: each channel and language version has a Previe
 
 The adapter interface (`send`, `status`, `inboundWebhook`) is one per channel; providers plug in behind it, as payment processors do. The connections are set on Settings > Integrations (section 8).
 
+### 5.2a SMS through Twilio (part 7a; owner, 9 Dec 2026)
+
+Gap 4 is no longer waiting for David: the owner builds it, and decisions are taken here. Part 7a sends campaign SMS and handles what comes back; replies reach the Inbox with gap 4 (section 6).
+
+**Connection** (Settings > Integrations, SMS): provider `twilio`, the business's own account. `config_json` holds the Account SID and the sender: a phone number (E.164) or a Messaging Service SID (`MG…`). The Auth Token is the secret, encrypted as for email. Saving checks the SID and token with Twilio; **Send a test** texts a number the business enters. Twilio's official `twilio` npm package is used (it also checks webhook signatures).
+
+**Sending** (`sms` in `campaign-send.service.ts`):
+- To the customer's `phone_e164`; a phone that is not in E.164 is not sent (`no_contact_point`).
+- The body is the SMS version rendered with the placeholders, plus the stop line in the customer's language ("Reply STOP to stop").
+- Pace: 60 SMS a minute per business (one a second, a US long code's usual rate); Twilio queues beyond that.
+- A status callback address is given when `PUBLIC_API_URL` is set (in development, a tunnel such as Cloudflare Tunnel or ngrok). Without it, deliveries stay `sent`.
+- Twilio's answers at sending:
+  - 21610 (the number replied STOP to this sender): the customer's SMS marketing consent is withdrawn (source `twilio`) and the delivery fails with "Customer has opted out", so an opt-out is caught even without callbacks.
+  - 21211, 21614 (not a valid or not a mobile number): `phone_deliverability = 'invalid'`, as bad email addresses are marked.
+  - Others: the delivery fails with Twilio's message.
+
+**Webhooks** (public, `/api/v1/public/twilio/:connectionId/status` and `/inbound`): each request's `X-Twilio-Signature` is checked against the connection's Auth Token and the exact address; anything else is refused (403).
+- Status: `delivered` sets `delivered_at`; `undelivered` and `failed` fail the delivery with Twilio's error code (30005 and 30006, unknown or landline number, also mark the phone invalid).
+- Inbound: the customer is found by `phone_e164` within the connection's business.
+  - STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, REVOKE, OPTOUT: SMS marketing consent withdrawn (method `sms_keyword`), counted as an unsubscribe on the latest SMS sent to them in the last 60 days. Twilio itself sends the confirmation and blocks further texts.
+  - START, UNSTOP: the customer has asked to receive texts again; SMS marketing consent is recorded again (method `sms_keyword`).
+  - HELP: answered by Twilio; not recorded.
+  - Any other text is a reply, kept in `cmp_replies` against the latest SMS delivery to that customer in the last 30 days (or with no delivery when none), and shown on the campaign's Results until gap 4 brings it into the Inbox.
+  - The answer is an empty TwiML `<Response/>`, so DayStream never texts back.
+
+**Results**: Delivered (SMS only) and Replies join the totals, each opening who.
+
+**Trial accounts** (Twilio, Dec 2026): a trial sends only Twilio's own example texts, only to up to 5 verified numbers in the sign-up country, for 30 days. The connection, its test, the callbacks and STOP can be checked on a trial; campaign texts need an upgraded account with its own number (in the US, a toll-free number with toll-free verification, or a local number with A2P 10DLC registration). Automated tests use a fake Twilio client, never the network.
+
 ### 5.3 Post
 
 A post run produces the list (CSV) and one PDF (pdfkit, as invoices and signed forms) with one personalised letter or card per customer, ready to print. The deliveries are marked "produced"; the business marks the run "posted" if it wants the date recorded.
@@ -249,7 +278,8 @@ New tables, all with `tenant_id` and `business_id`, RLS by tenant (next free mig
 | `cmp_runs` | `campaign_id`, `started_at`, `finished_at`, status, counts (matched, sent, delivered, failed, opened, clicked, unsubscribed, bounced) |
 | `cmp_campaign_members` | `campaign_id`, `customer_id`, `kind` (`included` or `excluded`), `added_by`, timestamps |
 | `cmp_deliveries` | `run_id`, `campaign_id`, `customer_id`, `channel`, `language`, `address`, status (pending, sent, delivered, failed, bounced, produced), `provider_message_id`, `sent_at`, `delivered_at`, `opened_at`, `clicked_at`, `unsubscribed_at`, `error` |
-| `msg_provider_connections` | `business_id`, `channel` (one per business and channel), `provider` (`smtp`, `daystream`; `twilio` later), settings, encrypted secrets, status, last test |
+| `msg_provider_connections` | `business_id`, `channel` (one per business and channel), `provider` (`smtp`, `daystream`, `twilio`), settings, encrypted secrets, status, last test |
+| `cmp_replies` (part 7a) | `delivery_id` and `campaign_id` (when matched), `customer_id` (when found), `channel`, `from_address`, `body`, `provider_message_id`, `received_at` |
 
 `cus_customers` gains `preferred_channel`.
 
@@ -292,6 +322,11 @@ Taken with the owner (7 Dec 2026):
 6. **Saved segments**: not a criterion. Each campaign's list is curated from its own sentence, so a business does not build up many similar saved segments over time.
 8. **The criteria catalog**: the table in section 2.2 is the go-live list; more customer and transaction fields are added later as needed.
 9. **Who may use campaigns**: anyone with Marketing, for now; finer roles may come later.
+
+Taken with the owner (9 Dec 2026):
+
+10. **Gap 4**: no longer waiting for David; the owner builds it. Part 7 is split into 7a SMS, 7b WhatsApp and 7c post, each checked live.
+11. **Twilio**: the official `twilio` npm package; webhooks with signature checks, a tunnel for live checks in development, and Twilio's opted-out error at sending treated as an opt-out (section 5.2a).
 
 ## 11. Build order
 

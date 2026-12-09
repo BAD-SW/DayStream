@@ -154,6 +154,8 @@ and a fifth, **Responses**: what happens after sending (opt-outs, replies, resul
 - Email is sent over plain SMTP only (owner, 7 Dec 2026): bounces are known only where the SMTP server refuses a message at sending.
 - Phase 16's sequences are retired with its campaigns; anything worth keeping is brought into the new workflow later (owner, 7 Dec 2026).
 - WhatsApp campaign messages need templates approved by Meta, and each business needs its own WhatsApp Business account and number.
+- Phase 51 gap 4 (two-way SMS and WhatsApp) is built by the owner rather than waiting for David (owner, 9 Dec 2026). Until it brings replies into the Inbox (requirement 6.3), SMS replies are kept with the campaign and shown on its results.
+- A Twilio trial account sends only Twilio's own example texts to verified numbers; real campaign texts need an upgraded account and, in the US, a registered number (toll-free verification or A2P 10DLC).
 - Open question (raised 8 Dec 2026, not decided): every campaign now needs the customer's agreement to marketing on its channel. Service messages (for example a card about to expire) could instead go to everyone who has not switched service messages off, as the rules allow for genuine service messages; this would need a way to tell service messages from promotions.
 
 ---
