@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+import express, { Router, Request, Response } from 'express';
 import { authenticate, AuthenticatedRequest } from '../auth/middleware';
 import { tenantContext } from '../auth/tenant-context';
 import { requirePermission, isSystemRole } from '../auth/permissions';
@@ -6,7 +6,9 @@ import { publicFormLimiter } from '../middleware/rate-limit';
 import { success, error } from '../utils/response';
 import * as connections from '../services/messaging-connections.service';
 import { MessagingConnectionError } from '../services/messaging-connections.service';
-import { sendCampaignEmail, CampaignSendError } from '../services/campaign-send.service';
+import { sendCampaignEmail, sendCampaignSms, CampaignSendError } from '../services/campaign-send.service';
+import { validSignature } from '../services/twilio-gateway';
+import * as twilioWebhooks from '../services/twilio-webhooks.service';
 import * as preferences from '../services/campaign-preferences.service';
 import { msg } from '../i18n';
 
@@ -69,6 +71,93 @@ messagingRouter.post('/email/test', requirePermission('settings:*'), async (req:
     if (out.status !== 'sent') { error(res, msg('errors:messaging.testFailed', { error: out.error ?? '' }), 'SEND_FAILED', 502); return; }
     success(res, { sent: true });
   } catch (err) { fail(res, err, 'Failed to send the test'); }
+});
+
+// ── SMS through Twilio (part 7a; design 5.2a) ───────────────────────────────
+
+messagingRouter.get('/sms', requirePermission('settings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try { success(res, { connection: await connections.getSmsConnection(businessId) }); }
+  catch (err) { fail(res, err, 'Failed to load the SMS connection'); }
+});
+
+messagingRouter.put('/sms', requirePermission('settings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const body = req.body ?? {};
+  const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
+  try {
+    success(res, await connections.saveSmsConnection(businessId,
+      { account_sid: text(body.account_sid), auth_token: text(body.auth_token), sender: text(body.sender) }, (req as AuthenticatedRequest).user.sub));
+  } catch (err) { fail(res, err, 'Failed to save the SMS connection'); }
+});
+
+messagingRouter.delete('/sms', requirePermission('settings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try { await connections.removeConnection(businessId, 'sms', (req as AuthenticatedRequest).user.sub, byPlatform(req)); success(res, { removed: true }); }
+  catch (err) { fail(res, err, 'Failed to remove the SMS connection'); }
+});
+
+/** Text a number the business gives. A trial account may send only Twilio's own example texts, so one of those is used. */
+messagingRouter.post('/sms/test', requirePermission('settings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const to = typeof req.body?.to === 'string' ? req.body.to.replace(/[\s()-]/g, '') : '';
+  if (!connections.E164.test(to)) { error(res, msg('errors:messaging.testNumberRequired'), 'VALIDATION_ERROR', 400); return; }
+  try {
+    const conn = await connections.getSmsConnection(businessId);
+    if (!conn) { error(res, msg('errors:messaging.noSmsConnection'), 'NO_CONNECTION', 409); return; }
+    const trial = conn.account_type === 'Trial';
+    const out = await sendCampaignSms({
+      businessId, to, isTest: true,
+      body: trial ? 'sms_marketing_promotions' : `${msg('email:campaign.smsTestBody')}\n${msg('email:campaign.smsStop')}`,
+    });
+    await connections.recordTest(businessId, 'sms', out.status === 'sent', out.error);
+    if (out.status !== 'sent') { error(res, msg('errors:messaging.testFailed', { error: out.error ?? '' }), 'SEND_FAILED', 502); return; }
+    success(res, { sent: true, trial });
+  } catch (err) { fail(res, err, 'Failed to send the test'); }
+});
+
+/**
+ * Twilio's calls (public; no sign-in): each must carry Twilio's signature over the exact address it called, made with
+ * the connection's Auth Token; anything else is refused.
+ */
+export const publicTwilioRouter = Router();
+publicTwilioRouter.use(express.urlencoded({ extended: false, limit: '100kb' }));
+
+function calledUrl(req: Request): string {
+  const base = connections.publicApiBase();
+  if (base) return `${base}${req.originalUrl}`;
+  const proto = (req.get('x-forwarded-proto') || req.protocol).split(',')[0].trim();
+  return `${proto}://${req.get('x-forwarded-host') || req.get('host')}${req.originalUrl}`;
+}
+
+async function signed(req: Request, res: Response): Promise<{ id: string; tenant_id: string; business_id: string } | null> {
+  const id = req.params.connectionId;
+  const conn = UUID.test(id) ? await connections.webhookConnection(id) : null;
+  const params: Record<string, string> = {};
+  for (const [k, v] of Object.entries((req.body ?? {}) as Record<string, unknown>)) if (typeof v === 'string') params[k] = v;
+  if (!conn || !validSignature(conn.auth_token, req.get('x-twilio-signature') || '', calledUrl(req), params)) {
+    res.status(403).type('text/plain').send('Forbidden');
+    return null;
+  }
+  req.body = params;
+  return conn;
+}
+
+publicTwilioRouter.post('/:connectionId/status', async (req: Request, res: Response) => {
+  try {
+    const conn = await signed(req, res); if (!conn) return;
+    await twilioWebhooks.handleStatus(conn, req.body as Record<string, string>);
+    res.status(204).end();
+  } catch (err) { console.error('Twilio status callback', (err as Error)?.message); res.status(500).end(); }
+});
+
+publicTwilioRouter.post('/:connectionId/inbound', async (req: Request, res: Response) => {
+  try {
+    const conn = await signed(req, res); if (!conn) return;
+    await twilioWebhooks.handleInbound(conn, req.body as Record<string, string>);
+    // An empty answer: DayStream never texts back (Twilio sends the STOP, START and HELP confirmations itself).
+    res.type('text/xml').send('<?xml version="1.0" encoding="UTF-8"?><Response></Response>');
+  } catch (err) { console.error('Twilio inbound message', (err as Error)?.message); res.status(500).end(); }
 });
 
 // ── The public preference page (no sign-in; the link's token is the key) ────

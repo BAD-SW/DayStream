@@ -29,7 +29,7 @@ import { modulesRouter } from './modules';
 import { requireModules } from '../middleware/require-module';
 import { eventsRouter } from './events';
 import { checkInRouter } from './check-in';
-import { messagingRouter, publicCampaignPreferencesRouter } from './messaging';
+import { messagingRouter, publicCampaignPreferencesRouter, publicTwilioRouter } from './messaging';
 import { campaignTemplatesRouter } from './campaign-templates';
 import { campaignsRouter } from './campaigns';
 import { reportsRouter } from './reports';
@@ -125,6 +125,8 @@ router.use('/v1/public/check-in', publicCheckInRouter);
 // Accepting a waiting-list offer from its personal link (spec 51, gap 6, part 5b-2): no login.
 router.use('/v1/public/event-offers', publicEventOffersRouter);
 router.use('/v1/public/campaign-preferences', publicCampaignPreferencesRouter);
+// Phase 43 part 7a: Twilio's status callbacks and incoming texts (signature-checked).
+router.use('/v1/public/twilio', publicTwilioRouter);
 router.use('/v1/customers/:id/forms', customerFormsRouter);
 router.use('/v1/inbox', inboxRouter);
 router.use('/v1/leads', leadsRouter);

@@ -40,6 +40,43 @@ export async function testEmailConnection(businessId: string, to: string): Promi
   await apiClient.post('/v1/messaging-providers/email/test', { to }, { params: { business_id: businessId } });
 }
 
+// ── SMS through Twilio (part 7a) ─────────────────────────────────────────────
+
+export interface SmsConnection {
+  channel: 'sms';
+  provider: 'twilio';
+  status: 'active' | 'disabled';
+  account_sid: string | null;
+  sender: string | null;
+  has_auth_token: boolean;
+  /** 'Trial' or 'Full', as Twilio said when the connection was saved. */
+  account_type: string | null;
+  /** Where the Twilio number's incoming messages go; null when the server has no public address. */
+  inbound_url: string | null;
+  last_tested_at: string | null;
+  last_test_ok: boolean | null;
+  last_test_error: string | null;
+}
+export interface SmsConnectionInput {
+  account_sid: string;
+  /** Empty keeps the saved token. */
+  auth_token?: string;
+  sender: string;
+}
+
+export async function getSmsConnection(businessId: string): Promise<{ connection: SmsConnection | null }> {
+  const res = await apiClient.get('/v1/messaging-providers/sms', { params: { business_id: businessId } }); return res.data.data;
+}
+export async function saveSmsConnection(businessId: string, input: SmsConnectionInput): Promise<SmsConnection> {
+  const res = await apiClient.put('/v1/messaging-providers/sms', input, { params: { business_id: businessId } }); return res.data.data;
+}
+export async function removeSmsConnection(businessId: string): Promise<void> {
+  await apiClient.delete('/v1/messaging-providers/sms', { params: { business_id: businessId } });
+}
+export async function testSmsConnection(businessId: string, to: string): Promise<{ sent: boolean; trial: boolean }> {
+  const res = await apiClient.post('/v1/messaging-providers/sms/test', { to }, { params: { business_id: businessId } }); return res.data.data;
+}
+
 // ── The customer's public preference page (no sign-in) ──────────────────────
 
 export interface PreferencePage {

@@ -34,6 +34,7 @@ import { weekdayOrder } from '../utils/displayFormats';
 import { OwnModulesPanel } from '../components/modules/ModulesUI';
 import { useModules } from '../context/ModulesContext';
 import { EmailConnectionSettings } from '../components/messaging/EmailConnectionSettings';
+import { SmsConnectionSettings } from '../components/messaging/SmsConnectionSettings';
 import { CampaignSendingProcess } from '../components/campaigns/CampaignSendingProcess';
 
 type SettingsTab = 'system' | 'lifecycle' | 'leads' | 'inbox' | 'people-lists' | 'processes' | 'kiosk' | 'notifications' | 'payment-methods' | 'integrations' | 'booking-widget' | 'appearance' | 'features';
@@ -1428,6 +1429,8 @@ function IntegrationsSettings() {
 
       {/* The email connection campaigns are sent through (Phase 43). */}
       {businessId && <EmailConnectionSettings businessId={businessId} />}
+      {/* The Twilio account campaign texts are sent through (Phase 43 part 7a). */}
+      {businessId && <SmsConnectionSettings businessId={businessId} />}
     </div>
   );
 }

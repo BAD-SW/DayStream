@@ -3,6 +3,7 @@ import { adminPool } from '../db/pool';
 import { encrypt, decrypt } from '../utils/encryption';
 import { logAudit } from './audit.service';
 import { msg } from '../i18n';
+import { fetchAccount, sendSms } from './twilio-gateway';
 
 /**
  * A business's messaging connections (Phase 43, part 2; design 5.2): on Settings > Integrations, beside its card
@@ -167,6 +168,127 @@ export async function campaignMailer(businessId: string): Promise<CampaignMailer
       return { messageId: info.messageId };
     },
   };
+}
+
+// ── SMS through Twilio (part 7a; design 5.2a) ───────────────────────────────────────────────────────────
+
+export interface SmsConnectionView {
+  channel: 'sms';
+  provider: 'twilio';
+  status: 'active' | 'disabled';
+  account_sid: string | null;
+  sender: string | null;
+  has_auth_token: boolean;
+  /** 'Trial' or 'Full', as Twilio said when the connection was saved. */
+  account_type: string | null;
+  /** Where the business points its Twilio number's incoming messages; null when this server has no public address. */
+  inbound_url: string | null;
+  last_tested_at: string | null;
+  last_test_ok: boolean | null;
+  last_test_error: string | null;
+}
+
+export interface SmsConnectionInput {
+  account_sid?: string;
+  /** Leave empty to keep the saved token. */
+  auth_token?: string;
+  sender?: string;
+}
+
+const ACCOUNT_SID = /^AC[0-9a-f]{32}$/i;
+const SERVICE_SID = /^MG[0-9a-f]{32}$/i;
+export const E164 = /^\+[1-9]\d{6,14}$/;
+
+/** The API's public address Twilio can reach (in development, a tunnel); null when not set. */
+export function publicApiBase(): string | null {
+  const base = (process.env.API_PUBLIC_URL || '').trim().replace(/\/$/, '');
+  return /^https?:\/\//i.test(base) ? base : null;
+}
+export function twilioWebhookUrl(connectionId: string, kind: 'status' | 'inbound'): string | null {
+  const base = publicApiBase();
+  return base ? `${base}/api/v1/public/twilio/${connectionId}/${kind}` : null;
+}
+
+function smsView(r: Row): SmsConnectionView {
+  const c = r.config_json || {};
+  return {
+    channel: 'sms', provider: 'twilio', status: r.status === 'disabled' ? 'disabled' : 'active',
+    account_sid: str(c.account_sid), sender: str(c.sender), has_auth_token: !!r.secrets_encrypted, account_type: str(c.account_type),
+    inbound_url: twilioWebhookUrl(r.id, 'inbound'),
+    last_tested_at: r.last_tested_at ? r.last_tested_at.toISOString() : null, last_test_ok: r.last_test_ok, last_test_error: r.last_test_error,
+  };
+}
+
+export async function getSmsConnection(businessId: string): Promise<SmsConnectionView | null> {
+  const r = await row(businessId, 'sms');
+  return r ? smsView(r) : null;
+}
+
+function tokenOf(r: Row): string | null {
+  if (!r.secrets_encrypted) return null;
+  return (JSON.parse(decrypt(r.secrets_encrypted)) as { auth_token?: string }).auth_token ?? null;
+}
+
+/** Save the business's Twilio account for SMS, after checking the SID and token with Twilio. */
+export async function saveSmsConnection(businessId: string, input: SmsConnectionInput, actorUserId: string): Promise<SmsConnectionView> {
+  const { rows: biz } = await adminPool.query('SELECT tenant_id FROM sys_businesses WHERE id = $1', [businessId]);
+  if (!biz[0]) throw new MessagingConnectionError(msg('errors:messaging.businessNotFound'), 404, 'NOT_FOUND');
+  const accountSid = str(input.account_sid);
+  const sender = (str(input.sender) ?? '').replace(/[\s()-]/g, '');
+  if (!accountSid || !ACCOUNT_SID.test(accountSid)) throw new MessagingConnectionError(msg('errors:messaging.twilioSidInvalid'));
+  if (!E164.test(sender) && !SERVICE_SID.test(sender)) throw new MessagingConnectionError(msg('errors:messaging.twilioSenderInvalid'));
+  const existing = await row(businessId, 'sms');
+  const given = typeof input.auth_token === 'string' && input.auth_token.trim() ? input.auth_token.trim() : null;
+  // The saved token is kept only for the same account.
+  const kept = existing && !given && str(existing.config_json?.account_sid) === accountSid ? tokenOf(existing) : null;
+  const authToken = given ?? kept;
+  if (!authToken) throw new MessagingConnectionError(msg('errors:messaging.twilioTokenRequired'));
+  let account;
+  try { account = await fetchAccount({ accountSid, authToken }); }
+  catch (err) { throw new MessagingConnectionError(msg('errors:messaging.twilioCheckFailed', { error: (err as Error).message })); }
+  const config = { account_sid: accountSid, sender, account_type: account.type };
+  await adminPool.query(
+    `INSERT INTO msg_provider_connections (tenant_id, business_id, channel, provider, config_json, secrets_encrypted, status, updated_by, last_tested_at, last_test_ok, last_test_error)
+     VALUES ($1, $2, 'sms', 'twilio', $3, $4, 'active', $5, NULL, NULL, NULL)
+     ON CONFLICT (business_id, channel) DO UPDATE SET provider = EXCLUDED.provider, config_json = EXCLUDED.config_json,
+       secrets_encrypted = EXCLUDED.secrets_encrypted, status = 'active', updated_by = EXCLUDED.updated_by, updated_at = NOW(),
+       last_tested_at = NULL, last_test_ok = NULL, last_test_error = NULL`,
+    [biz[0].tenant_id, businessId, JSON.stringify(config), encrypt(JSON.stringify({ auth_token: authToken })), actorUserId]);
+  await logAudit({ tenantId: biz[0].tenant_id, userId: actorUserId, action: 'messaging.connection_saved', resourceType: 'business', resourceId: businessId,
+    details: { channel: 'sms', provider: 'twilio' } });
+  return (await getSmsConnection(businessId))!;
+}
+
+/** How to send a business's campaign SMS, or null when it has no active connection. */
+export interface CampaignTexter {
+  connectionId: string;
+  trial: boolean;
+  send: (to: string, body: string) => Promise<{ sid: string; status: string }>;
+}
+
+export async function campaignTexter(businessId: string): Promise<CampaignTexter | null> {
+  const r = await row(businessId, 'sms');
+  if (!r || r.status !== 'active' || r.provider !== 'twilio') return null;
+  const c = r.config_json || {};
+  const authToken = tokenOf(r);
+  const accountSid = str(c.account_sid);
+  const sender = str(c.sender);
+  if (!authToken || !accountSid || !sender) return null;
+  return {
+    connectionId: r.id,
+    trial: str(c.account_type) === 'Trial',
+    send: (to, body) => sendSms({ accountSid, authToken }, { to, body, sender, statusCallback: twilioWebhookUrl(r.id, 'status') }),
+  };
+}
+
+/** The connection a Twilio webhook names: its business and the token its signature is checked with. */
+export async function webhookConnection(connectionId: string): Promise<{ id: string; tenant_id: string; business_id: string; auth_token: string } | null> {
+  const { rows } = await adminPool.query<Row & { tenant_id: string; business_id: string }>(
+    `SELECT id, tenant_id, business_id, provider, status, config_json, secrets_encrypted, last_tested_at, last_test_ok, last_test_error
+       FROM msg_provider_connections WHERE id = $1 AND channel = 'sms' AND provider = 'twilio'`, [connectionId]);
+  const r = rows[0];
+  const token = r ? tokenOf(r) : null;
+  return r && token ? { id: r.id, tenant_id: r.tenant_id, business_id: r.business_id, auth_token: token } : null;
 }
 
 /** Record the outcome of a connection test. */

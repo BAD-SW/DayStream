@@ -85,11 +85,14 @@ export async function scheduleCampaign(businessId: string, id: string, input: Sc
 export async function runCampaignNow(businessId: string, id: string): Promise<{ runId: string | null; matched: number; sent: number; failed: number; skipped: number; pending: number }> {
   const res = await apiClient.post(`${base}/${id}/run-now`, {}, scope(businessId)); return res.data.data;
 }
-export type ResultKind = 'matched' | 'sent' | 'failed' | 'not_sent' | 'unsubscribed';
+export type ResultKind = 'matched' | 'sent' | 'delivered' | 'failed' | 'not_sent' | 'unsubscribed' | 'replies';
 export type CampaignResults = Record<ResultKind | 'waiting' | 'sends', number> & { last_sent_at: string | null };
 export interface ResultPerson {
   delivery_id: string; customer_id: string | null; first_name: string | null; last_name: string | null; address: string | null;
   channel: string; status: string; error: string | null; run_started_at: string; sent_at: string | null; unsubscribed_at: string | null;
+  delivered_at: string | null;
+  /** The latest reply to this message (SMS, part 7a). */
+  reply: string | null; replied_at: string | null;
 }
 /** Results (part 6): the totals across all sends, and who is behind each. */
 export async function campaignResults(businessId: string, id: string): Promise<CampaignResults> {

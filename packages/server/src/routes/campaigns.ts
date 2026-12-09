@@ -172,7 +172,7 @@ campaignsRouter.post('/:id/run-now', requirePermission('campaigns:*'), async (re
   try { success(res, await runNow(businessId, id)); } catch (err) { fail(res, err, 'Run campaign now'); }
 });
 /** Results (part 6): the campaign's totals, and who is behind each. */
-const RESULT_KINDS: readonly ResultKind[] = ['matched', 'sent', 'failed', 'not_sent', 'unsubscribed'];
+const RESULT_KINDS: readonly ResultKind[] = ['matched', 'sent', 'delivered', 'failed', 'not_sent', 'unsubscribed', 'replies'];
 campaignsRouter.get('/:id/results', requirePermission('campaigns:read'), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
   const id = idOf(req.params.id, res); if (!id) return;

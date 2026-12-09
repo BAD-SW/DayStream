@@ -11,7 +11,9 @@ import type { Campaign, CampaignRun, CampaignResults as Totals, ResultKind, Resu
  * unsubscribed), each opening who is behind it, and its sends (the 5 latest, View all sends). Open and click
  * tracking is left for later (owner, 8 Dec 2026).
  */
-const KINDS: ResultKind[] = ['matched', 'sent', 'failed', 'not_sent', 'unsubscribed'];
+const KINDS: ResultKind[] = ['matched', 'sent', 'delivered', 'failed', 'not_sent', 'unsubscribed', 'replies'];
+/** Delivered and Replies are known for SMS only (part 7a): shown once the campaign has used SMS. */
+const SMS_ONLY: ResultKind[] = ['delivered', 'replies'];
 const LATEST = 5;
 const PAGE = 20;
 
@@ -43,7 +45,7 @@ export function CampaignResults({ businessId, campaign }: { businessId: string; 
       {!totals || totals.sends === 0 ? <p className="cte-muted">{t('when.noRuns')}</p> : (
         <>
           <div className="cmp-totals">
-            {KINDS.map((k) => (
+            {KINDS.filter((k) => !SMS_ONLY.includes(k) || campaign.channels.includes('sms')).map((k) => (
               <button key={k} type="button" className="cmp-total" disabled={!totals[k]} onClick={() => setPeople(k)}
                 aria-label={t('results.open', { what: t(`results.kind.${k}`), count: totals[k] })}>
                 <span className="cmp-total-value">{totals[k]}</span>
@@ -136,7 +138,8 @@ function PeopleList({ businessId, campaignId, kind, onClose }: { businessId: str
   const name = (p: ResultPerson) => [p.first_name, p.last_name].filter(Boolean).join(' ') || t('results.removedPerson');
   const why = (p: ResultPerson) => {
     if (p.status === 'skipped') return t(`results.reason.${p.error ?? 'other'}`, { defaultValue: t('results.reason.other') });
-    if (p.status === 'failed' || p.status === 'bounced') return p.error ?? '';
+    // DayStream's own reasons are shown in words; a provider's message as it came.
+    if (p.status === 'failed' || p.status === 'bounced') return p.error ? t(`results.reason.${p.error}`, { defaultValue: p.error }) : '';
     return '';
   };
   return (
@@ -153,7 +156,8 @@ function PeopleList({ businessId, campaignId, kind, onClose }: { businessId: str
                 <tr key={p.delivery_id}>
                   <td>{name(p)}</td><td>{p.address ?? '—'}</td><td>{formatDateTime(p.run_started_at)}</td>
                   <td>{t(`results.status.${p.status}`)}{p.unsubscribed_at && <div className="cte-muted">{t('results.unsubscribedOn', { when: formatDateTime(p.unsubscribed_at) })}</div>}
-                    {why(p) && <div className="cte-muted">{why(p)}</div>}</td>
+                    {why(p) && <div className="cte-muted">{why(p)}</div>}
+                    {p.reply && <blockquote className="cmp-reply">{p.reply}<div className="cte-muted">{t('results.repliedOn', { when: formatDateTime(p.replied_at ?? '') })}</div></blockquote>}</td>
                 </tr>
               ))}
             </tbody>

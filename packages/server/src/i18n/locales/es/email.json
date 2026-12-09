@@ -71,5 +71,6 @@
   "campaign.testSubject": "Correo de prueba de la conexión de tus campañas",
   "campaign.testBody": "Esta es una prueba de la conexión de correo por la que se enviarán tus campañas. Si puedes leerla, funciona.",
   "campaign.smsStop": "Responde STOP para no recibir más",
+  "campaign.smsTestBody": "Esta es una prueba de la conexión de SMS por la que se enviarán tus campañas. Si puedes leerla, funciona.",
   "campaign.testPrefix": "[Prueba] {{subject}}"
 }

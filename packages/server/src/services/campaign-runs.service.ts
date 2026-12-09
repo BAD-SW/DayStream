@@ -5,16 +5,16 @@ import { adminPool } from '../db/pool';
 import { logger } from '../middleware/logger';
 import { recipients } from './campaign-audience.service';
 import type { AudienceQuery } from './campaign-audience.service';
-import { campaignMailer } from './messaging-connections.service';
+import { campaignMailer, campaignTexter, E164 } from './messaging-connections.service';
 import { canContact } from './contactability.service';
 import { isModuleInUse, moduleChecksOn } from './modules.service';
 import { sendingEnabled, nextOccurrence, readiness } from './campaign-schedule.service';
 import { getCampaign, CampaignError } from './campaigns.service';
 import { msg } from '../i18n';
 import type { EveryUnit } from './campaign-schedule.service';
-import { businessTokens, cleanBody, cleanText, fillHtml, fillText, resolveBranding } from './campaign-render.service';
+import { businessTokens, cleanBody, cleanText, fillHtml, fillText, renderSms, resolveBranding } from './campaign-render.service';
 import type { Branding, Tokens } from './campaign-render.service';
-import { sendCampaignEmail } from './campaign-send.service';
+import { sendCampaignEmail, sendCampaignSms } from './campaign-send.service';
 import { storage } from './storage.service';
 
 /**
@@ -25,9 +25,11 @@ import { storage } from './storage.service';
  */
 
 export const PACE_PER_MINUTE = 100;
+/** SMS: one a second per business, a US long code's usual rate (design 5.2a). */
+export const SMS_PACE_PER_MINUTE = 60;
 const TIME_BUDGET_MS = 40_000;
-/** Channels that can be sent today (SMS, WhatsApp and post come with part 7). */
-const SENDABLE: readonly CampaignChannel[] = ['email'];
+/** Channels that can be sent today (WhatsApp and post come with parts 7b and 7c). */
+const SENDABLE: readonly CampaignChannel[] = ['email', 'sms'];
 
 /** Campaigns in use for the business (module checks are off in tests, as for requests). */
 const campaignsOn = async (businessId: string) => !moduleChecksOn() || isModuleInUse(businessId, 'module.campaigns');
@@ -62,6 +64,7 @@ async function prepareRun(client: PoolClient, c: DueCampaign, recurring: boolean
     `INSERT INTO cmp_runs (tenant_id, business_id, campaign_id, matched) VALUES ($1, $2, $3, $4) RETURNING id`, [c.tenant_id, c.business_id, c.id, people.length]);
   const connected = new Set<CampaignChannel>();
   if (await campaignMailer(c.business_id)) connected.add('email');
+  if (await campaignTexter(c.business_id)) connected.add('sms');
   if (people.length) {
     await client.query(
       `INSERT INTO cmp_deliveries (tenant_id, business_id, run_id, campaign_id, customer_id, channel, status, error)
@@ -209,8 +212,8 @@ async function skip(id: string, reason: string): Promise<void> {
 }
 
 async function sendOne(d: Pending, info: CampaignInfo, bizTokens: Tokens, summary: RunsSummary): Promise<void> {
-  // Only email is sent for now (SENDABLE); the rest are recorded as not sent.
-  if (d.channel !== 'email') { await skip(d.id, 'channel_not_connected'); summary.skipped += 1; return; }
+  // Email and SMS are sent (SENDABLE); the rest are recorded as not sent.
+  if (d.channel !== 'email' && d.channel !== 'sms') { await skip(d.id, 'channel_not_connected'); summary.skipped += 1; return; }
   // Agreement and address checked again at the moment of sending (requirement 7.1).
   const decision = await canContact(d.customer_id, d.business_id, d.channel, 'marketing');
   if (!decision.allowed || !decision.address) { await skip(d.id, decision.reason ?? 'no_contact_point'); summary.skipped += 1; return; }
@@ -220,6 +223,16 @@ async function sendOne(d: Pending, info: CampaignInfo, bizTokens: Tokens, summar
   const version = info.versions.find((v) => v.channel === d.channel && v.language === wanted) ?? info.versions.find((v) => v.channel === d.channel && v.language === info.defaultLanguage);
   if (!version || !version.body.trim()) { await skip(d.id, 'no_version'); summary.skipped += 1; return; }
   const tokens = { ...(await customerTokens(d.business_id, d.customer_id, info, version.language)), ...bizTokens };
+  if (d.channel === 'sms') {
+    // Twilio takes numbers in E.164 only (+ and the country code); others are not sent.
+    if (!E164.test(decision.address)) { await skip(d.id, 'invalid_phone'); summary.skipped += 1; return; }
+    const sms = await sendCampaignSms({
+      businessId: d.business_id, to: decision.address, deliveryId: d.id, customerId: d.customer_id, language: version.language,
+      campaignId: d.campaign_id, runId: d.run_id, body: renderSms(version.body, tokens, version.language).text,
+    });
+    if (sms.status === 'sent') summary.sent += 1; else summary.failed += 1;
+    return;
+  }
   const attachments: Array<{ filename: string; content: Buffer; contentType?: string }> = [];
   for (const a of version.attachments ?? []) {
     if (!info.files.has(a.path)) info.files.set(a.path, await storage.read(a.path));
@@ -240,11 +253,11 @@ async function sendPending(started: number, summary: RunsSummary, onlyRun: strin
   const { rows } = await adminPool.query<Pending>(
     `SELECT id, run_id, campaign_id, business_id, customer_id, channel FROM (
        SELECT d.id, d.run_id, d.campaign_id, d.business_id, d.customer_id, d.channel,
-              row_number() OVER (PARTITION BY d.business_id ORDER BY d.created_at, d.id) AS n
+              row_number() OVER (PARTITION BY d.business_id, d.channel = 'sms' ORDER BY d.created_at, d.id) AS n, d.channel = 'sms' AS is_sms
          FROM cmp_deliveries d JOIN cmp_runs r ON r.id = d.run_id AND r.status = 'running'
          JOIN cmp_campaigns m ON m.id = d.campaign_id AND m.status NOT IN ('paused', 'archived')
         WHERE d.status = 'pending' AND d.is_test = false AND ($2::uuid IS NULL OR d.run_id = $2::uuid)
-     ) x WHERE n <= $1 ORDER BY n, business_id`, [PACE_PER_MINUTE, onlyRun]);
+     ) x WHERE n <= CASE WHEN is_sms THEN $3::int ELSE $1::int END ORDER BY n, business_id`, [PACE_PER_MINUTE, onlyRun, SMS_PACE_PER_MINUTE]);
   const infos = new Map<string, CampaignInfo>();
   const bizTokens = new Map<string, Tokens>();
   const allowed = new Map<string, boolean>();
@@ -353,13 +366,16 @@ export async function runNow(businessId: string, campaignId: string): Promise<{ 
 
 // ── Results (Phase 43 part 6) ────────────────────────────────────────────────────────────────────────────
 
-export type ResultKind = 'matched' | 'sent' | 'failed' | 'not_sent' | 'unsubscribed';
+export type ResultKind = 'matched' | 'sent' | 'delivered' | 'failed' | 'not_sent' | 'unsubscribed' | 'replies';
 const RESULT_FILTER: Record<ResultKind, string> = {
   matched: 'TRUE',
   sent: `d.status IN ('sent', 'delivered')`,
   failed: `d.status IN ('failed', 'bounced')`,
   not_sent: `d.status = 'skipped'`,
   unsubscribed: `d.unsubscribed_at IS NOT NULL`,
+  // Delivered is known for SMS only (Twilio's status callbacks); plain SMTP cannot tell (part 6).
+  delivered: `d.status = 'delivered'`,
+  replies: `EXISTS (SELECT 1 FROM cmp_replies rp WHERE rp.delivery_id = d.id)`,
 };
 
 /** The campaign's totals across all its sends (tests not counted). */
@@ -368,6 +384,7 @@ export async function campaignResults(businessId: string, campaignId: string): P
     `SELECT count(*)::int AS matched,
             count(*) FILTER (WHERE ${RESULT_FILTER.sent})::int AS sent, count(*) FILTER (WHERE ${RESULT_FILTER.failed})::int AS failed,
             count(*) FILTER (WHERE ${RESULT_FILTER.not_sent})::int AS not_sent, count(*) FILTER (WHERE ${RESULT_FILTER.unsubscribed})::int AS unsubscribed,
+            count(*) FILTER (WHERE ${RESULT_FILTER.delivered})::int AS delivered, count(*) FILTER (WHERE ${RESULT_FILTER.replies})::int AS replies,
             count(*) FILTER (WHERE d.status = 'pending')::int AS waiting, count(DISTINCT d.run_id)::int AS sends, max(d.sent_at) AS last_sent_at
        FROM cmp_deliveries d WHERE d.campaign_id = $1 AND d.business_id = $2 AND d.is_test = false AND d.run_id IS NOT NULL`, [campaignId, businessId]);
   return rows[0];
@@ -376,6 +393,9 @@ export async function campaignResults(businessId: string, campaignId: string): P
 export interface ResultPerson {
   delivery_id: string; customer_id: string | null; first_name: string | null; last_name: string | null; address: string | null;
   channel: string; status: string; error: string | null; run_started_at: string; sent_at: string | null; unsubscribed_at: string | null;
+  delivered_at: string | null;
+  /** The latest reply to this message (SMS), with when it came. */
+  reply: string | null; replied_at: string | null;
 }
 
 /** Who is behind one of the totals, a page at a time, newest send first. */
@@ -387,8 +407,9 @@ export async function resultPeople(businessId: string, campaignId: string, kind:
   const { rows: total } = await adminPool.query<{ n: number }>(`SELECT count(*)::int AS n FROM cmp_deliveries d WHERE ${where}`, [campaignId, businessId]);
   const { rows } = await adminPool.query<ResultPerson>(
     `SELECT d.id AS delivery_id, d.customer_id, c.first_name, c.last_name, COALESCE(d.address, c.email) AS address, d.channel, d.status, d.error,
-            r.started_at AS run_started_at, d.sent_at, d.unsubscribed_at
+            r.started_at AS run_started_at, d.sent_at, d.unsubscribed_at, d.delivered_at, rp.body AS reply, rp.received_at AS replied_at
        FROM cmp_deliveries d JOIN cmp_runs r ON r.id = d.run_id LEFT JOIN cus_customers c ON c.id = d.customer_id
+       LEFT JOIN LATERAL (SELECT body, received_at FROM cmp_replies WHERE delivery_id = d.id ORDER BY received_at DESC LIMIT 1) rp ON TRUE
       WHERE ${where} ORDER BY r.started_at DESC, lower(COALESCE(c.last_name, '')), lower(COALESCE(c.first_name, '')) LIMIT $3 OFFSET $4`,
     [campaignId, businessId, size, from]);
   return { rows, total: total[0].n };

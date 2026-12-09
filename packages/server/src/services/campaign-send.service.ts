@@ -1,5 +1,7 @@
 import { adminPool } from '../db/pool';
-import { campaignMailer } from './messaging-connections.service';
+import { campaignMailer, campaignTexter, E164 } from './messaging-connections.service';
+import { TwilioError } from './twilio-gateway';
+import { setConsent } from './consent.service';
 import { preferenceUrl, oneClickUrl } from './campaign-preferences.service';
 import { msg } from '../i18n';
 import { resolveBranding, campaignFooter, emailDocument } from './campaign-render.service';
@@ -32,6 +34,67 @@ export interface EmailDelivery {
   /** A delivery prepared by a run: updated, not added. */
   deliveryId?: string;
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
+}
+
+export interface SmsDelivery {
+  businessId: string;
+  to: string;
+  /** The full text, the stop line included (renderSms). */
+  body: string;
+  customerId?: string | null;
+  language?: string | null;
+  campaignId?: string | null;
+  runId?: string | null;
+  isTest?: boolean;
+  deliveryId?: string;
+}
+
+/** Twilio: the number replied STOP to this sender (https://www.twilio.com/docs/api/errors/21610). */
+const TWILIO_OPTED_OUT = 21610;
+/** Twilio: not a valid phone number, or not one that can take texts. */
+const TWILIO_BAD_NUMBER = new Set([21211, 21614]);
+
+/** Send one campaign SMS through the business's Twilio account and record it (part 7a; design 5.2a). */
+export async function sendCampaignSms(d: SmsDelivery): Promise<{ id: string; status: 'sent' | 'failed'; error: string | null }> {
+  const { rows: biz } = await adminPool.query('SELECT tenant_id, default_language FROM sys_businesses WHERE id = $1', [d.businessId]);
+  if (!biz[0]) throw new CampaignSendError(msg('errors:messaging.businessNotFound'), 404, 'NOT_FOUND');
+  const texter = await campaignTexter(d.businessId);
+  if (!texter) throw new CampaignSendError(msg('errors:messaging.noSmsConnection'), 409, 'NO_CONNECTION');
+  const language = d.language || biz[0].default_language || null;
+  let id = d.deliveryId ?? '';
+  if (id) {
+    await adminPool.query(`UPDATE cmp_deliveries SET language = $2, address = $3 WHERE id = $1`, [id, language, d.to]);
+  } else {
+    const { rows } = await adminPool.query<{ id: string }>(
+      `INSERT INTO cmp_deliveries (tenant_id, business_id, run_id, campaign_id, customer_id, channel, language, address, is_test, status)
+       VALUES ($1, $2, $3, $4, $5, 'sms', $6, $7, $8, 'pending') RETURNING id`,
+      [biz[0].tenant_id, d.businessId, d.runId ?? null, d.campaignId ?? null, d.customerId ?? null, language, d.to, d.isTest === true]);
+    id = rows[0].id;
+  }
+  const failed = async (error: string) => {
+    await adminPool.query(`UPDATE cmp_deliveries SET status = 'failed', error = $2 WHERE id = $1`, [id, error.slice(0, 1000)]);
+    return { id, status: 'failed' as const, error };
+  };
+  if (!E164.test(d.to)) return failed('invalid_phone');
+  // A trial account can only send Twilio's own example texts (design 5.2a): a campaign text would be refused.
+  if (texter.trial && !d.isTest) return failed('twilio_trial');
+  try {
+    const out = await texter.send(d.to, d.body);
+    await adminPool.query(`UPDATE cmp_deliveries SET status = 'sent', sent_at = NOW(), provider_message_id = $2 WHERE id = $1`, [id, out.sid]);
+    return { id, status: 'sent', error: null };
+  } catch (err) {
+    const code = err instanceof TwilioError ? err.code : null;
+    if (d.customerId && !d.isTest && code === TWILIO_OPTED_OUT) {
+      // Twilio blocks texts to a number that replied STOP: the customer has opted out, even if DayStream was not told.
+      await setConsent({ customerId: d.customerId, channel: 'sms', category: 'marketing', given: false, method: 'keyword_reply' });
+      return failed('opted_out');
+    }
+    if (d.customerId && !d.isTest && code !== null && TWILIO_BAD_NUMBER.has(code)) {
+      await adminPool.query(`UPDATE cus_customers SET phone_deliverability = 'invalid', updated_at = NOW() WHERE id = $1 AND business_id = $2`, [d.customerId, d.businessId]);
+    }
+    const text = (err as Error)?.message || String(err);
+    return failed(code !== null ? `Twilio ${code}: ${text}` : text);
+  }
 }
 
 /** A refusal meaning the address does not exist (not a full mailbox or a passing problem). */
