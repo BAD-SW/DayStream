@@ -58,6 +58,11 @@ export const storagePaths = {
   /** Folder holding a service's image sizes (original/, large/, medium/, thumbnail/). */
   serviceImageFolder: (t: string, b: string, serviceId: string) => `${businessRoot(t, b)}/public/services/${seg(serviceId, 'service id')}`,
 
+  // --- Campaign templates (Phase 43, design 4.1a): body images are public (email programs fetch them),
+  // attachments private (read by the server when sending) ---
+  campaignImage: (t: string, b: string, templateId: string, fileExt: string) => `${businessRoot(t, b)}/public/campaigns/${seg(templateId, 'template id')}/${rid()}.${ext(fileExt)}`,
+  campaignAttachment: (t: string, b: string, templateId: string, fileExt: string) => `${businessRoot(t, b)}/private/campaigns/${seg(templateId, 'template id')}/${rid()}.${ext(fileExt)}`,
+  campaignTemplateFolder: (t: string, b: string, templateId: string, which: 'public' | 'private') => `${businessRoot(t, b)}/${which}/campaigns/${seg(templateId, 'template id')}`,
   // --- Tenant files (public) ---
   websiteMedia: (t: string, fileName: string) => `${tenantRoot(t)}/tenant/public/website/${String(fileName).replace(/[^A-Za-z0-9._-]/g, '_')}`,
   staffPhoto: (t: string, staffId: string, fileExt: string) => `${tenantRoot(t)}/tenant/public/staff/${seg(staffId, 'staff id')}-${rid()}.${ext(fileExt)}`,

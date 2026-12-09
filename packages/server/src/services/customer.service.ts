@@ -484,13 +484,13 @@ export async function updateCustomer(id: string, businessId: string, updates: Re
   if (!customer) return null;
 
   const allowedFields = ['email', 'first_name', 'last_name', 'phone', 'date_of_birth', 'gender', 'preferred_language', 'country', 'avatar_url', 'status', 'lifecycle_stage', 'owner_user_id', 'source_detail',
-    'address_line', 'city', 'postal_code', 'region', 'home_location_id'];
+    'address_line', 'city', 'postal_code', 'region', 'home_location_id', 'preferred_channel'];
   const fields: string[] = [];
   const values: any[] = [];
   let idx = 1;
 
   // An email or phone cleared on screen arrives as '': store that as "none".
-  for (const key of ['email', 'phone', 'owner_user_id', 'home_location_id', 'address_line', 'city', 'postal_code', 'region']) {
+  for (const key of ['email', 'phone', 'owner_user_id', 'home_location_id', 'address_line', 'city', 'postal_code', 'region', 'preferred_channel']) {
     if (updates[key] === '') updates[key] = null;
   }
   // The home location is one of the business's own active locations.

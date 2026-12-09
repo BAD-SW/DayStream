@@ -130,7 +130,7 @@ export const REPORT_CATALOG: ReportCategory[] = [
   },
   {
     id: 'marketing',
-    module: 'module.marketing',
+    module: 'module.campaigns',
     get label() { return text('catalog.category.marketing'); },
     accentColor: '#C25E8B',
     accentColorDark: '#DE86AC',

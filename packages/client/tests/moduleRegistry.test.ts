@@ -38,12 +38,12 @@ describe('Module Registry', () => {
       expect(modules.some(m => m.id === 'business')).toBe(false); // requires staff:read
     });
 
-    it('gates Marketing and Website on the permissions their APIs check', () => {
+    it('gates Campaigns and Website on the permissions their APIs check', () => {
       const settingsOnly = getVisibleModules('business', ['settings:*'], {});
-      expect(settingsOnly.some(m => m.id === 'marketing')).toBe(false);
+      expect(settingsOnly.some(m => m.id === 'campaigns')).toBe(false);
       expect(settingsOnly.some(m => m.id === 'website')).toBe(false);
-      const owner = getVisibleModules('business', ['marketing:*', 'cms:*'], {});
-      expect(owner.some(m => m.id === 'marketing')).toBe(true);
+      const owner = getVisibleModules('business', ['campaigns:*', 'cms:*'], {});
+      expect(owner.some(m => m.id === 'campaigns')).toBe(true);
       expect(owner.some(m => m.id === 'website')).toBe(true);
     });
 
@@ -123,7 +123,7 @@ describe('Module Registry', () => {
       expect(ids).toContain('inbox');
       expect(ids).toContain('customers');
       expect(ids).toContain('offerings');
-      for (const off of ['schedule', 'clock', 'timesheets', 'my-hours', 'accounting', 'marketing', 'website', 'community']) expect(ids).not.toContain(off);
+      for (const off of ['schedule', 'clock', 'timesheets', 'my-hours', 'accounting', 'campaigns', 'website', 'community']) expect(ids).not.toContain(off);
     });
     it('Time clock is one switch for Time Clock, Timesheets and My Hours', () => {
       const ids = getVisibleModules('business', owner, {}, 'business', new Set(['module.time_clock'])).map(m => m.id);
@@ -131,7 +131,7 @@ describe('Module Registry', () => {
     });
     it('with no business in view nothing is filtered', () => {
       const ids = getVisibleModules('business', owner, {}, 'business', null).map(m => m.id);
-      expect(ids).toEqual(expect.arrayContaining(['inbox', 'accounting', 'marketing', 'clock']));
+      expect(ids).toEqual(expect.arrayContaining(['inbox', 'accounting', 'campaigns', 'clock']));
     });
     it('a screen of a module not in use is not opened by its address', () => {
       expect(moduleOffForPath('/clock/admin', new Set(['module.inbox']))).toBe(true);

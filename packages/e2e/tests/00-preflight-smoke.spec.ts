@@ -64,7 +64,7 @@ test.describe('SMK-03 · Tenant admin screens open', () => {
 
 test.describe('SMK-04 · Business day-to-day screens open', () => {
   as('owner');
-  for (const r of ['/customers', '/bookings', '/bookings/calendar', '/schedule', '/clock', '/clock/admin', '/clock/mine', '/offers', '/business', '/accounting', '/payroll', '/reports', '/marketing', '/cms', '/settings']) {
+  for (const r of ['/customers', '/bookings', '/bookings/calendar', '/schedule', '/clock', '/clock/admin', '/clock/mine', '/offers', '/business', '/accounting', '/payroll', '/reports', '/campaigns', '/cms', '/settings']) {
     test(`SMK-04 · ${r}`, async ({ page, problems }) => {
       await expectOpensCleanly(page, problems, r, { allowRedirect: r === '/bookings' });
       await expect(page.getByRole('banner')).toContainText('DayStream'); // active business …0002 is named "DayStream"

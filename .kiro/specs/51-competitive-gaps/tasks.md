@@ -382,7 +382,7 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Client: Feature Flags with the modules and Apply (tenants); the Features tab of the tenant's window; Tenant Settings > Features with Apply (businesses); the Features tab of the business's window; Settings > Features for the business
 - [x] ✅ Client: menus, dashboard, Offerings tabs, Checkout, the customer's pages and the booking widget follow the modules in use; a screen of a module not in use is not opened by its address
 - [x] ✅ Tests: the four levels, Apply setting exactly the ticked list, taking away and giving back, what carries on, refused new use, new tenants and businesses start with none (modules.test.ts, moduleRegistry.test.ts)
-- [ ] Verify live and close with the owner
+- [x] ✅ Verify live and close with the owner (7 Dec 2026)
 ## 21. Open items raised along the way
 - [x] ✅ Decided (owner, 3 Dec 2026): no minimum notice or booking-ahead limit at all. A customer booking online can book any free time, like staff (walk-ins take the first free time; some businesses book repeat visits months ahead). The two service settings (2 hours, 30 days, never on a screen in use) removed with their checks (migration 202), and the unused /services/new page deleted
 - [x] ✅ Removed the minimum-notice and booking-ahead limits (availability, booking, booking rules, service API, seed and export, migration 202, tests) and the unused /services/new page; one request for booking times covers at most 92 days (a guard on the work, not a booking limit)
@@ -435,5 +435,5 @@ Not gap work: fixes found while testing the booking workflow (owner, 14 Nov 2026
 
 ---
 
-**Status**: 🟡 In Progress — gaps 1, 2, 3, 6, 7, 11, 14, 15, 17, 18 and 19 complete, and the open items (21) and booking clean-up (22) closed; gaps 8, 9, 12 and 13 moved to Phase 52 (post-MVP; owner, 3 Dec 2026), and gap 10 (owner, 6 Dec 2026); gaps 4 (two-way SMS and WhatsApp) and 5 (book-and-pay links) wait for the owner's talk with David; gaps 16 and 20 open, 20 (features per business) being worked (owner, 6 Dec 2026), then 16 (customer self-service)
+**Status**: 🟡 In Progress — gaps 1, 2, 3, 6, 7, 11, 14, 15, 17, 18, 19 and 20 complete, and the open items (21) and booking clean-up (22) closed; gaps 8, 9, 12 and 13 moved to Phase 52 (post-MVP; owner, 3 Dec 2026), and gap 10 (owner, 6 Dec 2026); gaps 4 (two-way SMS and WhatsApp) and 5 (book-and-pay links) wait for the owner's talk with David; gap 16 (customer self-service) open and next
 **Dependencies**: Phase 47, Phase 21, Phase 44, Phase 15, Phase 28

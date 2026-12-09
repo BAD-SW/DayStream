@@ -339,6 +339,7 @@ export function Customers() {
       <div style={styles.header}>
         <h1 style={styles.title}>{t('people.title')}</h1>
         <div style={styles.headerActions}>
+          <Button variant="outline" onClick={() => navigate('/customers/leads')}>{t('leads.button')}</Button>
           <Button variant="outline" onClick={() => navigate('/customers/segments')}>{t('segments.title')}</Button>
           <Button variant="outline" onClick={async () => {
             try {

@@ -27,6 +27,7 @@
     "pages/Tenants.tsx",
     "pages/reports/SystemReportRunner.tsx",
     "pages/reports/systemReportCatalog.ts",
+    "pages/settings/LanguageModelPanel.tsx",
     "pages/settings/PaymentProcessorsPanel.tsx"
   ],
   "notConvertedYet": []

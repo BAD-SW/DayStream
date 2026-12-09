@@ -2,7 +2,7 @@
 
 ## Overview
 
-Task breakdown to be defined once requirements and design are complete.
+Requirements and design first, with the owner; then the open decisions of design section 10; then the build in the order of design section 11, each part checked live with the owner before the next.
 
 ## Task Status Legend
 
@@ -17,6 +17,80 @@ Task breakdown to be defined once requirements and design are complete.
 ## 1. Requirements & Design
 
 ### 1.1 Discovery
-- [ ] Define campaign types, audiences, and scheduling
-- [ ] Reconcile with Phase 16 (Marketing Automation) and Phase 41 (Email Server)
-- [ ] Document requirements and design
+- [x] ✅ Confirm current state (Phase 16: campaign pages, segments, consent and reachability built; nothing sent, mock adapters, scheduling stub, no unsubscribe, tracking or template editor; sequences without an engine)
+- [x] ✅ The owner's model agreed (7 Dec 2026): Who, When, What, How, and Responses; what Phase 16 built is set aside
+- [x] ✅ Requirements written (requirements.md)
+- [x] ✅ Design written (design.md)
+- [x] ✅ Owner reviewed the requirements and the design (7 Dec 2026)
+
+### 1.2 Open decisions (design section 10)
+- [x] ✅ The language model: switchable, GroqCloud first, Google AI Studio as the fallback; the query re-used for recurring runs
+- [x] ✅ Email connections like card processors (the business's own, or provided by DayStream or the tenant)
+- [x] ✅ Single customers can be added and removed
+- [x] ✅ No shortest interval: the job runs every minute (changed 8 Dec 2026: recurring campaigns at most every 15 minutes)
+- [x] ✅ Email over plain SMTP only
+- [x] ✅ Saved segments are not a criterion (each list is curated from its sentence)
+- [x] ✅ Phase 16 sequences retired
+- [x] ✅ The criteria catalog: design 2.2 at go-live, more fields later
+- [x] ✅ Anyone with Campaigns, for now (one main page, one permission)
+- [x] ✅ Marketing renamed Campaigns, its own module at every level; connections on Settings > Integrations; Leads moved to People
+
+## 2. Sending and providers
+- [x] ✅ Marketing renamed Campaigns: the main menu item and page with tabs (Campaigns, Templates), the module (`module.campaigns`) and the permission (`campaigns:*`); Leads moved to People
+- [x] ✅ Migration: campaigns, templates, versions, runs, deliveries, provider connections, the customer's preferred channel
+- [x] ✅ Providers: email over SMTP (the business's own, or DayStream's provided by a system administrator); Settings > Integrations; the tenant level moved to Phase 52, Requirement 6 (owner, 7 Dec 2026)
+- [x] ✅ Sending one delivery; unsubscribe link and header; the public preference page
+- [x] ✅ Tests and live check with the owner (7 Dec 2026: email connection and test send checked; the preference page to be checked with the first real campaign)
+
+## 3. Templates (What)
+- [x] ✅ Campaign templates with channel and language versions, the editor, placeholders, attachments, channel rules, and a preview of each version with sample data
+- [x] ✅ Branding on the template (its own logo, optional, and colours; no business option)
+- [x] ✅ Images as resizable containers (upload or link) and links in the editor; the server cleans every body
+- [x] ✅ Test send (email; SMS and WhatsApp with part 7)
+- [x] ✅ Tests and live check with the owner (8 Dec 2026: a version on every channel, each previewed, and an email test sent)
+
+## 4. Audience (Who)
+
+### 4.1 Campaigns and their audience, without the language model (4a)
+- [x] ✅ Campaigns tab: the list, New campaign, the campaign page with its name, Who and How, archive and restore
+- [x] ✅ The criteria catalog, the query builder with its guardrails, the stored query, the preview with pills and counts by channel and reasons left out
+- [x] ✅ Adding and removing single customers
+- [x] ✅ How: the channels used and the default channel
+- [x] ✅ Tests and live check with the owner (8 Dec 2026)
+
+### 4.2 The language model (4b)
+- [x] ✅ The language model (switchable: GroqCloud, then Google AI Studio; order and models in Configuration, keys in the environment; 100 requests a day per business): interpreting the sentence, checking its answer, the exchange with the business (questions with choices, answers, pills at each step) until the audience is clear; the stored query re-used for runs
+- [x] ✅ Criteria added from the live check: a detail missing or recorded; the card on a membership expiring or expired; parts no criterion can express shown once, not asked about
+- [x] ✅ Tests and live check with the owner (8 Dec 2026)
+
+### 4.3 Draft it for me (4c)
+- [x] ✅ What on the campaign page: the template chosen, the versions written or missing, the "about" line
+- [x] ✅ Draft it for me: the "What is this campaign about?" line (required only for a draft), a subject and body per channel and language, changes asked in the business's own words
+- [x] ✅ One language at a time (a Language list) and drafts editable in place before saving
+- [x] ✅ Tests and live check with the owner (8 Dec 2026)
+
+## 5. Schedules (When)
+- [x] ✅ Fixed and recurring runs, the campaign runs job (every minute), pause, resume, switching, the resend rule
+- [x] ✅ Campaigns switched off for a business: recurring campaigns paused and fixed ones held, staying so until the owner resumes, reschedules or sends each one
+- [x] ✅ Sending: readiness, each customer's language, agreement checked again, the audience's placeholders, 100 a minute per business, channels not connected recorded as not sent
+- [x] ✅ Settings > Processes: the old Campaigns process removed; a Send campaigns switch in its place
+- [x] ✅ From the live check: Run now for both kinds; at most every 15 minutes; the 5 latest sends with View all sends; empty sends not recorded (last checked instead); a completed campaign can be sent again; date and time as separate fields
+- [x] ✅ Tests and live check with the owner (8 Dec 2026; the stop date of a recurring campaign still to be tried by hand)
+
+## 6. Results (Responses)
+- [x] ✅ Results on the campaign page: totals across all sends (matched, sent, failed, not sent, unsubscribed), each opening who is behind it, a page at a time
+- [x] ✅ The sends list moved from When into Results (the 5 latest, View all sends)
+- [x] ✅ Unsubscribes counted for the campaign they came from; an address the email server says does not exist marked as not working
+- [x] ❌ Email open and click tracking - left for later (owner, 8 Dec 2026): one-time promotions only, off by default
+- [x] ❌ Reading the sending mailbox for late bounces and replies, and "Delivered" for email - left for later (owner, 8 Dec 2026)
+- [x] ✅ Tests and live check with the owner (8 Dec 2026; the owner is still testing, accepted as complete)
+
+## 7. SMS, WhatsApp and post
+- [ ] Twilio for SMS and WhatsApp (with Phase 51 gap 4): sending, status, STOP and opt-outs, WhatsApp template approval, replies into the Inbox
+- [ ] Post: the list and print-ready PDFs
+- [ ] Tests and live check with the owner, and close the phase
+
+---
+
+**Status**: 🟡 In Progress
+**Last Updated**: December 7, 2026

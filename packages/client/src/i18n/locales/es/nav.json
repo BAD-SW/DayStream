@@ -23,8 +23,6 @@
   "modules.inbox.description": "Mensajes con clientes potenciales y clientes.",
   "modules.messages.title": "Mensajes",
   "modules.messages.description": "Escribe a la empresa",
-  "modules.marketing.title": "Marketing",
-  "modules.marketing.description": "Campañas y automatización",
   "modules.offerings.title": "Ofertas",
   "modules.offerings.description": "Servicios, productos, membresías y promociones",
   "modules.business.title": "Configuración del negocio",
@@ -165,5 +163,7 @@
   "bell.mark_all_read": "Marcar todo como leído",
   "bell.empty": "Nada nuevo.",
   "sidebar.adminDashboard": "Panel de administración",
-  "sidebar.brandTag": "Administración"
+  "sidebar.brandTag": "Administración",
+  "modules.campaigns.title": "Campañas",
+  "modules.campaigns.description": "Llega a tus clientes por correo, SMS, WhatsApp y correo postal"
 }

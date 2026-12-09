@@ -57,6 +57,8 @@ const updateCustomerSchema = Joi.object({
   postal_code: Joi.string().max(20).allow('', null),
   region: Joi.string().max(100).allow('', null),
   home_location_id: Joi.string().uuid().allow('', null),
+  // How they prefer to receive campaigns (Phase 43); empty: no preference.
+  preferred_channel: Joi.string().valid('email', 'sms', 'whatsapp', 'post').allow('', null),
 }).min(1);
 
 // --- Routes ---

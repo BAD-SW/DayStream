@@ -404,7 +404,7 @@ Customers
 
 **User Story**: As the platform owner, I want to roll a module out step by step (tested on the platform, then given to chosen tenants, then by each tenant to chosen businesses, then used by each business that wants it), so that a business only sees what fits it, and a module for one industry or region is not shown to everyone else.
 
-**Current state**: Confirmed in the code (15 Nov 2026, checked again 6 Dec 2026):
+**Current state**: ✅ Complete, closed with the owner (7 Dec 2026); the description below is what was there before. Confirmed in the code (15 Nov 2026, checked again 6 Dec 2026):
 - Features (online booking, waitlist, memberships, packages, two-way SMS, community, advanced reporting, prospects, loyalty points, events) are switched on or off on the system's Configuration > Feature Flags page, for the whole platform.
 - The database already has a tenant level: a flag can be overridden for one tenant (`sys_feature_flag_overrides`, with an API route to set it), but no screen sets it, and there is no business level at all.
 - The sidebar and dashboard hide a module when its flag is off, but the flags are worked out for the tenant only, and most of the server does not check them (a switched-off feature is hidden, not refused). Reading the flags needs the settings permission, so other users get none.

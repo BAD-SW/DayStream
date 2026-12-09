@@ -46,7 +46,13 @@ One section per requirement, each worked as confirm, specify, build, verify. The
 - [ ] Build
 - [ ] Verify live and close with the owner
 
+## 6. Tenant email server (Requirement 6, from Phase 43)
+- [x] ✅ Confirm current state (7 Dec 2026: one email connection per business, its own or DayStream's; nothing at tenant level)
+- [ ] Agree requirements and design (the tenant's connection, sending to its businesses, providing it to businesses)
+- [ ] Build
+- [ ] Verify live and close with the owner
+
 ---
 
 **Status**: 📋 Planned
-**Last Updated**: December 6, 2026
+**Last Updated**: December 7, 2026

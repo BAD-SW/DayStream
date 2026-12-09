@@ -343,6 +343,7 @@ function OverviewTab({ customer, tags, preferences, staff, onUpdate, onOpenConse
     date_of_birth: dateOnly(customer.date_of_birth),
     gender: customer.gender || '',
     preferred_language: customer.preferred_language || 'en',
+    preferred_channel: customer.preferred_channel || '',
     country: customer.country || '',
     lifecycle_stage: customer.lifecycle_stage || 'lead',
     owner_user_id: customer.owner_user_id || '',
@@ -398,6 +399,16 @@ function OverviewTab({ customer, tags, preferences, staff, onUpdate, onOpenConse
             </div>
             <div style={styles.formGroup}><label style={styles.fieldLabel} htmlFor="f-lang">{t('create.language')}</label>
               <LanguageSelect languages={businessLanguages} id="f-lang" style={{ ...styles.fieldInput, ...mark('preferred_language') }} value={form.preferred_language} onChange={(v) => setForm({ ...form, preferred_language: v })} />
+            </div>
+            {/* How they prefer to receive campaigns (Phase 43). */}
+            <div style={styles.formGroup}><label style={styles.fieldLabel} htmlFor="f-channel">{t('detail.contact.preferredChannel')}</label>
+              <select id="f-channel" style={{ ...styles.fieldInput, ...mark('preferred_channel') }} value={form.preferred_channel} onChange={(e) => setForm({ ...form, preferred_channel: e.target.value })}>
+                <option value="">{t('detail.contact.noPreference')}</option>
+                <option value="email">{t('detail.contact.channel.email')}</option>
+                <option value="sms">{t('detail.contact.channel.sms')}</option>
+                <option value="whatsapp">{t('detail.contact.channel.whatsapp')}</option>
+                <option value="post">{t('detail.contact.channel.post')}</option>
+              </select>
             </div>
             {text('country', t('create.country'))}
             <div style={styles.formGroup}><label style={styles.fieldLabel} htmlFor="f-stage">{t('detail.contact.lifecycleStage')}</label>

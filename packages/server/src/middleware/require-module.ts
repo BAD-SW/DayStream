@@ -29,8 +29,9 @@ export const MODULE_ROUTES: ModuleRoute[] = [
   { prefix: '/v1/schedule', key: 'module.schedule' },
   { prefix: '/v1/ap', key: 'module.accounting' },
   { prefix: '/v1/payroll', key: 'module.accounting' },
-  // Unsubscribing and the providers' delivery reports keep working for what was already sent.
-  { prefix: '/v1/marketing', key: 'module.marketing', allow: [/^\/unsubscribe$/, /^\/webhooks\//, /^\/funnels\/[^/]+\/submit$/] },
+  // Campaigns (Phase 43; Marketing renamed).
+  { prefix: '/v1/campaigns', key: 'module.campaigns' },
+  { prefix: '/v1/campaign-templates', key: 'module.campaigns' },
   // A website already live keeps taking its forms.
   { prefix: '/v1/cms', key: 'module.website', allow: [/^\/forms\/submit$/] },
   { prefix: '/v1/clock', key: 'module.time_clock' },

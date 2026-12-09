@@ -1177,7 +1177,7 @@ Agreed with the owner on 6 Dec 2026. A module is used by a business only when fo
 | `module.inbox` | Inbox | Inbox; the customer's Messages | Settings > Inbox; the unread count |
 | `module.schedule` | Schedule | Schedule | |
 | `module.accounting` | Accounting | Accounting (books, invoices, accounts payable, payroll pages) | Reports: the Accounting category and Payroll summary |
-| `module.marketing` | Marketing | Marketing | Setting up campaigns and automations (those already scheduled keep sending, as what is in force carries on); the Marketing reports |
+| `module.marketing` | Marketing | Marketing | Setting up campaigns and automations; the Marketing reports. Phase 43 renames it Campaigns (`module.campaigns`), and its recurring campaigns are paused while it is off, an exception to what carries on (owner, 7 Dec 2026; Phase 43 requirement 7.4) |
 | `module.website` | Website | Website (CMS) | |
 | `module.time_clock` | Time clock | Time Clock, Timesheets, My Hours | The Clock PIN on Profile; the Timesheet report |
 | `module.community` | Community | Community (staff and customers) | |

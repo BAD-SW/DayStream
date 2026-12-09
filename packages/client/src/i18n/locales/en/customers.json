@@ -1000,5 +1000,14 @@
   "formsTab.saveForm": "Save form",
   "formsTab.staffNote": "You are filling this in for the customer, and it is recorded as completed by staff.",
   "formsTab.language": "Language",
-  "formsTab.default": "Default"
+  "formsTab.default": "Default",
+  "leads.button": "Leads",
+  "leads.title": "Leads",
+  "leads.back": "← Back to People",
+  "detail.contact.preferredChannel": "Preferred channel for campaigns",
+  "detail.contact.noPreference": "No preference",
+  "detail.contact.channel.email": "Email",
+  "detail.contact.channel.sms": "SMS",
+  "detail.contact.channel.whatsapp": "WhatsApp",
+  "detail.contact.channel.post": "Post"
 }

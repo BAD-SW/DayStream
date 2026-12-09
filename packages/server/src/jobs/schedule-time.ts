@@ -35,7 +35,7 @@ function zoneOffsetMs(date: Date, tz: string): number {
 }
 
 /** The UTC instant for a wall clock Y-M-D H:M in `tz` (DST-correct). */
-function zonedWallClockToUtc(y: number, mo: number, d: number, h: number, mi: number, tz: string): Date {
+export function zonedWallClockToUtc(y: number, mo: number, d: number, h: number, mi: number, tz: string): Date {
   const utcGuess = Date.UTC(y, mo - 1, d, h, mi, 0);
   const offset = zoneOffsetMs(new Date(utcGuess), tz);
   let instant = utcGuess - offset;
@@ -47,7 +47,7 @@ function zonedWallClockToUtc(y: number, mo: number, d: number, h: number, mi: nu
 }
 
 /** The calendar Y-M-D and weekday of `instant` AS SEEN in `tz`. */
-function zonedParts(instant: Date, tz: string): { y: number; mo: number; d: number; dow: number } {
+export function zonedParts(instant: Date, tz: string): { y: number; mo: number; d: number; dow: number } {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: tz, hour12: false, weekday: 'short',
     year: 'numeric', month: '2-digit', day: '2-digit',
@@ -77,6 +77,8 @@ export function computeNextRunUtc(spec: ScheduleSpec, from: Date = new Date()): 
   const freq = spec.frequency || 'daily';
 
   // High-frequency schedules are offset-based, not wall-clock-based.
+  // Every minute (campaign runs): a little under a minute, so the 60-second poll never skips one.
+  if (freq === 'every_minute') return new Date(from.getTime() + 50 * 1000).toISOString();
   if (freq === 'every_15min') return new Date(from.getTime() + 15 * 60 * 1000).toISOString();
   if (freq === 'hourly') return new Date(from.getTime() + 60 * 60 * 1000).toISOString();
 

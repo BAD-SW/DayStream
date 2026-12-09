@@ -65,5 +65,11 @@
   "plain.title.eventReminder": "Un recordatorio de tu evento",
   "plain.title.eventMessage": "Un mensaje sobre tu evento",
   "types.event.reminder": "Recordatorio del evento",
-  "types.event.message": "Mensaje del evento"
+  "types.event.message": "Mensaje del evento",
+  "campaign.footerWhy": "Recibes este mensaje porque aceptaste recibir noticias de {{business}}.",
+  "campaign.footerStop": "Darte de baja o cambiar tus preferencias",
+  "campaign.testSubject": "Correo de prueba de la conexión de tus campañas",
+  "campaign.testBody": "Esta es una prueba de la conexión de correo por la que se enviarán tus campañas. Si puedes leerla, funciona.",
+  "campaign.smsStop": "Responde STOP para no recibir más",
+  "campaign.testPrefix": "[Prueba] {{subject}}"
 }

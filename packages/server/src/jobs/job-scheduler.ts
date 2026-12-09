@@ -24,6 +24,14 @@ export function startJobScheduler(): void {
 
   logger.info(`Job scheduler started (instance: ${instanceId}, poll: ${POLL_INTERVAL_MS}ms)`);
 
+  // An every-minute job is never more than a minute away. A job created by a migration while older code was
+  // running could be failed by that code and parked on its fallback (daily at midnight): brought back here.
+  adminPool.query(
+    `UPDATE sys_scheduled_jobs SET next_run_at = NOW(), consecutive_failures = 0
+      WHERE enabled = true AND frequency = 'every_minute' AND next_run_at > NOW() + INTERVAL '1 minute'`,
+  ).then((r) => { if (r.rowCount) logger.warn(`Job scheduler: ${r.rowCount} every-minute job(s) brought forward`); })
+    .catch((err: unknown) => logger.error('Job scheduler: could not check every-minute jobs', { error: (err as Error)?.message }));
+
   // Start polling
   pollHandle = setInterval(pollAndExecute, POLL_INTERVAL_MS);
 

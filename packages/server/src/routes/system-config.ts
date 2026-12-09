@@ -34,6 +34,48 @@ async function upsertSystemConfig(category: string, data: Record<string, any>, u
 
 
 // ============================================================
+// Language model (Phase 43, design 2.1a): the providers' order and models, the daily limit per business.
+// The keys stay in the environment: only whether each is set is shown.
+// ============================================================
+
+systemConfigRouter.get('/language-model', requirePermission('*:*'), async (_req: Request, res: Response) => {
+  try {
+    const { getLlmSettings, hasKey, LLM_PROVIDERS } = await import('../services/llm.service');
+    const settings = await getLlmSettings();
+    success(res, { ...settings, keys: Object.fromEntries(LLM_PROVIDERS.map((p) => [p, hasKey(p)])) });
+  } catch (err: unknown) {
+    console.error('Failed to get language model settings', (err as Error)?.message || err);
+    error(res, 'Failed to get language model settings', 'INTERNAL_ERROR', 500);
+  }
+});
+
+systemConfigRouter.put('/language-model', requirePermission('*:*'), async (req: Request, res: Response) => {
+  try {
+    const authReq = req as AuthenticatedRequest;
+    const { saveLlmSettings, hasKey, LLM_PROVIDERS } = await import('../services/llm.service');
+    const settings = await saveLlmSettings(req.body, authReq.user.sub);
+    await logAudit({ tenantId: authReq.user.tid, userId: authReq.user.sub, action: 'system_config.language_model.updated', resourceType: 'system_config', details: { category: 'language_model', providers: settings.providers, limit: settings.daily_limit_per_business } });
+    success(res, { ...settings, keys: Object.fromEntries(LLM_PROVIDERS.map((p) => [p, hasKey(p)])) });
+  } catch (err: unknown) {
+    console.error('Failed to save language model settings', (err as Error)?.message || err);
+    error(res, 'Failed to save language model settings', 'INTERNAL_ERROR', 500);
+  }
+});
+
+systemConfigRouter.post('/language-model/test', requirePermission('*:*'), async (req: Request, res: Response) => {
+  try {
+    const { testProvider, LLM_PROVIDERS } = await import('../services/llm.service');
+    const provider = req.body?.provider;
+    const model = typeof req.body?.model === 'string' ? req.body.model.trim() : '';
+    if (!LLM_PROVIDERS.includes(provider) || !/^[\w./:-]{1,100}$/.test(model)) { error(res, 'Choose a provider and give a model name', 'VALIDATION_ERROR', 400); return; }
+    success(res, await testProvider(provider, model));
+  } catch (err: unknown) {
+    console.error('Failed to test the language model', (err as Error)?.message || err);
+    error(res, 'Failed to test the language model', 'INTERNAL_ERROR', 500);
+  }
+});
+
+// ============================================================
 // Email Configuration
 // ============================================================
 
