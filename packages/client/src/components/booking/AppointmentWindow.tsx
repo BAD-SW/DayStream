@@ -35,7 +35,7 @@ import { getSelfCheckInLink } from '../../api/selfCheckIn';
 // in the calendar popup (as a window over the calendar) and when a booking is clicked (Edit / View).
 // - Customer search: first name, surname, the email before the @ (never the domain) and the phone (NA-9).
 // - Location and Staff: only what is free with the other choices is listed; Location first (NA-7, NA-8).
-// - Services in pages of 6 (3 rows × 2), with search; options as chips; participants for shared rooms.
+// - Services listed in full up to 12 (6 rows × 2; owner, 10 Dec 2026: the section grows rather than paging), in pages beyond that, with search; options as chips; participants for shared rooms.
 // ============================================================
 
 export interface SvcItem { id: string; name: string; category_name?: string; booking_type: string; max_capacity: number | null; /** Requires Dedicated Staff ticked (stage 3); left out: every type but Resource. */ needs_staff?: boolean; default_chart_group_id?: string | null; payment_rule: servicesApi.PaymentRule; variants: ServiceVariant[] }
@@ -164,7 +164,9 @@ export function CustomerPicker({ businessId, customer, onCustomer, walk, onWalk,
 }
 
 // ---------- 2 Service ----------
-const SPP = 6; // services per page: 3 rows × 2 columns
+/** Services shown at once: up to 6 rows × 2 on the appointment page (the section grows), 3 rows × 2 in the compact panel. */
+const SPP = 12;
+const SPP_COMPACT = 6;
 export function ServicePicker({ services, serviceId, onService, compact, disabled, onlyFor }: {
   services: SvcItem[]; serviceId: string; onService: (id: string) => void; compact?: boolean; disabled?: boolean;
   /** from a staff column: only the services that person does, with Show all (hub fStaff) */
@@ -176,8 +178,9 @@ export function ServicePicker({ services, serviceId, onService, compact, disable
   const [all, setAll] = useState(false);
   const limit = onlyFor && !all ? onlyFor.ids : null;
   const found = services.filter((x) => (!sq.trim() || x.name.toLowerCase().includes(sq.trim().toLowerCase())) && (!limit || limit.includes(x.id)));
-  const pages = Math.max(1, Math.ceil(found.length / SPP)); const pg = Math.min(page, pages - 1);
-  const shown = found.slice(pg * SPP, pg * SPP + SPP);
+  const per = compact ? SPP_COMPACT : SPP;
+  const pages = Math.max(1, Math.ceil(found.length / per)); const pg = Math.min(page, pages - 1);
+  const shown = found.slice(pg * per, pg * per + per);
   const sel = services.find((x) => x.id === serviceId);
   return (
     <div className="mk-f">
@@ -185,11 +188,14 @@ export function ServicePicker({ services, serviceId, onService, compact, disable
       {limit && <p className="mk-hint" style={{ margin: '0 0 var(--space-sm)' }}>{t('appt.servicesDoes', { name: onlyFor!.name })}{' '}<button type="button" className="lk2" onClick={() => { setAll(true); setPage(0); }}>{t('appt.showAll')}</button></p>}
       <div className="sv-top">
         <input type="text" value={sq} onChange={(e) => { setSq(e.target.value); setPage(0); }} placeholder={t('appt.searchServicesPlaceholder')} autoComplete="off" aria-label={t('appt.searchServices')} disabled={disabled} />
-        <div className="sv-pager" aria-label={t('appt.servicePages')}>
-          <button type="button" disabled={pg === 0 || disabled} onClick={() => setPage(pg - 1)} aria-label={t('appt.previousServices')}>‹</button>
-          <span>{found.length ? `${pg + 1} / ${pages}` : '0'}</span>
-          <button type="button" disabled={pg >= pages - 1 || disabled} onClick={() => setPage(pg + 1)} aria-label={t('appt.nextServices')}>›</button>
-        </div>
+        {/* Pages only when the services do not all fit. */}
+        {pages > 1 && (
+          <div className="sv-pager" aria-label={t('appt.servicePages')}>
+            <button type="button" disabled={pg === 0 || disabled} onClick={() => setPage(pg - 1)} aria-label={t('appt.previousServices')}>‹</button>
+            <span>{`${pg + 1} / ${pages}`}</span>
+            <button type="button" disabled={pg >= pages - 1 || disabled} onClick={() => setPage(pg + 1)} aria-label={t('appt.nextServices')}>›</button>
+          </div>
+        )}
       </div>
       <div className={`svcs${compact ? ' svcs-c' : ''}`}>
         {found.length === 0 && <p className="mk-hint">{services.length ? t('appt.noServiceMatches', { query: sq }) : t('appt.loadingServices')}</p>}

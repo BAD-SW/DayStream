@@ -37,13 +37,18 @@ describe('New Appointment round 8 parts (THE-23 4.1)', () => {
     expect((screen.getByText('Add and select') as HTMLButtonElement).disabled).toBe(true); // email or phone needed
   });
 
-  it('services as boxes in pages of 6, with search', () => {
+  it('services as boxes, all shown up to 12 (pages beyond; 6 in the compact panel), with search', () => {
     const onService = vi.fn();
-    render(<ServicePicker services={svcs} serviceId="" onService={onService} />);
-    expect(screen.getAllByRole('button', { pressed: false }).filter((b) => b.className === 'svc')).toHaveLength(6);
+    const { rerender } = render(<ServicePicker services={svcs} serviceId="" onService={onService} />);
+    // 8 services: all shown, no pages.
+    expect(screen.getAllByRole('button', { pressed: false }).filter((b) => b.className === 'svc')).toHaveLength(8);
+    expect(screen.queryByLabelText('Next services')).toBeNull();
+    // The compact panel keeps pages of 6.
+    rerender(<ServicePicker services={svcs} serviceId="" onService={onService} compact />);
     expect(screen.getByText('1 / 2')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Next services'));
     expect(screen.getByText('Service 7')).toBeTruthy();
+    rerender(<ServicePicker services={svcs} serviceId="" onService={onService} />);
     fireEvent.change(screen.getByLabelText('Search services'), { target: { value: 'Service 3' } });
     fireEvent.click(screen.getByText('Service 3'));
     expect(onService).toHaveBeenCalledWith('s3');
