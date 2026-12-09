@@ -14,6 +14,7 @@ import { CriterionEditor } from '../components/campaigns/CriterionEditor';
 import { AudienceSentence } from '../components/campaigns/AudienceSentence';
 import { CampaignWhat } from '../components/campaigns/CampaignWhat';
 import { CampaignWhen } from '../components/campaigns/CampaignWhen';
+import { CampaignResults } from '../components/campaigns/CampaignResults';
 import { describeCriterion } from '../components/campaigns/criteriaText';
 import * as api from '../api/campaigns';
 import type { Campaign, AudienceSummary, CustomerHit } from '../api/campaigns';
@@ -279,6 +280,8 @@ export function CampaignEditor() {
         </label>
         {form.channels.includes('post') && <p className="cte-muted">{t('how.postNote')}</p>}
       </section>
+
+      <CampaignResults businessId={businessId} campaign={campaign} />
 
       {editing && (
         <CriterionEditor initial={editing.index === null ? null : form.criteria[editing.index]} languages={languages}

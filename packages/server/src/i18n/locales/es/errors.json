@@ -1770,5 +1770,6 @@
   "campaigns.runNowSendingOff": "El envío de campañas está desactivado en Configuración > Procesos",
   "campaigns.runNowNotAllowed": "Una campaña en pausa o archivada no se puede enviar: reanúdala o restáurala primero",
   "campaigns.runNowRunning": "Esta campaña ya se está enviando: espera a que termine",
-  "campaigns.everyMinimum": "Una campaña periódica puede enviarse como mucho cada {{minutes}} minutos"
+  "campaigns.everyMinimum": "Una campaña periódica puede enviarse como mucho cada {{minutes}} minutos",
+  "campaigns.resultKindInvalid": "Elige qué resultado mostrar"
 }

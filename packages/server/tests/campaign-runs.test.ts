@@ -8,6 +8,7 @@ import { removeTestData } from './helpers/cleanup';
 import { runCampaigns } from '../src/services/campaign-runs.service';
 import { nextOccurrence, parseLocal } from '../src/services/campaign-schedule.service';
 import { getAvailableJobTypes } from '../src/jobs/job-registry';
+import { preferenceToken } from '../src/services/campaign-preferences.service';
 
 // Phase 43, part 5 (When): readiness, fixed and recurring schedules in the business's time zone, the campaign runs
 // job (deliveries prepared, agreement checked again, each customer's language, placeholders filled), channels not
@@ -16,7 +17,10 @@ import { getAvailableJobTypes } from '../src/jobs/job-registry';
 const sent: Array<{ to?: string; subject?: string; html?: string; text?: string }> = [];
 vi.mock('nodemailer', async (orig) => {
   const real = await orig<typeof import('nodemailer')>();
-  const fake = { sendMail: async (m: { to?: string; subject?: string; html?: string; text?: string }) => { sent.push(m); return { messageId: `<run-${sent.length}@x>` }; } };
+  const fake = { sendMail: async (m: { to?: string; subject?: string; html?: string; text?: string }) => {
+    if (String(m.to).includes('gone')) throw new Error('550 5.1.1 <gus-gone@runs.test>: Recipient address rejected: User unknown');
+    sent.push(m); return { messageId: `<run-${sent.length}@x>` };
+  } };
   return { ...real, default: { ...real, createTransport: () => fake, getTestMessageUrl: () => false }, createTransport: () => fake };
 });
 
@@ -53,9 +57,9 @@ async function customer(key: string, fields: Record<string, unknown>, consentOn:
       [TENANT_ID, BIZ, C[key], ch]);
   }
 }
-async function newCampaign(name: string, channels = ['email']): Promise<string> {
+async function newCampaign(name: string, channels = ['email'], city = 'Runville'): Promise<string> {
   const id = (await request('POST', u(''), { name }, OWNER)).body.data.id as string;
-  const r = await request('PUT', u(`/${id}`), { criteria: [{ kind: 'city', values: ['Runville'] }], channels, default_channel: 'email', template_id: TEMPLATE }, OWNER);
+  const r = await request('PUT', u(`/${id}`), { criteria: [{ kind: 'city', values: [city] }], channels, default_channel: 'email', template_id: TEMPLATE }, OWNER);
   expect(r.statusCode).toBe(200);
   return id;
 }
@@ -221,6 +225,38 @@ describe('Campaign When and runs (Phase 43, part 5)', () => {
     expect(off.statusCode).toBe(409);
     expect(off.body.code).toBe('SENDING_OFF');
     await request('PUT', u('/sending'), { enabled: true }, OWNER);
+  });
+
+  it('Results: totals across sends, who is behind each, and unsubscribes counted for the campaign they came from', async () => {
+    const id = await newCampaign('Results');
+    await request('POST', u(`/${id}/run-now`), {}, OWNER);
+    await request('POST', u(`/${id}/run-now`), {}, OWNER);
+    const totals = await request('GET', u(`/${id}/results`), undefined, OWNER);
+    expect(totals.body.data).toMatchObject({ sends: 2, matched: 6, sent: 6, failed: 0, not_sent: 0, unsubscribed: 0, waiting: 0 });
+    // Ben stops email from his preference link: it counts for this campaign (his latest email from it).
+    const stop = await request('PUT', `/api/v1/public/campaign-preferences/${preferenceToken(C.Ben)}`, { email: false });
+    expect(stop.statusCode).toBe(200);
+    expect((await request('GET', u(`/${id}/results`), undefined, OWNER)).body.data.unsubscribed).toBe(1);
+    const who = await request('GET', u(`/${id}/results/people?kind=unsubscribed`), undefined, OWNER);
+    expect(who.body.data.total).toBe(1);
+    expect(who.body.data.rows[0]).toMatchObject({ customer_id: C.Ben, status: 'sent' });
+    expect((await request('GET', u(`/${id}/results/people?kind=everything`), undefined, OWNER)).statusCode).toBe(400);
+    // Agreeing again for the other tests.
+    await adminPool.query(`UPDATE mkt_communication_preferences SET opted_in = true WHERE customer_id = $1 AND channel = 'email' AND category = 'marketing'`, [C.Ben]);
+  });
+
+  it('marks an address the email server says does not exist as not working, so later sends leave it out', async () => {
+    await customer('Gus', { email: 'gus-gone@runs.test', city: 'Gonetown' }, ['email']);
+    const id = await newCampaign('Gone', ['email'], 'Gonetown');
+    const first = await request('POST', u(`/${id}/run-now`), {}, OWNER);
+    expect(first.body.data).toMatchObject({ matched: 1, sent: 0, failed: 1 });
+    expect((await adminPool.query(`SELECT email_deliverability FROM cus_customers WHERE id = $1`, [C.Gus])).rows[0].email_deliverability).toBe('invalid');
+    const failed = await request('GET', u(`/${id}/results/people?kind=failed`), undefined, OWNER);
+    expect(failed.body.data.rows[0]).toMatchObject({ customer_id: C.Gus, status: 'bounced' });
+    expect(failed.body.data.rows[0].error).toContain('User unknown');
+    // Next time Gus is left out before anything is prepared (address not working).
+    const preview = await request('POST', u(`/${id}/audience/preview`), { criteria: [{ kind: 'city', values: ['Gonetown'] }], channels: ['email'], default_channel: 'email', list: 'excluded' }, OWNER);
+    expect(preview.body.data.rows[0]).toMatchObject({ first_name: 'Gus', excluded: 'undeliverable' });
   });
 
   it('replaces the old Campaigns process: no schedule for it on Settings > Processes', () => {

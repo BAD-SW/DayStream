@@ -350,3 +350,46 @@ export async function runNow(businessId: string, campaignId: string): Promise<{ 
        FROM cmp_deliveries WHERE run_id = $1`, [prepared.runId]);
   return { runId: prepared.runId, matched: prepared.matched, ...counts.rows[0] };
 }
+
+// ── Results (Phase 43 part 6) ────────────────────────────────────────────────────────────────────────────
+
+export type ResultKind = 'matched' | 'sent' | 'failed' | 'not_sent' | 'unsubscribed';
+const RESULT_FILTER: Record<ResultKind, string> = {
+  matched: 'TRUE',
+  sent: `d.status IN ('sent', 'delivered')`,
+  failed: `d.status IN ('failed', 'bounced')`,
+  not_sent: `d.status = 'skipped'`,
+  unsubscribed: `d.unsubscribed_at IS NOT NULL`,
+};
+
+/** The campaign's totals across all its sends (tests not counted). */
+export async function campaignResults(businessId: string, campaignId: string): Promise<Record<ResultKind | 'waiting' | 'sends', number> & { last_sent_at: string | null }> {
+  const { rows } = await adminPool.query(
+    `SELECT count(*)::int AS matched,
+            count(*) FILTER (WHERE ${RESULT_FILTER.sent})::int AS sent, count(*) FILTER (WHERE ${RESULT_FILTER.failed})::int AS failed,
+            count(*) FILTER (WHERE ${RESULT_FILTER.not_sent})::int AS not_sent, count(*) FILTER (WHERE ${RESULT_FILTER.unsubscribed})::int AS unsubscribed,
+            count(*) FILTER (WHERE d.status = 'pending')::int AS waiting, count(DISTINCT d.run_id)::int AS sends, max(d.sent_at) AS last_sent_at
+       FROM cmp_deliveries d WHERE d.campaign_id = $1 AND d.business_id = $2 AND d.is_test = false AND d.run_id IS NOT NULL`, [campaignId, businessId]);
+  return rows[0];
+}
+
+export interface ResultPerson {
+  delivery_id: string; customer_id: string | null; first_name: string | null; last_name: string | null; address: string | null;
+  channel: string; status: string; error: string | null; run_started_at: string; sent_at: string | null; unsubscribed_at: string | null;
+}
+
+/** Who is behind one of the totals, a page at a time, newest send first. */
+export async function resultPeople(businessId: string, campaignId: string, kind: ResultKind, offset = 0, limit = 20): Promise<{ rows: ResultPerson[]; total: number }> {
+  const filter = RESULT_FILTER[kind] ?? 'TRUE';
+  const size = Math.min(50, Math.max(1, Math.trunc(limit) || 20));
+  const from = Math.max(0, Math.trunc(offset) || 0);
+  const where = `d.campaign_id = $1 AND d.business_id = $2 AND d.is_test = false AND d.run_id IS NOT NULL AND ${filter}`;
+  const { rows: total } = await adminPool.query<{ n: number }>(`SELECT count(*)::int AS n FROM cmp_deliveries d WHERE ${where}`, [campaignId, businessId]);
+  const { rows } = await adminPool.query<ResultPerson>(
+    `SELECT d.id AS delivery_id, d.customer_id, c.first_name, c.last_name, COALESCE(d.address, c.email) AS address, d.channel, d.status, d.error,
+            r.started_at AS run_started_at, d.sent_at, d.unsubscribed_at
+       FROM cmp_deliveries d JOIN cmp_runs r ON r.id = d.run_id LEFT JOIN cus_customers c ON c.id = d.customer_id
+      WHERE ${where} ORDER BY r.started_at DESC, lower(COALESCE(c.last_name, '')), lower(COALESCE(c.first_name, '')) LIMIT $3 OFFSET $4`,
+    [campaignId, businessId, size, from]);
+  return { rows, total: total[0].n };
+}

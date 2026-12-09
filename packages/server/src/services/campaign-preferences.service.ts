@@ -91,6 +91,13 @@ export async function setPreferences(token: string, changes: Partial<Record<Cons
     if (typeof given !== 'boolean') continue;
     // Stopping from the link is an unsubscribe; agreeing again is the customer's own choice on their page.
     await setConsent({ customerId: c.id, channel, category: 'marketing', given, method: given ? 'portal' : 'unsubscribe_link', ipAddress: ip });
+    // An unsubscribe counts for the campaign it came from: the latest one sent on that channel (part 6).
+    if (!given) {
+      await adminPool.query(
+        `UPDATE cmp_deliveries SET unsubscribed_at = NOW() WHERE id = (
+           SELECT id FROM cmp_deliveries WHERE customer_id = $1 AND channel = $2 AND is_test = false AND status IN ('sent', 'delivered')
+              AND unsubscribed_at IS NULL AND sent_at > NOW() - INTERVAL '60 days' ORDER BY sent_at DESC LIMIT 1)`, [c.id, channel]);
+    }
   }
   return getPreferencePage(token);
 }

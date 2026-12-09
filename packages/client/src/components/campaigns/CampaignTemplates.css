@@ -108,3 +108,12 @@
 /* Inputs on the campaign pages include their padding in their width (no field runs into the next). */
 .cte input, .cte select, .cte textarea { box-sizing: border-box; }
 .cmp-time { flex: 0 0 auto; }
+
+/* A campaign's Results (Phase 43 part 6) */
+.cmp-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-sm); }
+.cmp-total { display: grid; gap: 2px; padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-background); text-align: left; cursor: pointer; font-family: var(--font-family); color: var(--color-text); }
+.cmp-total:hover:not(:disabled) { border-color: var(--color-primary); }
+.cmp-total:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.cmp-total:disabled { cursor: default; opacity: 0.7; }
+.cmp-total-value { font-size: var(--font-size-xl, var(--font-size-lg)); font-weight: 700; }
+.cmp-total-label { font-size: var(--font-size-sm); color: var(--color-text-secondary); }

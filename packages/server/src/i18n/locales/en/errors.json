@@ -1770,5 +1770,6 @@
   "campaigns.runNowSendingOff": "Campaign sending is switched off on Settings > Processes",
   "campaigns.runNowNotAllowed": "A paused or archived campaign cannot be run: resume or restore it first",
   "campaigns.runNowRunning": "This campaign is already sending: wait until it has finished",
-  "campaigns.everyMinimum": "A recurring campaign can run at most every {{minutes}} minutes"
+  "campaigns.everyMinimum": "A recurring campaign can run at most every {{minutes}} minutes",
+  "campaigns.resultKindInvalid": "Choose which result to list"
 }

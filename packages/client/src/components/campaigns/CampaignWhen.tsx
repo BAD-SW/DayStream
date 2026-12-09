@@ -2,26 +2,23 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../design-system/components/actions/Button';
 import { Badge } from '../../design-system/components/data/Badge';
-import { Modal } from '../../design-system/components/feedback/Modal';
 import { askConfirm, showMessage } from '../../design-system/components/feedback/dialogs';
 import { errorText } from '../events/eventHelpers';
 import { DateInput } from '../../design-system/components/forms/DateInput';
 import { QuarterTimeInput } from '../../design-system/components/forms/QuarterTimeInput';
 import { formatDateTime } from '../../utils/format';
 import * as api from '../../api/campaigns';
-import type { Campaign, CampaignRun, Readiness, EveryUnit } from '../../api/campaigns';
+import type { Campaign, Readiness, EveryUnit } from '../../api/campaigns';
 
 /**
  * A campaign's When (Phase 43, design 3): fixed (a date and time, or Send now) or recurring (a start, every N
  * minutes to months, an optional end, whether to send again to people who already received it), in the business's
- * time zone; Pause and Resume; what is still missing; the runs so far.
+ * time zone; Pause and Resume; Run now; what is still missing. The sends are listed under Results.
  */
 const UNITS: EveryUnit[] = ['minutes', 'hours', 'days', 'weeks', 'months'];
 /** Recurring campaigns run at most every 15 minutes (owner, 8 Dec 2026). */
 const MIN_MINUTES = 15;
-/** Sends shown on the page; the rest in View all sends. */
-const LATEST = 5;
-const PAGE = 20;
+
 
 /**
  * A date and a time side by side (owner, 8 Dec 2026: the browser's combined field is hard to use): the calendar in the
@@ -60,22 +57,17 @@ export function CampaignWhen({ businessId, campaign, dirty, onChange }: {
   const [endsAt, setEndsAt] = useState(campaign.ends_at_local ?? '');
   const [resend, setResend] = useState(campaign.resend_to_previous);
   const [missing, setMissing] = useState<Readiness[]>([]);
-  const [runs, setRuns] = useState<CampaignRun[]>([]);
-  const [runsTotal, setRunsTotal] = useState(0);
-  const [allOpen, setAllOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(() => {
     api.campaignReadiness(businessId, campaign.id).then(setMissing).catch(() => setMissing([]));
-    api.campaignRuns(businessId, campaign.id, 0, LATEST).then((r) => { setRuns(r.rows); setRunsTotal(r.total); }).catch(() => setRuns([]));
   }, [businessId, campaign.id]);
   useEffect(() => { refresh(); }, [refresh, campaign.updated_at, campaign.template_id]);
-  // While a run is sending, its numbers are refreshed.
-  const sending = runs.some((r) => r.status === 'running') || campaign.status === 'scheduled' || campaign.status === 'active';
+  // While it is scheduled or running, its status and next time are refreshed (the Results follow the sends).
+  const sending = campaign.status === 'scheduled' || campaign.status === 'active';
   useEffect(() => {
     if (!sending) return;
     const timer = window.setInterval(() => {
-      api.campaignRuns(businessId, campaign.id, 0, LATEST).then((r) => { setRuns(r.rows); setRunsTotal(r.total); }).catch(() => undefined);
       api.getCampaign(businessId, campaign.id).then((c) => { if (c.status !== campaign.status || c.next_run_at !== campaign.next_run_at) onChange(c); }).catch(() => undefined);
     }, 15_000);
     return () => window.clearInterval(timer);
@@ -185,65 +177,6 @@ export function CampaignWhen({ businessId, campaign, dirty, onChange }: {
         </>
       )}
 
-      <div className="cte-field">
-        <span className="cte-label">{t('when.runs')}</span>
-        {runs.length === 0 ? <span className="cte-muted">{t('when.noRuns')}</span> : (
-          <>
-            <RunsTable runs={runs} />
-            {runsTotal > runs.length && <Button size="sm" variant="ghost" onClick={() => setAllOpen(true)}>{t('when.viewAll', { count: runsTotal })}</Button>}
-          </>
-
-        )}
-      </div>
-      {allOpen && <AllRuns businessId={businessId} campaignId={campaign.id} onClose={() => setAllOpen(false)} />}
     </section>
-  );
-}
-
-function RunsTable({ runs }: { runs: CampaignRun[] }) {
-  const { t } = useTranslation('campaigns');
-  return (
-    <table className="cmp-table">
-      <thead><tr>
-        <th scope="col">{t('when.col.started')}</th><th scope="col">{t('when.col.status')}</th><th scope="col">{t('when.col.matched')}</th>
-        <th scope="col">{t('when.col.sent')}</th><th scope="col">{t('when.col.failed')}</th><th scope="col">{t('when.col.skipped')}</th><th scope="col">{t('when.col.waiting')}</th>
-      </tr></thead>
-      <tbody>
-        {runs.map((r) => (
-          <tr key={r.id}>
-            <td>{formatDateTime(r.started_at)}</td><td>{t(`when.runStatus.${r.status}`)}</td><td>{r.matched}</td>
-            <td>{r.sent}</td><td>{r.failed + r.bounced}</td><td>{r.skipped}</td><td>{r.pending}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
-/** Every send of the campaign, a page at a time (owner, 8 Dec 2026: the list keeps growing). */
-function AllRuns({ businessId, campaignId, onClose }: { businessId: string; campaignId: string; onClose: () => void }) {
-  const { t } = useTranslation('campaigns');
-  const [offset, setOffset] = useState(0);
-  const [page, setPage] = useState<{ rows: CampaignRun[]; total: number } | null>(null);
-  useEffect(() => {
-    let live = true;
-    api.campaignRuns(businessId, campaignId, offset, PAGE).then((r) => { if (live) setPage(r); }).catch(() => { if (live) setPage({ rows: [], total: 0 }); });
-    return () => { live = false; };
-  }, [businessId, campaignId, offset]);
-  return (
-    <Modal open onClose={onClose} size="lg" title={t('when.allTitle')}>
-      {!page ? <p className="cte-muted">{t('common:loading')}</p> : (
-        <div className="cte-stack">
-          <RunsTable runs={page.rows} />
-          {page.total > PAGE && (
-            <div className="cte-row">
-              <Button size="sm" variant="ghost" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>{t('who.previous')}</Button>
-              <span className="cte-muted">{t('who.page', { from: offset + 1, to: Math.min(offset + PAGE, page.total), total: page.total })}</span>
-              <Button size="sm" variant="ghost" disabled={offset + PAGE >= page.total} onClick={() => setOffset(offset + PAGE)}>{t('who.next')}</Button>
-            </div>
-          )}
-        </div>
-      )}
-    </Modal>
   );
 }

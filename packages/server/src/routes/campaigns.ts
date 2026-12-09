@@ -11,7 +11,8 @@ import { LlmError } from '../services/llm.service';
 import { draftMessages, saveDrafts } from '../services/campaign-draft.service';
 import { CampaignTemplateError } from '../services/campaign-templates.service';
 import { scheduleCampaign, pauseCampaign, resumeCampaign, readiness, sendingEnabled, setSending } from '../services/campaign-schedule.service';
-import { listRuns, runNow } from '../services/campaign-runs.service';
+import { listRuns, runNow, campaignResults, resultPeople } from '../services/campaign-runs.service';
+import type { ResultKind } from '../services/campaign-runs.service';
 
 /** Campaigns (Phase 43 part 4a; design 8): the list, a campaign's Who and How, and the audience preview. */
 export const campaignsRouter = Router();
@@ -169,6 +170,21 @@ campaignsRouter.post('/:id/run-now', requirePermission('campaigns:*'), async (re
   const businessId = businessOf(req, res); if (!businessId) return;
   const id = idOf(req.params.id, res); if (!id) return;
   try { success(res, await runNow(businessId, id)); } catch (err) { fail(res, err, 'Run campaign now'); }
+});
+/** Results (part 6): the campaign's totals, and who is behind each. */
+const RESULT_KINDS: readonly ResultKind[] = ['matched', 'sent', 'failed', 'not_sent', 'unsubscribed'];
+campaignsRouter.get('/:id/results', requirePermission('campaigns:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  try { await campaigns.getCampaign(businessId, id); success(res, await campaignResults(businessId, id)); } catch (err) { fail(res, err, 'Campaign results'); }
+});
+campaignsRouter.get('/:id/results/people', requirePermission('campaigns:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  const kind = RESULT_KINDS.find((k) => k === req.query.kind);
+  if (!kind) { error(res, msg('errors:campaigns.resultKindInvalid'), 'VALIDATION_ERROR', 400); return; }
+  try { await campaigns.getCampaign(businessId, id); success(res, await resultPeople(businessId, id, kind, Number(req.query.offset) || 0, Number(req.query.limit) || 20)); }
+  catch (err) { fail(res, err, 'Campaign result people'); }
 });
 campaignsRouter.get('/:id/runs', requirePermission('campaigns:read'), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;

@@ -34,6 +34,9 @@ export interface EmailDelivery {
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
 }
 
+/** A refusal meaning the address does not exist (not a full mailbox or a passing problem). */
+const PERMANENT = /\b55[0-3]\b|5\.1\.[0-3]|5\.1\.10|user unknown|unknown user|no such user|does not exist|mailbox unavailable|recipient (address )?rejected|invalid recipient/i;
+
 /** Send one campaign email and record it. Returns the delivery. */
 export async function sendCampaignEmail(d: EmailDelivery): Promise<{ id: string; status: 'sent' | 'failed'; error: string | null }> {
   const { rows: biz } = await adminPool.query('SELECT tenant_id, name, default_language FROM sys_businesses WHERE id = $1', [d.businessId]);
@@ -68,6 +71,10 @@ export async function sendCampaignEmail(d: EmailDelivery): Promise<{ id: string;
     const error = (err as Error)?.message || String(err);
     const refused = /\b5\d\d\b/.test(error);
     await adminPool.query(`UPDATE cmp_deliveries SET status = $2, error = $3 WHERE id = $1`, [id, refused ? 'bounced' : 'failed', error.slice(0, 1000)]);
+    // An address the server says does not exist is marked as not working: later campaigns leave it out (part 6).
+    if (refused && d.customerId && !d.isTest && PERMANENT.test(error)) {
+      await adminPool.query(`UPDATE cus_customers SET email_deliverability = 'invalid', updated_at = NOW() WHERE id = $1 AND business_id = $2 AND email = $3`, [d.customerId, d.businessId, d.to]);
+    }
     return { id, status: 'failed', error };
   }
 }
