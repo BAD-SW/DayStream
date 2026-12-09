@@ -1,7 +1,11 @@
 {
+  "installCommand": "npm install --ignore-scripts",
   "buildCommand": "npm run build --workspace=packages/shared && cd packages/client && npx vite build",
   "outputDirectory": "packages/client/dist",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ]
 }
