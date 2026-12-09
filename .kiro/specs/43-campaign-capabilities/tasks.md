@@ -78,8 +78,12 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ Tests and live check with the owner (8 Dec 2026; the stop date of a recurring campaign still to be tried by hand)
 
 ## 6. Results (Responses)
-- [ ] Deliveries and run counts, email open and click tracking, bounces, the results screen
-- [ ] Tests and live check with the owner
+- [x] ✅ Results on the campaign page: totals across all sends (matched, sent, failed, not sent, unsubscribed), each opening who is behind it, a page at a time
+- [x] ✅ The sends list moved from When into Results (the 5 latest, View all sends)
+- [x] ✅ Unsubscribes counted for the campaign they came from; an address the email server says does not exist marked as not working
+- [x] ❌ Email open and click tracking - left for later (owner, 8 Dec 2026): one-time promotions only, off by default
+- [x] ❌ Reading the sending mailbox for late bounces and replies, and "Delivered" for email - left for later (owner, 8 Dec 2026)
+- [x] ✅ Tests and live check with the owner (8 Dec 2026; the owner is still testing, accepted as complete)
 
 ## 7. SMS, WhatsApp and post
 - [ ] Twilio for SMS and WhatsApp (with Phase 51 gap 4): sending, status, STOP and opt-outs, WhatsApp template approval, replies into the Inbox

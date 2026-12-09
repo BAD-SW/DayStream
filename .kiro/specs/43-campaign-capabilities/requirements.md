@@ -145,6 +145,8 @@ and a fifth, **Responses**: what happens after sending (opt-outs, replies, resul
 - Mailing post (envelopes, stamps, print-and-mail services) - DayStream produces the PDFs only
 - Push notifications - not a channel here
 - Paying providers on the business's behalf - each business pays its own
+- Email open and click tracking (part of requirement 6.4) - left for later (owner, 8 Dec 2026); when added, only for one-time promotional campaigns, off by default, switched on by the business for that campaign
+- "Delivered" for email and email replies (parts of requirements 6.3 and 6.4) - plain SMTP cannot tell either; reading the sending mailbox (late bounces, replies) is left for later (owner, 8 Dec 2026)
 
 ## Notes
 
@@ -152,6 +154,7 @@ and a fifth, **Responses**: what happens after sending (opt-outs, replies, resul
 - Email is sent over plain SMTP only (owner, 7 Dec 2026): bounces are known only where the SMTP server refuses a message at sending.
 - Phase 16's sequences are retired with its campaigns; anything worth keeping is brought into the new workflow later (owner, 7 Dec 2026).
 - WhatsApp campaign messages need templates approved by Meta, and each business needs its own WhatsApp Business account and number.
+- Open question (raised 8 Dec 2026, not decided): every campaign now needs the customer's agreement to marketing on its channel. Service messages (for example a card about to expire) could instead go to everyone who has not switched service messages off, as the rules allow for genuine service messages; this would need a way to tell service messages from promotions.
 
 ---
 

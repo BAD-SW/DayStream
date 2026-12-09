@@ -232,6 +232,10 @@ A post run produces the list (CSV) and one PDF (pdfkit, as invoices and signed f
 - **Unsubscribe**: every email has a footer link and a `List-Unsubscribe` header (one-click) with a signed, personal token; it opens a public preference page (no sign-in) where the customer stops this channel or all marketing. SMS "STOP" and WhatsApp opt-outs arrive through Twilio's inbound webhook. Each updates `mkt_communication_preferences` through `consent.service.ts` with its source.
 - **Replies**: Twilio inbound messages and replies to campaign emails become Inbox conversations with the customer (Phase 47 / gap 4). Until gap 4 connects Twilio to the Inbox, replies are kept with the delivery and shown on the campaign's results.
 - **Results**: per run and in total: matched, sent, delivered, failed, opened and clicked (email: DayStream's open pixel and link redirect), unsubscribed, bounced (email over plain SMTP: only what the SMTP server refuses at sending; bounce emails arriving later are not read, owner 7 Dec 2026; SMS and WhatsApp: Twilio's status callbacks). Each figure opens the list of customers.
+- **Built (8 Dec 2026)**: a Results section on the campaign page, below How: the totals across all sends (matched, sent, failed, not sent, unsubscribed; tests not counted), each opening who is behind it, 20 a page, with the reason for those not sent or failed; the sends list (the 5 latest, View all sends) moved there from When. `GET /api/v1/campaigns/:id/results` and `/results/people?kind=`.
+  - An unsubscribe from the preference link or the one-click header counts for the latest message sent to that customer on that channel in the last 60 days.
+  - An address the email server says does not exist (550 to 553, 5.1.x, "user unknown") marks the customer's email as not working (`email_deliverability = 'invalid'`), so later campaigns leave it out ("Address marked as undeliverable").
+  - Left for later (owner, 8 Dec 2026): open and click tracking (when added, for one-time promotions only, off by default); reading the sending mailbox for late bounces and replies; "Delivered" for email. Delivered comes for SMS and WhatsApp with part 7.
 
 ## 7. Data model
 
