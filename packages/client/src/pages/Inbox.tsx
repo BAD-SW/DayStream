@@ -95,7 +95,7 @@ export function Inbox() {
           <select className="ibx-input" aria-label={t('inbox.channelLabel')} value={channel} onChange={(e) => setChannel(e.target.value)}>
             <option value="">{t('inbox.allChannels')}</option>
             <option value="email">{t('inbox.channel.email')}</option><option value="in_app">{t('inbox.channel.in_app')}</option>
-            <option value="sms" disabled>{t('inbox.smsNotConnected')}</option><option value="whatsapp" disabled>{t('inbox.whatsappNotConnected')}</option>
+            <option value="sms">{t('inbox.channel.sms')}</option><option value="whatsapp">{t('inbox.channel.whatsapp')}</option>
           </select>
           <label className="ibx-check"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} /> {t('inbox.unread')}</label>
         </div>
@@ -158,7 +158,9 @@ function ConversationPane({ id, access, personOpen, onTogglePerson, onChanged, o
       // Reply on the channel the person last wrote on (in-app or email); email needs an address.
       const lastIn = [...c.messages].reverse().find((m) => m.direction === 'in');
       const ch = (lastIn?.channel as inboxApi.InboxChannel) || (c.person.email ? 'email' : 'in_app');
-      setMode(ch === 'email' && !c.person.email ? 'in_app' : ch);
+      // A text or WhatsApp channel that cannot be used now falls back to email or in-app.
+      const closed = (ch === 'sms' || ch === 'whatsapp') && c.reply?.[ch];
+      setMode(closed ? (c.person.email ? 'email' : 'in_app') : ch === 'email' && !c.person.email ? 'in_app' : ch);
       const lastSubject = [...c.messages].reverse().find((m) => m.subject)?.subject;
       setSubject(lastSubject ? (lastSubject.startsWith('Re:') ? lastSubject : `Re: ${lastSubject}`) : '');
     }).catch(() => setProblem(t('inbox.loadFailed')));
@@ -183,7 +185,10 @@ function ConversationPane({ id, access, personOpen, onTogglePerson, onChanged, o
   };
   const act = async (fn: () => Promise<any>) => { setProblem(''); try { const c = await fn(); if (c?.messages) setConv(c); onChanged(); } catch (e: any) { setProblem(e?.response?.data?.error || t('inbox.didNotWork')); } };
   const canSend = access && access.channels;
-  const channelOk = (ch: inboxApi.InboxChannel) => (ch === 'email' ? !!p.email : ch === 'in_app');
+  // SMS and WhatsApp (part 7d): open when the server says so, else the reason is shown on the option.
+  const block = (ch: inboxApi.InboxChannel): inboxApi.ReplyBlock | null => (ch === 'sms' || ch === 'whatsapp' ? conv.reply?.[ch] ?? 'not_connected' : null);
+  const channelOk = (ch: inboxApi.InboxChannel) => (ch === 'email' ? !!p.email : ch === 'in_app' ? true : !block(ch));
+  const whyNot = (ch: inboxApi.InboxChannel) => (ch === 'email' ? t('inbox.noEmail') : block(ch) ? t(`inbox.replyBlock.${block(ch)}`, { channel: channelLabel(t, ch) }) : undefined);
 
   return (
     <>
@@ -228,6 +233,7 @@ function ConversationPane({ id, access, personOpen, onTogglePerson, onChanged, o
                   {m.direction === 'in' ? p.name : m.sender_name || t('inbox.staff')} · {channelLabel(t, m.channel)} · {stamp(m.created_at)}
                   {m.direction === 'note' && ` · ` + t('inbox.onlyStaffSee')}
                   {m.status === 'failed' && <span className="ibx-failed"> · {t('inbox.notDelivered', { reason: m.failure_reason })}</span>}
+                  {m.direction === 'out' && m.status === 'delivered' && <span className="ibx-muted"> · {t('inbox.delivered')}</span>}
                 </small>
               </div>
             );
@@ -237,12 +243,13 @@ function ConversationPane({ id, access, personOpen, onTogglePerson, onChanged, o
         {canSend && (
           <div className="ibx-compose">
             <div className="ibx-compose__modes" role="radiogroup" aria-label={t('inbox.replyAs')}>
-              {(['email', 'in_app'] as inboxApi.InboxChannel[]).map((ch) => (
-                <button key={ch} role="radio" aria-checked={mode === ch} disabled={!channelOk(ch)} title={!channelOk(ch) ? t('inbox.noEmail') : undefined}
+              {(['email', 'sms', 'whatsapp', 'in_app'] as inboxApi.InboxChannel[]).filter((ch) => ch === 'email' || ch === 'in_app' || block(ch) !== 'not_connected').map((ch) => (
+                <button key={ch} role="radio" aria-checked={mode === ch} disabled={!channelOk(ch)} title={!channelOk(ch) ? whyNot(ch) : undefined}
                   className={`ibx-pill${mode === ch ? ' is-on' : ''}`} onClick={() => setMode(ch)}>{t('inbox.replyVia', { channel: channelLabel(t, ch) })}</button>
               ))}
               <button role="radio" aria-checked={mode === 'internal'} className={`ibx-pill ibx-pill--note${mode === 'internal' ? ' is-on' : ''}`} onClick={() => setMode('internal')}>{t('inbox.internalNote')}</button>
-              <span className="ibx-muted">{t('inbox.smsWhatsappNotConnected')}</span>
+              {(mode === 'sms' || mode === 'whatsapp') && <span className="ibx-muted">{t(`inbox.replyNote.${mode}`)}</span>}
+              {(['sms', 'whatsapp'] as const).filter((ch) => block(ch) && block(ch) !== 'not_connected').map((ch) => <span key={ch} className="ibx-muted">{whyNot(ch)}</span>)}
             </div>
             {mode === 'email' && <input className="ibx-input" placeholder={t('inbox.subject')} aria-label={t('inbox.subject')} value={subject} onChange={(e) => setSubject(e.target.value)} />}
             <textarea className="ibx-input ibx-compose__box" rows={3} aria-label={mode === 'internal' ? t('inbox.internalNote') : t('inbox.reply')}

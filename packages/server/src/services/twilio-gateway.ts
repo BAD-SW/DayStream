@@ -74,6 +74,18 @@ export async function sendWhatsApp(creds: TwilioCredentials, input: TwilioWhatsA
   } catch (err) { throw asTwilioError(err); }
 }
 
+/**
+ * Send free text on WhatsApp: allowed only within 24 hours of the customer's last message (WhatsApp's customer
+ * service window); used for replies from the Inbox (part 7d).
+ */
+export async function sendWhatsAppText(creds: TwilioCredentials, input: { to: string; sender: string; body: string; statusCallback?: string | null }): Promise<{ sid: string; status: string }> {
+  try {
+    const m = await twilio(creds.accountSid, creds.authToken).messages.create({
+      to: wa(input.to), from: wa(input.sender), body: input.body, ...(input.statusCallback ? { statusCallback: input.statusCallback } : {}),
+    });
+    return { sid: m.sid, status: m.status };
+  } catch (err) { throw asTwilioError(err); }
+}
 export interface WhatsAppTemplateInput {
   /** DayStream's name for it (not shown to customers). */
   friendlyName: string;

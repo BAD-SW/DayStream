@@ -51,6 +51,16 @@ export interface SmsDelivery {
   deliveryId?: string;
 }
 
+/**
+ * A campaign message sent to a customer, shown in their Inbox conversation, collapsed (part 7d; design 5.2c), so staff
+ * see what a reply answers. Never for tests; a failure here never stops the send.
+ */
+async function intoThread(businessId: string, customerId: string | null | undefined, isTest: boolean | undefined, channel: 'email' | 'sms' | 'whatsapp', subject: string | null, body: string): Promise<void> {
+  if (!customerId || isTest) return;
+  const { recordAutomatic } = await import('./inbox.service');
+  await recordAutomatic({ businessId, customerId, channel, subject: subject ?? undefined, body });
+}
+
 /** Twilio: the number replied STOP to this sender (https://www.twilio.com/docs/api/errors/21610). */
 const TWILIO_OPTED_OUT = 21610;
 /** Twilio: not a valid phone number, or not one that can take texts. */
@@ -83,6 +93,7 @@ export async function sendCampaignSms(d: SmsDelivery): Promise<{ id: string; sta
   try {
     const out = await texter.send(d.to, d.body);
     await adminPool.query(`UPDATE cmp_deliveries SET status = 'sent', sent_at = NOW(), provider_message_id = $2 WHERE id = $1`, [id, out.sid]);
+    await intoThread(d.businessId, d.customerId, d.isTest, 'sms', null, d.body);
     return { id, status: 'sent', error: null };
   } catch (err) {
     const code = err instanceof TwilioError ? err.code : null;
@@ -105,6 +116,8 @@ export interface WhatsAppDelivery {
   /** The approved template (HX…) and its numbered variables filled for this customer. */
   contentSid: string;
   variables: Record<string, string>;
+  /** The message as the customer reads it, for their Inbox thread. */
+  text?: string;
   customerId?: string | null;
   language?: string | null;
   campaignId?: string | null;
@@ -145,6 +158,7 @@ export async function sendCampaignWhatsApp(d: WhatsAppDelivery): Promise<{ id: s
   try {
     const out = await sender.send(d.to, d.contentSid, d.variables);
     await adminPool.query(`UPDATE cmp_deliveries SET status = 'sent', sent_at = NOW(), provider_message_id = $2 WHERE id = $1`, [id, out.sid]);
+    await intoThread(d.businessId, d.customerId, d.isTest, 'whatsapp', null, d.text ?? '');
     return { id, status: 'sent', error: null };
   } catch (err) {
     const code = err instanceof TwilioError ? err.code : null;
@@ -186,6 +200,7 @@ export async function sendCampaignEmail(d: EmailDelivery): Promise<{ id: string;
   try {
     const out = await mailer.send({ to: d.to, subject: d.subject, html: doc.html, text: doc.text, headers, attachments: d.attachments });
     await adminPool.query(`UPDATE cmp_deliveries SET status = 'sent', sent_at = NOW(), provider_message_id = $2 WHERE id = $1`, [id, out.messageId || null]);
+    await intoThread(d.businessId, d.customerId, d.isTest, 'email', d.subject, doc.text);
     return { id, status: 'sent', error: null };
   } catch (err) {
     // Plain SMTP: a refusal at sending is the only bounce known (owner, 7 Dec 2026).

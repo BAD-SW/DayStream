@@ -288,7 +288,7 @@ async function sendWhatsAppOne(d: Pending, info: CampaignInfo, bizTokens: Tokens
   (version.provider_variables ?? []).forEach((key, i) => { variables[String(i + 1)] = String(tokens[key] ?? '').trim() || '-'; });
   const out = await sendCampaignWhatsApp({
     businessId: d.business_id, to: address, deliveryId: d.id, customerId: d.customer_id, language: version.language,
-    campaignId: d.campaign_id, runId: d.run_id, contentSid: version.provider_template_id!, variables,
+    campaignId: d.campaign_id, runId: d.run_id, contentSid: version.provider_template_id!, variables, text: fillText(cleanText(version.body), tokens).trim(),
   });
   if (out.status === 'sent') summary.sent += 1; else summary.failed += 1;
 }

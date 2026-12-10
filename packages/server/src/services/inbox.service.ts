@@ -16,6 +16,34 @@ export type InboxRole = 'owner' | 'manager' | 'front_desk' | 'staff';
 export type InboxChannel = 'email' | 'in_app' | 'sms' | 'whatsapp';
 export const CONNECTED_CHANNELS: InboxChannel[] = ['email', 'in_app'];
 
+/** The channels the business can reply on: email and in-app always; SMS and WhatsApp with their Twilio connections (part 7d). */
+export async function connectedChannels(businessId: string): Promise<InboxChannel[]> {
+  const { campaignTexter, campaignWhatsApper } = await import('./messaging-connections.service');
+  const out: InboxChannel[] = [...CONNECTED_CHANNELS];
+  if (await campaignTexter(businessId)) out.push('sms');
+  if (await campaignWhatsApper(businessId)) out.push('whatsapp');
+  return out;
+}
+
+/** Why SMS or WhatsApp cannot be used to reply to this person now, or null when it can (design 5.2c). */
+export type ReplyBlock = 'not_connected' | 'no_mobile' | 'window_closed' | 'stopped';
+export async function replyBlock(businessId: string, customerId: string, channel: 'sms' | 'whatsapp', connected?: InboxChannel[]): Promise<ReplyBlock | null> {
+  if (!(connected ?? await connectedChannels(businessId)).includes(channel)) return 'not_connected';
+  const { rows } = await adminPool.query<{ phone_e164: string | null; stopped: boolean; wrote: boolean }>(
+    `SELECT c.phone_e164,
+            EXISTS (SELECT 1 FROM mkt_communication_preferences mp WHERE mp.customer_id = c.id AND mp.channel = $3 AND mp.category = 'service' AND mp.opted_in = false) AS stopped,
+            EXISTS (SELECT 1 FROM inbox_messages m JOIN inbox_conversations ic ON ic.id = m.conversation_id
+                     WHERE ic.customer_id = c.id AND ic.business_id = $1 AND m.direction = 'in' AND m.channel = $3 AND m.created_at > NOW() - INTERVAL '24 hours') AS wrote
+       FROM cus_customers c WHERE c.id = $2 AND c.business_id = $1`, [businessId, customerId, channel]);
+  const c = rows[0];
+  if (!c || !c.phone_e164 || !/^\+[1-9]\d{6,14}$/.test(c.phone_e164)) return 'no_mobile';
+  // WhatsApp allows free text only within 24 hours of the customer's last message.
+  if (channel === 'whatsapp' && !c.wrote) return 'window_closed';
+  // A customer who sent STOP is answered only when they wrote in the last day (they asked for an answer).
+  if (c.stopped && !c.wrote) return 'stopped';
+  return null;
+}
+
 export class InboxError extends Error {
   constructor(message: string, public status = 400, public code = 'VALIDATION_ERROR') { super(message); }
 }
@@ -248,7 +276,10 @@ export async function getConversation(id: string, businessId: string) {
        LEFT JOIN usr_users u ON u.id = m.sender_user_id WHERE m.conversation_id = $1 ORDER BY m.created_at`,
     [id],
   );
-  return { ...conv, messages, person: await personContext(conv.customer_id, businessId) };
+  // Whether SMS and WhatsApp can be used to reply now, and why not (part 7d; design 5.2c).
+  const connected = await connectedChannels(businessId);
+  const reply = { sms: await replyBlock(businessId, conv.customer_id, 'sms', connected), whatsapp: await replyBlock(businessId, conv.customer_id, 'whatsapp', connected) };
+  return { ...conv, messages, reply, person: await personContext(conv.customer_id, businessId) };
 }
 
 /** Who the conversation is with: the facts the front desk needs without leaving it. */
@@ -268,11 +299,11 @@ export async function personContext(customerId: string, businessId: string) {
   return c ? { ...c, name: personName(c), memberships: c.memberships || [], tags: c.tags || [] } : null;
 }
 
-async function addMessage(convId: string, m: { direction: string; channel: string; subject?: string | null; body: string; senderId?: string | null; status?: string; failure?: string | null; mentions?: string[] }) {
+async function addMessage(convId: string, m: { direction: string; channel: string; subject?: string | null; body: string; senderId?: string | null; status?: string; failure?: string | null; mentions?: string[]; providerId?: string | null }) {
   const { rows } = await adminPool.query(
-    `INSERT INTO inbox_messages (conversation_id, direction, channel, subject, body, sender_user_id, status, failure_reason, mentions)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-    [convId, m.direction, m.channel, m.subject || null, m.body, m.senderId || null, m.status || 'sent', m.failure || null, m.mentions || []],
+    `INSERT INTO inbox_messages (conversation_id, direction, channel, subject, body, sender_user_id, status, failure_reason, mentions, provider_message_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+    [convId, m.direction, m.channel, m.subject || null, m.body, m.senderId || null, m.status || 'sent', m.failure || null, m.mentions || [], m.providerId || null],
   );
   return rows[0];
 }
@@ -297,11 +328,27 @@ export async function sendMessage(args: { conversationId: string; businessId: st
     }
     return note;
   }
-  if (!CONNECTED_CHANNELS.includes(args.channel)) throw new InboxError(msgText('errors:inbox.isNotConnectedYet', { value: args.channel === 'sms' ? 'SMS' : 'WhatsApp' }));
+  if (args.channel === 'sms' || args.channel === 'whatsapp') {
+    const block = await replyBlock(args.businessId, person.id, args.channel);
+    if (block) throw new InboxError(msgText(`errors:inbox.reply_${block}`, { value: args.channel === 'sms' ? 'SMS' : 'WhatsApp' }));
+  } else if (!CONNECTED_CHANNELS.includes(args.channel)) throw new InboxError(msgText('errors:inbox.isNotConnectedYet', { value: args.channel }));
   if (args.channel === 'email' && !person.email) throw new InboxError(msgText('errors:inbox.thisPersonHasNoEmailAddress'));
   if (args.channel === 'email' && !args.subject?.trim()) throw new InboxError(msgText('errors:inbox.anEmailNeedsASubject'));
 
-  let status = 'sent'; let failure: string | null = null;
+  let status = 'sent'; let failure: string | null = null; let providerId: string | null = null;
+  if (args.channel === 'sms' || args.channel === 'whatsapp') {
+    // Through the business's Twilio account (part 7d): a conversation, so no STOP line.
+    const { campaignTexter, campaignWhatsApper } = await import('./messaging-connections.service');
+    const { rows: ph } = await adminPool.query<{ phone_e164: string }>('SELECT phone_e164 FROM cus_customers WHERE id = $1', [person.id]);
+    try {
+      const out = args.channel === 'sms'
+        ? await (await campaignTexter(args.businessId))!.send(ph[0].phone_e164, body)
+        : await (await campaignWhatsApper(args.businessId))!.sendText(ph[0].phone_e164, body);
+      providerId = out.sid;
+    } catch (e: any) {
+      status = 'failed'; failure = e?.message || 'The message could not be sent';
+    }
+  }
   if (args.channel === 'email') {
     try {
       const { sendEmail } = await import('./email.service');
@@ -310,7 +357,7 @@ export async function sendMessage(args: { conversationId: string; businessId: st
       status = 'failed'; failure = e?.message || 'The email could not be sent';
     }
   }
-  const msg = await addMessage(conv.id, { direction: 'out', channel: args.channel, subject: args.subject?.trim() || null, body, senderId: args.userId, status, failure });
+  const msg = await addMessage(conv.id, { direction: 'out', channel: args.channel, subject: args.channel === 'email' ? args.subject?.trim() || null : null, body, senderId: args.userId, status, failure, providerId });
   await adminPool.query(
     `UPDATE inbox_conversations SET last_message_at = NOW(), last_outbound_at = NOW(), last_preview = $2, last_channel = $3, unread = false, reminded_at = NULL, updated_at = NOW() WHERE id = $1`,
     [conv.id, preview(body), args.channel],
@@ -326,11 +373,16 @@ export async function sendMessage(args: { conversationId: string; businessId: st
  * A message from the person (in-app from the portal today; email, SMS and WhatsApp when inbound
  * handling is connected). It reopens the conversation and marks it unread; staff are told.
  */
-export async function receiveMessage(args: { businessId: string; customerId: string; channel: InboxChannel; subject?: string; body: string; newLead?: boolean }) {
+export async function receiveMessage(args: { businessId: string; customerId: string; channel: InboxChannel; subject?: string; body: string; newLead?: boolean; providerMessageId?: string | null }) {
   const body = (args.body || '').trim();
   if (!body) throw new InboxError(msgText('errors:inbox.writeAMessageFirst'));
+  // A message the provider sends again (the same id) is added once (part 7d).
+  if (args.providerMessageId) {
+    const { rows: seen } = await adminPool.query('SELECT * FROM inbox_messages WHERE provider_message_id = $1', [args.providerMessageId]);
+    if (seen[0]) return seen[0];
+  }
   const conv = await conversationFor(args.businessId, args.customerId);
-  const msg = await addMessage(conv.id, { direction: 'in', channel: args.channel, subject: args.subject || null, body, status: 'received' });
+  const msg = await addMessage(conv.id, { direction: 'in', channel: args.channel, subject: args.subject || null, body, status: 'received', providerId: args.providerMessageId ?? null });
   const { rows } = await adminPool.query(
     `UPDATE inbox_conversations SET status = 'open', unread = true, last_message_at = NOW(), last_inbound_at = NOW(), last_preview = $2, last_channel = $3, updated_at = NOW()
       WHERE id = $1 RETURNING assignee_user_id`,
@@ -478,4 +530,11 @@ export async function runReminders(now = new Date()) {
     }
   }
   return { unanswered, summaries };
+}
+
+/** Twilio's status for a text or WhatsApp message sent from the Inbox (part 7d): delivered or failed shows on it. */
+export async function updateProviderStatus(providerMessageId: string, status: 'delivered' | 'failed', failure: string | null): Promise<void> {
+  await adminPool.query(
+    `UPDATE inbox_messages SET status = $2::text, failure_reason = CASE WHEN $2::text = 'failed' THEN $3::text ELSE failure_reason END
+      WHERE provider_message_id = $1 AND direction = 'out' AND status IN ('queued', 'sent', 'delivered')`, [providerMessageId, status, failure]);
 }

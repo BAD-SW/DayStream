@@ -1,4 +1,5 @@
 import { adminPool } from '../db/pool';
+import { logger } from '../middleware/logger';
 import { setConsent } from './consent.service';
 
 /**
@@ -34,6 +35,10 @@ export async function handleStatus(conn: WebhookConnection, p: Record<string, st
   const sid = p.MessageSid || p.SmsSid;
   const status = (p.MessageStatus || p.SmsStatus || '').toLowerCase();
   if (!sid) return;
+  // A message sent from the Inbox (part 7d) shows its status too.
+  const { updateProviderStatus } = await import('./inbox.service');
+  if (status === 'delivered' || status === 'read') await updateProviderStatus(sid, 'delivered', null);
+  if (status === 'undelivered' || status === 'failed') await updateProviderStatus(sid, 'failed', p.ErrorCode ? `Twilio ${p.ErrorCode}: ${status}` : `Twilio: ${status}`);
   // WhatsApp's read receipt counts as delivered (owner, 10 Dec 2026).
   if (status === 'delivered' || status === 'read') {
     await adminPool.query(
@@ -84,6 +89,27 @@ export async function handleInbound(conn: WebhookConnection, p: Record<string, s
     }
     return keyword === 'stop' ? 'stopped' : 'started';
   }
+  // Anything else goes into the Inbox (part 7d): the customer's conversation, or a new lead for a number nobody has.
+  let customerId = ids[0] ?? null;
+  let newLead = false;
+  if (!customerId) {
+    try {
+      const { findOrCreatePerson } = await import('./person-identity.service');
+      const made = await findOrCreatePerson({ businessId: conn.business_id, tenantId: conn.tenant_id, phone: from, source: 'inbound_message', sourceDetail: channel });
+      customerId = made.person?.id ?? null;
+      newLead = made.created;
+      if (made.created && customerId) {
+        await adminPool.query(`UPDATE cus_customers SET lead_source = $2, updated_at = NOW() WHERE id = $1`, [customerId, channel === 'sms' ? 'incoming_sms' : 'whatsapp']);
+      }
+    } catch (err) { logger.warn('Inbound message: no person made', { error: (err as Error)?.message }); } // i18n-ignore
+  }
+  if (customerId && body.trim()) {
+    try {
+      const { receiveMessage } = await import('./inbox.service');
+      await receiveMessage({ businessId: conn.business_id, customerId, channel, body, newLead, providerMessageId: p.MessageSid || null });
+    } catch (err) { logger.warn('Inbound message not added to the Inbox', { error: (err as Error)?.message }); } // i18n-ignore
+  }
+  if (!ids.length && customerId) ids.push(customerId);
   // A reply: against the latest campaign SMS to that number in the last 30 days, or kept on its own.
   const { rows: last } = await adminPool.query<{ id: string; campaign_id: string | null; customer_id: string | null }>(
     `SELECT id, campaign_id, customer_id FROM cmp_deliveries

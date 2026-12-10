@@ -21,7 +21,10 @@ export interface PersonContext {
 }
 export interface Conversation extends Omit<ConversationRow, 'name' | 'lifecycle_stage' | 'email' | 'phone'> {
   messages: InboxMessage[]; person: PersonContext;
+  /** Whether SMS and WhatsApp can be used to reply now; null when they can, else why not (part 7d). */
+  reply?: { sms: ReplyBlock | null; whatsapp: ReplyBlock | null };
 }
+export type ReplyBlock = 'not_connected' | 'no_mobile' | 'window_closed' | 'stopped';
 
 const biz = () => localStorage.getItem('business_id') || '';
 

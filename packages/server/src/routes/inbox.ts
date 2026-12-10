@@ -95,7 +95,7 @@ inboxRouter.put('/notifications/read', async (req: Request, res: Response) => {
 // --- Staff ---------------------------------------------------------------------------------
 
 inboxRouter.get('/access', requireInbox, async (req: Request, res: Response) => {
-  success(res, { role: (req as any).inboxRole, unread: await inbox.unreadCount((req as any).businessId), channels: inbox.CONNECTED_CHANNELS });
+  success(res, { role: (req as any).inboxRole, unread: await inbox.unreadCount((req as any).businessId), channels: await inbox.connectedChannels((req as any).businessId) });
 });
 
 inboxRouter.get('/conversations', requireInbox, async (req: Request, res: Response) => {

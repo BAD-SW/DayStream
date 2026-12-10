@@ -3,7 +3,7 @@ import { adminPool } from '../db/pool';
 import { encrypt, decrypt } from '../utils/encryption';
 import { logAudit } from './audit.service';
 import { msg } from '../i18n';
-import { fetchAccount, sendSms, sendWhatsApp } from './twilio-gateway';
+import { fetchAccount, sendSms, sendWhatsApp, sendWhatsAppText } from './twilio-gateway';
 
 /**
  * A business's messaging connections (Phase 43, part 2; design 5.2): on Settings > Integrations, beside its card
@@ -366,6 +366,8 @@ export interface CampaignWhatsApper {
   connectionId: string;
   trial: boolean;
   send: (to: string, contentSid: string, variables: Record<string, string>) => Promise<{ sid: string; status: string }>;
+  /** Free text, for a reply within WhatsApp's 24-hour window (the Inbox, part 7d). */
+  sendText: (to: string, body: string) => Promise<{ sid: string; status: string }>;
 }
 
 export async function campaignWhatsApper(businessId: string): Promise<CampaignWhatsApper | null> {
@@ -378,6 +380,7 @@ export async function campaignWhatsApper(businessId: string): Promise<CampaignWh
   return {
     connectionId: r.id, trial: account.trial,
     send: (to, contentSid, variables) => sendWhatsApp(creds, { to, sender, contentSid, variables, statusCallback: twilioWebhookUrl(r.id, 'status') }),
+    sendText: (to, body) => sendWhatsAppText(creds, { to, sender, body, statusCallback: twilioWebhookUrl(r.id, 'status') }),
   };
 }
 
