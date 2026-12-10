@@ -96,8 +96,12 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ Tests and live check with the owner (9 Dec 2026, Twilio trial: the connection saved and a test text received; campaign texts wait for an upgraded account, and status, STOP and replies for a public address; covered by tests)
 
 ### 7b. WhatsApp through Twilio
-- [ ] Design with the owner: the WhatsApp sender, template approval through Twilio, the 24-hour window
-- [ ] Build, tests and live check with the owner
+- [x] ✅ Design drafted (design 5.2b): the sender on the SMS connection's Twilio account, templates approved through Twilio's Content API, the Sandbox and trial limits
+- [x] ✅ Owner's answers (10 Dec 2026): text only for now; an edited version goes back to Not submitted; read receipts count as Delivered
+- [ ] The WhatsApp connection on Settings > Integrations and its test
+- [ ] Submitting WhatsApp versions for approval, the status in the template editor, Check now and the job
+- [ ] Sending campaign WhatsApp messages with approved templates; webhooks for WhatsApp (delivered, STOP and START, replies)
+- [ ] Tests and live check with the owner
 
 ### 7c. Post
 - [ ] The list and print-ready PDFs

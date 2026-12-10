@@ -254,6 +254,42 @@ Gap 4 is no longer waiting for David: the owner builds it, and decisions are tak
 
 **Trial accounts** (Twilio, Dec 2026): a trial sends only Twilio's own example texts, only to up to 5 verified numbers in the sign-up country, for 30 days. The connection, its test, the callbacks and STOP can be checked on a trial; campaign texts need an upgraded account with its own number (in the US, a toll-free number with toll-free verification, or a local number with A2P 10DLC registration). Automated tests use a fake Twilio client, never the network.
 
+### 5.2b WhatsApp through Twilio (part 7b; draft for the owner, 9 Dec 2026)
+
+Twilio's WhatsApp Business Platform, on the same Twilio account as SMS. Checked against Twilio's documentation (Dec 2026): the Sandbox, the trial, and the Content API.
+
+**WhatsApp's rules that shape the design**
+- A message the business starts (a campaign) must use a template Meta has approved. Free-form text is allowed only within 24 hours of the customer's last message to the business, which a campaign cannot count on. So every campaign WhatsApp message is an approved template.
+- Templates are created and submitted through Twilio's Content API: create the content (`POST /v1/Content`, returns an `HX…` id), submit it to WhatsApp with a name and category (`POST /v1/Content/{sid}/ApprovalRequests/WhatsApp`), read the outcome (`GET …/ApprovalRequests`). Submitted content cannot be edited; a change is new content and a new approval.
+- Variables are numbered (`{{1}}`, `{{2}}`), not named.
+- Each business needs its own WhatsApp sender: a number registered with WhatsApp through Twilio (WhatsApp Self Sign-up, with a Meta Business account). Meta's checks can take days.
+- Meta charges per marketing message, on top of Twilio's fee; Meta also limits how many different customers a new sender may message a day, raised as it is used.
+
+**What the Sandbox and the trial allow** (so what can be checked live now)
+- The Sandbox: a shared Twilio number (+1 415 523 8886); only phones that sent its "join" code receive messages (for 3 days); one message every 3 seconds; only Twilio's three example templates for business-initiated messages; custom templates need a registered sender. Incoming messages and status callbacks work.
+- A trial: only to verified numbers, and only Twilio's example templates (a `ContentSid` from the Try out WhatsApp page).
+- So on the trial the connection, a test, incoming messages, STOP and replies can be checked (the last three with a public address); submitting templates and campaign messages need an upgraded account with a registered sender. Automated tests use the fake Twilio gateway.
+
+**Connection** (Settings > Integrations, WhatsApp, below SMS): uses the SMS connection's Twilio account (one account per business, as the Inbox will, gap 4); only the WhatsApp sender (E.164) is entered. No SMS connection: "Connect SMS (the Twilio account) first". Send a test sends one of Twilio's example templates, whose `ContentSid` the business pastes from Twilio's Try out WhatsApp page (only needed on a trial or Sandbox); on an upgraded account it sends the business's own approved test template when it has one.
+
+**Templates: approval** (Campaigns > Templates, the WhatsApp version):
+- The version's text uses DayStream's named placeholders as on other channels. **Submit for approval** turns them into numbered variables in order of appearance (keeping the map, with each placeholder's sample value as Meta's example), creates the content in the version's language, and submits it in category MARKETING with a name from the template and language.
+- The version shows its approval status: Not submitted, Pending, Approved, Rejected (with Meta's reason). Statuses are read again by the campaign runs job, at most every 15 minutes per pending version, and by a **Check now** button.
+- Editing a submitted version makes it Not submitted again (owner, 10 Dec 2026).
+- Readiness (section 3) counts a WhatsApp version only when Approved. A customer's language is used when its version is approved, else the main language's.
+- Meta's rules shown in the editor and checked before submitting: at most 1,024 characters; not starting or ending with a placeholder; no two placeholders side by side.
+
+**Sending**: to `whatsapp:+…` from `whatsapp:<sender>`, with the approved `ContentSid` and the customer's values for the numbered variables (`contentVariables`). E.164 required as for SMS. Pace 60 a minute per business (the Sandbox: one every 3 seconds). Twilio's errors at sending: the customer is not on WhatsApp or the number is wrong (marked as for SMS, codes confirmed when built); the customer has stopped marketing messages from the business (opt-out, as Twilio's 21610 for SMS); Meta's daily limit reached (failed, tried again with the next run).
+
+**Webhooks**: the same signed status and inbound addresses as SMS, for the WhatsApp connection (the inbound address is set on the WhatsApp sender in Twilio). Status `delivered` and `read` set Delivered. Inbound: `From` is `whatsapp:+…`; STOP and START words change WhatsApp marketing consent (WhatsApp has no carrier keywords, so DayStream's own handling is the only one); other messages are replies, kept against the latest WhatsApp delivery as for SMS. DayStream does not answer.
+
+**Data**: `cmp_template_versions` gains `provider_variables` (the numbered map) and `approval_checked_at`, `approval_reason`; `approval_status` gains `not_submitted`. Migration 225.
+
+**Decisions (owner, 10 Dec 2026)**
+1. Text only in 7b; the one image or document of section 4.3 comes later (WhatsApp media must be at a public address Twilio can fetch).
+2. Editing a submitted or approved version makes it Not submitted again; WhatsApp is not sent in that language until the new text is approved.
+3. Read receipts count as Delivered; there is no Read total.
+
 ### 5.3 Post
 
 A post run produces the list (CSV) and one PDF (pdfkit, as invoices and signed forms) with one personalised letter or card per customer, ready to print. The deliveries are marked "produced"; the business marks the run "posted" if it wants the date recorded.
