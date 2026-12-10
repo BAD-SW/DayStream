@@ -103,8 +103,7 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [ ] Link for a customer who is not present (send the link to give a card or pay)
 - [ ] Agree the rest of the requirements, one step at a time
 - [ ] Design
-- [x] ✅ Build: two-way SMS and WhatsApp in the Inbox, unknown numbers as new leads, consent and STOP (Phase 43 part 7d, 10 Dec 2026)
-- [ ] Booking reminders by SMS through the same connection (Requirement 4, criterion 4)
+- [ ] Build
 - [ ] Verify live and close with the owner
 
 ## 6. Scheduled events: classes and events as one (Requirement 6)
@@ -317,8 +316,7 @@ One section per gap, in the order of requirements.md. Each gap follows the same 
 - [x] ✅ Confirm current state (booking widget with simulated payment, My Bookings with cancel, events, personal links for forms and check-in; profile routes with no page; no account page, change password, reschedule, manage link, order or membership views)
 - [ ] Agree requirements with the owner (which actions customers get, whether customers sign in or use personal links, how sign-in finds the business, rescheduling rules, real payment in the widget)
 - [ ] Design
-- [x] ✅ Build: two-way SMS and WhatsApp in the Inbox, unknown numbers as new leads, consent and STOP (Phase 43 part 7d, 10 Dec 2026)
-- [ ] Booking reminders by SMS through the same connection (Requirement 4, criterion 4)
+- [ ] Build
 - [ ] Verify live and close with the owner
 
 ## 17. Starter templates (Requirement 17)
