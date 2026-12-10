@@ -1,6 +1,6 @@
 # Phase 43: Campaign Capabilities
 
-**Status**: 🟡 In Progress (sections 2 to 6 built and checked; section 7, SMS, WhatsApp and post, still to do)
+**Status**: ✅ Complete (10 Dec 2026). Left for later: email open and click tracking, reading the sending mailbox (late bounces, email replies), WhatsApp images and documents; SMS and WhatsApp live sending waits for an upgraded Twilio account
 **Dependencies**: Phase 16 (Marketing Automation), Phase 41 (Email Server), Phase 44 (Language Support), Phase 46 (People Foundation), Phase 47 (Inbox), Phase 51 gap 20 (modules per business)
 
 ---
@@ -28,4 +28,4 @@ The owner set aside what Phase 16 built for campaigns (7 Dec 2026): this phase i
 
 ---
 
-**Last Updated**: December 8, 2026
+**Last Updated**: December 10, 2026

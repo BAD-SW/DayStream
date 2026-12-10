@@ -123,12 +123,12 @@ Requirements and design first, with the owner; then the open decisions of design
 ### 7d. Replies into the Inbox (Phase 51 gap 4; design 5.2c)
 - [x] ✅ Design drafted (design 5.2c)
 - [x] ✅ Owner's answers (10 Dec 2026): a new lead for an unknown number; email replies left for later
-- [ ] Incoming texts and WhatsApp messages into the customer's conversation (migration 228); STOP, START and HELP kept out
-- [ ] Replying by SMS and WhatsApp from the Inbox (WhatsApp's 24-hour window; delivery status on the message)
-- [ ] Campaign messages shown in the customer's thread
-- [ ] Tests and live check with the owner, and close the phase
+- [x] ✅ Incoming texts and WhatsApp messages into the customer's conversation (migration 228); STOP, START and HELP kept out
+- [x] ✅ Replying by SMS and WhatsApp from the Inbox (WhatsApp's 24-hour window; delivery status on the message)
+- [x] ✅ Campaign messages shown in the customer's thread
+- [x] ✅ Tests and live check with the owner, and close the phase (10 Dec 2026, Twilio trial: campaign messages in the thread and the reply options checked on screen; incoming messages and replies by SMS and WhatsApp covered by tests until there is a public address and an upgraded account)
 
 ---
 
-**Status**: 🟡 In Progress
-**Last Updated**: December 9, 2026
+**Status**: ✅ Complete
+**Last Updated**: December 10, 2026

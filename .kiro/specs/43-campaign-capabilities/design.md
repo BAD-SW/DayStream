@@ -1,7 +1,7 @@
 # Phase 43: Campaign Capabilities - Design Document
 
 **Date**: December 7, 2026
-**Status**: 🎨 Design Phase (for the owner's review)
+**Status**: ✅ Complete (built 7 to 10 Dec 2026)
 **Dependencies**: Phase 16, Phase 41, Phase 44, Phase 46, Phase 47, Phase 51 (gaps 4 and 20)
 
 ---
@@ -341,6 +341,8 @@ Texts and WhatsApp messages become Inbox conversations with the customer (requir
 **Email replies to campaigns**: left for later (owner, 10 Dec 2026, as on 8 Dec 2026): reading the sending mailbox is not built; replies go to the reply-to address as now.
 
 **Data**: `inbox_messages` gains `provider_message_id` (Twilio's id, for status updates and for adding a retried message once). Migration 228.
+
+**Built (10 Dec 2026)**: `inbox.service.ts` (`connectedChannels`, `replyBlock`: not connected, no mobile, WhatsApp's window closed, stopped; SMS and WhatsApp in `sendMessage`; `receiveMessage` adds a message with Twilio's id once; `updateProviderStatus`), `sendWhatsAppText` for replies, the inbound webhook adding the message to the Inbox (a new lead through `findOrCreatePerson`, source "inbound message", lead source "Incoming SMS" or "WhatsApp"), the status webhook updating Inbox messages too, and campaign emails, texts and WhatsApp messages recorded in the thread (`recordAutomatic`). In the Inbox the reply box offers SMS and WhatsApp when connected, each closed with its reason when it cannot be used; a sent text shows "delivered"; the channel filter includes SMS and WhatsApp. "Stopped" means service messages switched off on that channel (a STOP switches off both kinds).
 
 ### 5.3 Post
 
