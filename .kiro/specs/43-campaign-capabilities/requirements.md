@@ -84,6 +84,10 @@ and a fifth, **Responses**: what happens after sending (opt-outs, replies, resul
 2. THE system SHALL let each customer have a preferred channel in their profile.
 3. THE system SHALL send each customer the campaign on their preferred channel when the campaign has it, else on the campaign's default channel, on one channel only.
 4. THE system SHALL leave out of the list, when it is put together, a customer who cannot be reached on that channel or has not agreed to it (Requirement 1).
+5. THE system SHALL let each campaign be Marketing (promotions, offers, events) or Non-marketing (service messages such as a card about to expire or a change of opening hours), chosen by the business, Marketing by default, and changeable only until the campaign is first sent (owner, 10 Dec 2026).
+6. THE system SHALL send Marketing campaigns by email or post only: each customer on their preferred channel when it is email or post, else on the campaign's default channel, which is email or post.
+7. THE system SHALL let Non-marketing campaigns use every channel (email, SMS, WhatsApp, post).
+8. THE system SHALL show, beside the type, that the business is responsible for labelling a campaign honestly, and SHALL draft Non-marketing messages without offers or promotional wording.
 
 #### Requirement 5: Providers, Paid by the Business
 
@@ -116,7 +120,7 @@ and a fifth, **Responses**: what happens after sending (opt-outs, replies, resul
 
 ##### Acceptance Criteria
 
-1. THE system SHALL only send to customers who have agreed to marketing on the channel used, at the moment each message is sent.
+1. THE system SHALL only send a Marketing campaign to customers who have agreed to marketing on the channel used, and a Non-marketing campaign to customers who have not stopped service messages on the channel used, checked at the moment each message is sent (owner, 10 Dec 2026: Non-marketing needs no prior agreement).
 2. THE system SHALL keep each campaign, template, provider account and result within its business, and SHALL put the whole campaign tool under one main menu item, Campaigns (with tabs), so that access is given with one permission (for now anyone with Campaigns; finer roles may come later). Marketing is renamed Campaigns (owner, 7 Dec 2026).
 3. THE system SHALL record who created, changed, scheduled, paused and sent each campaign.
 4. THE system SHALL make Campaigns a module of its own, switched on or off at every level (Phase 51 gap 20: platform, tenant, business, the business's own choice). WHEN it is off for a business, THE system SHALL hide campaigns, refuse new ones, and pause the business's recurring campaigns automatically, so that nothing is sent while it is off (owner, 7 Dec 2026).
@@ -156,7 +160,7 @@ and a fifth, **Responses**: what happens after sending (opt-outs, replies, resul
 - WhatsApp campaign messages need templates approved by Meta, and each business needs its own WhatsApp Business account and number.
 - Phase 51 gap 4 (two-way SMS and WhatsApp) is built by the owner rather than waiting for David (owner, 9 Dec 2026). Until it brings replies into the Inbox (requirement 6.3), SMS replies are kept with the campaign and shown on its results.
 - A Twilio trial account sends only Twilio's own example texts to verified numbers; real campaign texts need an upgraded account and, in the US, a registered number (toll-free verification or A2P 10DLC).
-- Open question (raised 8 Dec 2026, not decided): every campaign now needs the customer's agreement to marketing on its channel. Service messages (for example a card about to expire) could instead go to everyone who has not switched service messages off, as the rules allow for genuine service messages; this would need a way to tell service messages from promotions.
+- Campaign types (owner, 10 Dec 2026; closes the question raised on 8 Dec 2026): Marketing campaigns by email or post with marketing consent; Non-marketing campaigns on every channel, to everyone who has not stopped service messages on it. Every message still carries a way to stop; a stop from a Non-marketing message stops service messages on that channel.
 
 ---
 

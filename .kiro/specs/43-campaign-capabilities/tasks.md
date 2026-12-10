@@ -98,9 +98,16 @@ Requirements and design first, with the owner; then the open decisions of design
 ### 7b. WhatsApp through Twilio
 - [x] ✅ Design drafted (design 5.2b): the sender on the SMS connection's Twilio account, templates approved through Twilio's Content API, the Sandbox and trial limits
 - [x] ✅ Owner's answers (10 Dec 2026): text only for now; an edited version goes back to Not submitted; read receipts count as Delivered
-- [ ] The WhatsApp connection on Settings > Integrations and its test
-- [ ] Submitting WhatsApp versions for approval, the status in the template editor, Check now and the job
-- [ ] Sending campaign WhatsApp messages with approved templates; webhooks for WhatsApp (delivered, STOP and START, replies)
+- [x] ✅ The WhatsApp connection on Settings > Integrations and its test
+- [x] ✅ Submitting WhatsApp versions for approval, the status in the template editor, Check now and the job
+- [x] ✅ Sending campaign WhatsApp messages with approved templates; webhooks for WhatsApp (delivered, STOP and START, replies)
+- [x] ✅ Tests and live check with the owner (10 Dec 2026, Twilio trial: a WhatsApp version created and saved; submitting for approval and sending wait for an upgraded account with a registered sender; covered by tests)
+
+### 7b-2. Marketing and Non-marketing campaigns (owner, 10 Dec 2026; design 5.1a)
+- [x] ✅ Decisions: Marketing by email or post with marketing consent; Non-marketing on every channel, no prior agreement, a way to stop kept; honesty note and service-only drafts; WhatsApp as UTILITY; existing campaigns archived by the owner
+- [ ] The type on the campaign (migration 226), locked once sent; channels limited for Marketing
+- [ ] The `service` consent category: checked for Non-marketing, switched off by its stops, shown on the preference page
+- [ ] Draft it for me for Non-marketing; WhatsApp versions submitted as UTILITY, the US block removed
 - [ ] Tests and live check with the owner
 
 ### 7c. Post

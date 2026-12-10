@@ -210,6 +210,27 @@ As on Business Setup > Templates: each channel and language version has a Previe
 
 `preferred_channel` on the customer (new; email, sms, whatsapp, post; empty = none). Each customer gets the campaign on their preferred channel when the campaign has a version for it, else on the campaign's default channel; one channel per customer. Reachability and consent are for that channel, at list time and at send time.
 
+### 5.1a Marketing and Non-marketing campaigns (owner, 10 Dec 2026)
+
+Closes the open question of 8 Dec 2026 (consent by type). Requirement 4.5 to 4.8 and 7.1.
+
+| | Marketing (default) | Non-marketing |
+|---|---|---|
+| What for | promotions, offers, events | service messages: a card about to expire, changed opening hours, a class cancelled |
+| Channels | email and post only | email, SMS, WhatsApp, post |
+| Who receives it | customers who agreed to marketing on the channel (`category = 'marketing'`) | everyone reachable on the channel who has not stopped service messages there (`category = 'service'`, given unless switched off; no prior agreement needed) |
+| The way to stop | preference link and one-click header (email), STOP (SMS), STOP (WhatsApp) | the same; a stop from a Non-marketing message switches off `service` on that channel |
+| WhatsApp template category | not used | UTILITY (Meta reclassifies a promotional one) |
+| Draft it for me | as today | told it is a service message: no offers, prices or promotional wording |
+
+- `cmp_campaigns.purpose` (`marketing` / `service`, default `marketing`), set on the campaign page beside its name with a short explanation: "You are responsible for labelling a campaign honestly: a Non-marketing campaign must not promote." It can be changed until the campaign is first sent (then locked).
+- Channels: a Marketing campaign's channel list and default offer only email and post; changing the type to Marketing removes SMS and WhatsApp (with a confirm). Each customer gets their preferred channel when the campaign has it, else the default (section 5.1, unchanged).
+- Consent: `service` is a new consent category, given by default (as `reminders`): `contactability.service.ts` refuses with `service_off` when it is switched off. Campaign runs check `marketing` for Marketing and `service` for Non-marketing, at list time and at send time.
+- Stops: the preference page and one-click link carry the category (`?category=service`); a Non-marketing SMS or WhatsApp STOP switches off `service` on that channel, START gives it back; a Marketing email stop stays as today. The preference page shows both kinds per channel ("Offers and news", "Service messages").
+- WhatsApp: versions are submitted as UTILITY. The block on US numbers (Meta's, on marketing templates) no longer applies, since WhatsApp is only used by Non-marketing campaigns.
+- Existing campaigns become Marketing; the owner archives his test campaigns that use SMS or WhatsApp (owner, 10 Dec 2026).
+- Migration 226: `purpose`, and nothing else (consent rows for `service` are created only when a customer switches it off).
+
 ### 5.2 Providers, connected by the business
 
 `msg_provider_connections`, with encrypted secrets as for card processors (`utils/encryption`): one connection per business and channel (`business_id`, `channel`), with a provider, its settings and its secrets. For email the provider is `smtp` (the business's own account) or `daystream` (DayStream's email server, provided to the business by a system administrator only; the business can replace it with its own account but not change it). A tenant-level connection, for tenants sending to their businesses and providing a connection to them, is deferred to Phase 52, Requirement 6 (owner, 7 Dec 2026).
@@ -284,6 +305,13 @@ Twilio's WhatsApp Business Platform, on the same Twilio account as SMS. Checked 
 **Webhooks**: the same signed status and inbound addresses as SMS, for the WhatsApp connection (the inbound address is set on the WhatsApp sender in Twilio). Status `delivered` and `read` set Delivered. Inbound: `From` is `whatsapp:+…`; STOP and START words change WhatsApp marketing consent (WhatsApp has no carrier keywords, so DayStream's own handling is the only one); other messages are replies, kept against the latest WhatsApp delivery as for SMS. DayStream does not answer.
 
 **Data**: `cmp_template_versions` gains `provider_variables` (the numbered map) and `approval_checked_at`, `approval_reason`; `approval_status` gains `not_submitted`. Migration 225.
+
+**Built (10 Dec 2026)**
+- `twilio-gateway.ts` (`sendWhatsApp`, `submitWhatsAppTemplate`, `fetchWhatsAppApproval`), the WhatsApp connection in `messaging-connections.service.ts` and `WhatsAppConnectionSettings.tsx` (below SMS; sender, a template id for the test, the incoming-messages address), `campaign-whatsapp-templates.service.ts` (numbering, Meta's rules, submit, Check now, the job's check every 15 minutes), `sendCampaignWhatsApp`, and the WhatsApp channel on the same signed webhooks. Migration 225.
+- The business's own details (name, address, phone, email) are written into the template when submitted; only the customer's and the audience's placeholders become numbered variables. A missing value is sent as a dash (a fixed template cannot drop the line, and WhatsApp refuses an empty variable).
+- Meta blocks WhatsApp marketing templates to US (+1) numbers since 1 April 2025 (Twilio changelog): such customers are not sent ("whatsapp_us_blocked") rather than charged and failed. Superseded by section 5.1a: WhatsApp is used only by Non-marketing campaigns, submitted as UTILITY, to which the block does not apply.
+- Twilio errors at sending: 63003 and 63024 (not an active WhatsApp user) fail as "not_on_whatsapp", leaving the phone marked as working for SMS; 63049 (Meta chose not to deliver a marketing message) as "meta_not_delivered".
+- Text only: the editor no longer offers an image or document for WhatsApp.
 
 **Decisions (owner, 10 Dec 2026)**
 1. Text only in 7b; the one image or document of section 4.3 comes later (WhatsApp media must be at a public address Twilio can fetch).
