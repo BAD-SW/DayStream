@@ -230,6 +230,7 @@ Closes the open question of 8 Dec 2026 (consent by type). Requirement 4.5 to 4.8
 - WhatsApp: versions are submitted as UTILITY. The block on US numbers (Meta's, on marketing templates) no longer applies, since WhatsApp is only used by Non-marketing campaigns.
 - Existing campaigns become Marketing; the owner archives his test campaigns that use SMS or WhatsApp (owner, 10 Dec 2026).
 - Migration 226: `purpose`, and nothing else (consent rows for `service` are created only when a customer switches it off).
+- Built (10 Dec 2026): the type as a choice under the campaign's name, with its explanation and the honesty note, disabled once sent (`has_runs`); How offers only email and post for Marketing. A Marketing campaign saved with SMS or WhatsApp is refused; one left from before the types is not ready (`channel_not_allowed`). The audience and the runs check `marketing` or `service` consent; an SMS or WhatsApp STOP (and Twilio's 21610) switches off both kinds on that channel, START gives both back. A Non-marketing email's one-click header carries `category=service`. The preference page has "Offers and news" and "Service messages", each per channel; Stop all stops both.
 
 ### 5.2 Providers, connected by the business
 

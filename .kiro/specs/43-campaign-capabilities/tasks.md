@@ -105,10 +105,10 @@ Requirements and design first, with the owner; then the open decisions of design
 
 ### 7b-2. Marketing and Non-marketing campaigns (owner, 10 Dec 2026; design 5.1a)
 - [x] ✅ Decisions: Marketing by email or post with marketing consent; Non-marketing on every channel, no prior agreement, a way to stop kept; honesty note and service-only drafts; WhatsApp as UTILITY; existing campaigns archived by the owner
-- [ ] The type on the campaign (migration 226), locked once sent; channels limited for Marketing
-- [ ] The `service` consent category: checked for Non-marketing, switched off by its stops, shown on the preference page
-- [ ] Draft it for me for Non-marketing; WhatsApp versions submitted as UTILITY, the US block removed
-- [ ] Tests and live check with the owner
+- [x] ✅ The type on the campaign (migration 226), locked once sent; channels limited for Marketing
+- [x] ✅ The `service` consent category: checked for Non-marketing, switched off by its stops, shown on the preference page
+- [x] ✅ Draft it for me for Non-marketing; WhatsApp versions submitted as UTILITY, the US block removed
+- [x] ✅ Tests and live check with the owner (10 Dec 2026)
 
 ### 7c. Post
 - [ ] The list and print-ready PDFs
