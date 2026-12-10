@@ -112,11 +112,13 @@ Requirements and design first, with the owner; then the open decisions of design
 
 ### 7c. Post
 - [x] ✅ Decisions (owner, 10 Dec 2026; design 5.3): letters made at the run and kept; A4 or US Letter from the time zone, window positions for DL and #10 envelopes; no prior agreement, a stop line on every letter and Post on the preference page
-- [ ] Letters made at the run (migration 227), counted as Sent
-- [ ] The PDF (letterhead, address in the window, the message's formatting and images, the stop line) and the CSV list
-- [ ] Results: Download letters, Download list, Mark as posted
-- [ ] Post on the preference page; the opt-out checked for letters
-- [ ] Tests and live check with the owner, and close the phase
+- [x] ✅ Letters made at the run (migration 227), counted as Sent
+- [x] ✅ The PDF (letterhead, address in the window, the message's formatting and images, the stop line) and the CSV list
+- [x] ✅ Results: Download letters, Download list, Mark as posted
+- [x] ✅ Post on the preference page; the opt-out checked for letters
+- [x] ✅ From the live check (owner, 10 Dec 2026): the customer's Preferences tab shows offers and service messages for email, SMS, WhatsApp and post, for staff to see and change
+- [x] ✅ From the live check (owner, 10 Dec 2026): Draft it for me writes for the channels and type on screen; the campaign page in the order Who, How, What, When, Results; the Who list in a scrolling box; "not connected" shown only for channels really without a connection
+- [x] ✅ Tests and live check with the owner (10 Dec 2026: letters on A4 and US Letter, the list, Mark as posted, the stop line and the Consent tab)
 
 ### 7d. Replies into the Inbox (Phase 51 gap 4)
 - [ ] Bring SMS (then WhatsApp) replies into the Inbox as conversations with the customer, with gap 4
