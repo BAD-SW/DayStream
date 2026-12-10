@@ -111,7 +111,11 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ Tests and live check with the owner (10 Dec 2026)
 
 ### 7c. Post
-- [ ] The list and print-ready PDFs
+- [x] ✅ Decisions (owner, 10 Dec 2026; design 5.3): letters made at the run and kept; A4 or US Letter from the time zone, window positions for DL and #10 envelopes; no prior agreement, a stop line on every letter and Post on the preference page
+- [ ] Letters made at the run (migration 227), counted as Sent
+- [ ] The PDF (letterhead, address in the window, the message's formatting and images, the stop line) and the CSV list
+- [ ] Results: Download letters, Download list, Mark as posted
+- [ ] Post on the preference page; the opt-out checked for letters
 - [ ] Tests and live check with the owner, and close the phase
 
 ### 7d. Replies into the Inbox (Phase 51 gap 4)

@@ -323,6 +323,17 @@ Twilio's WhatsApp Business Platform, on the same Twilio account as SMS. Checked 
 
 A post run produces the list (CSV) and one PDF (pdfkit, as invoices and signed forms) with one personalised letter or card per customer, ready to print. The deliveries are marked "produced"; the business marks the run "posted" if it wants the date recorded.
 
+**Part 7c (owner, 10 Dec 2026)**
+- **Letters made at the run**: each post delivery is filled when the run reaches it (the customer's placeholders, the address block) and kept with the delivery (`letter_html`, `address`), so a later change to the customer does not change what was printed. The delivery is `produced`, counted as Sent in Results.
+- **Downloads**, on each send in Results that has letters: **Download letters (PDF)**, one letter per customer, each starting on a new page, in the order of the list; **Download list (CSV)** (name, address lines, postal code, city, language); and **Mark as posted** (`cmp_runs.posted_at`, `posted_by`), shown as "Posted on …".
+- **Paper and window** chosen from the business's time zone (`America/…` → US Letter, otherwise A4), changeable at download (`?size=a4|letter`). The PDF is drawn from the kept letters each time, so either size can be downloaded.
+  - A4: the address block at 20 mm from the left and 50 mm from the top, 80 mm wide (a DL window envelope, DIN 5008).
+  - US Letter: 0.875 in from the left and 2 in from the top, 4 in wide (a #10 window envelope, letter folded in three).
+  - The message starts below the window area; the letterhead (logo or the business's name, and the template's line colour) above it.
+- **Formatting**: DayStream draws the template's HTML with pdfkit itself (no headless browser): paragraphs, headings, bold, italic, underline, lists, line breaks and images (from DayStream's storage or an https link); anything else is kept as text.
+- **Stopping letters**: post needs no prior agreement (as is usual for letters in the US and the EU), but customers can opt out. Every letter ends with a short line: "To stop letters from <business>, visit <preference link>". The preference page shows Post among the channels, for both offers and service messages; Marketing letters are not sent to a customer who switched off offers by post, Non-marketing letters to one who switched off service messages by post.
+- **Migration 227**: `cmp_deliveries.letter_html`; `cmp_runs.posted_at`, `posted_by`; `post` allowed as a consent channel.
+
 ## 6. Responses: opt-outs, replies, results
 
 - **Unsubscribe**: every email has a footer link and a `List-Unsubscribe` header (one-click) with a signed, personal token; it opens a public preference page (no sign-in) where the customer stops this channel or all marketing. SMS "STOP" and WhatsApp opt-outs arrive through Twilio's inbound webhook. Each updates `mkt_communication_preferences` through `consent.service.ts` with its source.
