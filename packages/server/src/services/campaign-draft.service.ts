@@ -94,7 +94,10 @@ export async function draftMessages(businessId: string, campaignId: string, inpu
   const channels = campaign.channels;
   const placeholders = CAMPAIGN_PLACEHOLDERS.map((p) => `{{${p.token}}}`).join(', ');
   const system = [
-    'You write short marketing messages for a small business, to be sent to its customers. Reply with one JSON object only:',
+    campaign.purpose === 'service'
+      // Non-marketing (design 5.1a): a service message, never a promotion.
+      ? 'You write short service messages (not marketing) for a small business, to be sent to its customers: information they need, such as a card about to expire or changed opening hours. Never include offers, discounts, prices, sales wording or calls to buy. Reply with one JSON object only:'
+      : 'You write short marketing messages for a small business, to be sent to its customers. Reply with one JSON object only:',
     '{"drafts": [{"channel": "...", "subject": "..." or null, "paragraphs": ["..."] (email and post), "body": "..." (sms and whatsapp)}]}',
     `Write one draft for each of these channels: ${channels.join(', ')}. Rules per channel:`,
     ...channels.map((c) => `- ${CHANNEL_RULES[c]}`),

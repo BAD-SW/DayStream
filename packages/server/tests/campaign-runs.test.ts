@@ -86,7 +86,7 @@ describe('Campaign When and runs (Phase 43, part 5)', () => {
     await customer('Ana', { email: 'ana@runs.test', city: 'Runville', preferred_language: 'es' }, ['email']);
     await customer('Ben', { email: 'ben@runs.test', city: 'Runville' }, ['email']);
     await customer('Cara', { email: 'cara@runs.test', city: 'Runville' }, []);
-    await customer('Dan', { email: 'dan@runs.test', phone: '+34600000009', city: 'Runville', preferred_channel: 'sms' }, ['email', 'sms']);
+    await customer('Dan', { email: 'dan@runs.test', phone: '+34600000009', address_line: '1 Run Street', city: 'Runville', preferred_channel: 'post' }, ['email', 'sms']);
   });
   afterAll(async () => {
     for (const t of ['cmp_campaigns', 'cmp_templates', 'mkt_communication_preferences', 'msg_provider_connections']) await adminPool.query(`DELETE FROM ${t} WHERE business_id = $1`, [BIZ]);
@@ -110,20 +110,20 @@ describe('Campaign When and runs (Phase 43, part 5)', () => {
   });
 
   it('will not start until the template has a version for each channel in the main language', async () => {
-    const id = await newCampaign('Not ready', ['email', 'sms']);
+    const id = await newCampaign('Not ready', ['email', 'post']);
     const r = await request('POST', u(`/${id}/schedule`), { kind: 'fixed', now: true }, OWNER);
     expect(r.statusCode).toBe(409);
-    expect(r.body.details).toEqual([{ reason: 'missing_version', channel: 'email', language: 'en' }, { reason: 'missing_version', channel: 'sms', language: 'en' }]);
+    expect(r.body.details).toEqual([{ reason: 'missing_version', channel: 'email', language: 'en' }, { reason: 'missing_version', channel: 'post', language: 'en' }]);
     await request('PUT', `/api/v1/campaign-templates/${TEMPLATE}/versions/email/en?business_id=${BIZ}`, { subject: 'Hello {{customer_first_name}}', body: '<p>Hi {{customer_first_name}} from {{business_name}}</p>' }, OWNER);
     await request('PUT', `/api/v1/campaign-templates/${TEMPLATE}/versions/email/es?business_id=${BIZ}`, { subject: 'Hola {{customer_first_name}}', body: '<p>Hola {{customer_first_name}}</p>' }, OWNER);
-    await request('PUT', `/api/v1/campaign-templates/${TEMPLATE}/versions/sms/en?business_id=${BIZ}`, { body: 'Hi {{customer_first_name}}' }, OWNER);
+    await request('PUT', `/api/v1/campaign-templates/${TEMPLATE}/versions/post/en?business_id=${BIZ}`, { body: '<p>Hi {{customer_first_name}}</p>' }, OWNER);
     expect((await request('GET', u(`/${id}/readiness`), undefined, OWNER)).body.data).toEqual([]);
     const past = await request('POST', u(`/${id}/schedule`), { kind: 'fixed', send_at: '2020-01-01T10:00' }, OWNER);
     expect(past.statusCode).toBe(400);
   });
 
   it('sends a fixed campaign: each customer in their language, agreement checked, channels not connected left unsent', async () => {
-    const id = await newCampaign('Fixed now', ['email', 'sms']);
+    const id = await newCampaign('Fixed now', ['email', 'post']);
     const r = await request('POST', u(`/${id}/schedule`), { kind: 'fixed', now: true }, OWNER);
     expect(r.statusCode).toBe(200);
     expect(r.body.data.status).toBe('scheduled');
@@ -169,7 +169,7 @@ describe('Campaign When and runs (Phase 43, part 5)', () => {
     expect((await runCampaigns()).started).toBe(0);
     sent.length = 0;
     await runCampaigns(new Date(Date.now() + 2 * 60_000));
-    // Email only: Dan's preferred SMS is not used, so he gets the default (email), on which he agreed.
+    // Email only: Dan's preferred post is not used, so he gets the default (email), on which he agreed.
     expect(sent).toHaveLength(3);
     // The next time is a day later; brought forward, nobody gets it twice.
     const next = (await status(id)).next_run_at!;

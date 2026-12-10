@@ -11,7 +11,8 @@ import './CampaignPreferences.css';
 /**
  * The customer's preference page, from the unsubscribe link of a campaign message (Phase 43, requirement 6.2). No
  * sign-in: the personal token in the link is the key. The customer stops (or agrees to again) messages from the
- * business on each channel, or stops them all.
+ * business on each channel, or stops them all. Offers and news (Marketing campaigns) and service messages (Non-marketing
+ * campaigns; design 5.1a) are switched separately.
  */
 type Channel = 'email' | 'sms' | 'whatsapp';
 
@@ -20,21 +21,26 @@ export function CampaignPreferences() {
   const { token = '' } = useParams();
   const [page, setPage] = useState<PreferencePage | null>(null);
   const [state, setState] = useState<Partial<Record<Channel, boolean>>>({});
+  const [service, setService] = useState<Partial<Record<Channel, boolean>>>({});
+  const take = (p: PreferencePage) => {
+    setPage(p);
+    setState(Object.fromEntries(p.channels.map((c) => [c.channel, c.subscribed])));
+    setService(Object.fromEntries(p.channels.map((c) => [c.channel, c.service])));
+  };
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     messagingApi.getPreferencePage(token)
-      .then((p) => { setPage(p); setState(Object.fromEntries(p.channels.map((c) => [c.channel, c.subscribed]))); })
+      .then(take)
       .catch(() => setFailed(true));
   }, [token]);
 
-  const save = async (changes: Partial<Record<Channel, boolean>>) => {
+  const save = async (changes: Partial<Record<Channel, boolean>>, serviceChanges: Partial<Record<Channel, boolean>>) => {
     setSaving(true); setSaved(false);
     try {
-      const p = await messagingApi.savePreferencePage(token, changes);
-      setPage(p); setState(Object.fromEntries(p.channels.map((c) => [c.channel, c.subscribed]))); setSaved(true);
+      take(await messagingApi.savePreferencePage(token, { ...changes, service: serviceChanges })); setSaved(true);
     } catch { setFailed(true); }
     finally { setSaving(false); }
   };
@@ -47,15 +53,24 @@ export function CampaignPreferences() {
           <>
             <h1 className="cpf-title">{page.business_name}</h1>
             <p className="cpf-text">{page.first_name ? t('preferences.introName', { name: page.first_name, business: page.business_name }) : t('preferences.intro', { business: page.business_name })}</p>
+            <h2 className="cpf-group">{t('preferences.offers')}</h2>
             <div className="cpf-list">
               {page.channels.map((c) => (
                 <Switch key={c.channel} name={`cpf-${c.channel}`} label={t(`preferences.channel.${c.channel}`)}
                   checked={!!state[c.channel]} onChange={(v) => setState((s) => ({ ...s, [c.channel]: v }))} />
               ))}
             </div>
+            <h2 className="cpf-group">{t('preferences.service')}</h2>
+            <p className="cpf-text">{t('preferences.serviceHint')}</p>
+            <div className="cpf-list">
+              {page.channels.map((c) => (
+                <Switch key={c.channel} name={`cpf-service-${c.channel}`} label={t(`preferences.channel.${c.channel}`)}
+                  checked={!!service[c.channel]} onChange={(v) => setService((s) => ({ ...s, [c.channel]: v }))} />
+              ))}
+            </div>
             <div className="cpf-actions">
-              <Button onClick={() => { void save(state); }} loading={saving}>{t('preferences.save')}</Button>
-              <Button variant="secondary" onClick={() => { void save({ email: false, sms: false, whatsapp: false }); }} disabled={saving}>{t('preferences.stopAll')}</Button>
+              <Button onClick={() => { void save(state, service); }} loading={saving}>{t('preferences.save')}</Button>
+              <Button variant="secondary" onClick={() => { const off = { email: false, sms: false, whatsapp: false }; void save(off, off); }} disabled={saving}>{t('preferences.stopAll')}</Button>
             </div>
             {saved && <p role="status" className="cpf-done">{t('preferences.saved')}</p>}
           </>

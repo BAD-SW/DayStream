@@ -15,7 +15,7 @@ import { msg } from '../i18n';
 import type { EveryUnit } from './campaign-schedule.service';
 import { businessTokens, cleanBody, cleanText, fillHtml, fillText, renderSms, resolveBranding } from './campaign-render.service';
 import type { Branding, Tokens } from './campaign-render.service';
-import { sendCampaignEmail, sendCampaignSms, sendCampaignWhatsApp, whatsappMarketingBlocked } from './campaign-send.service';
+import { sendCampaignEmail, sendCampaignSms, sendCampaignWhatsApp } from './campaign-send.service';
 import { storage } from './storage.service';
 
 /**
@@ -42,6 +42,7 @@ interface DueCampaign {
   audience_query: AudienceQuery | null; channels: CampaignChannel[]; default_channel: CampaignChannel;
   starts_at: Date | null; every_value: number | null; every_unit: EveryUnit | null; ends_at: Date | null; resend_to_previous: boolean;
   timezone: string | null;
+  purpose: 'marketing' | 'service';
 }
 
 export interface RunsSummary { started: number; paused: number; held: number; skippedRuns: number; sent: number; failed: number; skipped: number; finished: number }
@@ -51,7 +52,7 @@ export interface RunsSummary { started: number; paused: number; held: number; sk
  * does not send again), one delivery each; channels not connected yet are recorded as not sent.
  */
 async function prepareRun(client: PoolClient, c: DueCampaign, recurring: boolean): Promise<{ runId: string | null; matched: number }> {
-  let people = await recipients(c.audience_query!, { channels: c.channels, defaultChannel: c.default_channel, campaignId: c.id });
+  let people = await recipients(c.audience_query!, { channels: c.channels, defaultChannel: c.default_channel, campaignId: c.id, purpose: c.purpose });
   if (recurring && !c.resend_to_previous) {
     const { rows: before } = await client.query<{ customer_id: string }>(
       `SELECT DISTINCT customer_id FROM cmp_deliveries WHERE campaign_id = $1 AND is_test = false AND status IN ('sent', 'delivered', 'produced') AND customer_id IS NOT NULL`, [c.id]);
@@ -92,7 +93,7 @@ async function startDue(now: Date, summary: RunsSummary): Promise<void> {
       await client.query('BEGIN');
       const { rows } = await client.query<DueCampaign>(
         `SELECT m.id, m.tenant_id, m.business_id, m.status, m.schedule_kind, m.audience_query, m.channels, m.default_channel,
-                m.starts_at, m.every_value, m.every_unit, m.ends_at, m.resend_to_previous, b.timezone
+                m.starts_at, m.every_value, m.every_unit, m.ends_at, m.resend_to_previous, m.purpose, b.timezone
            FROM cmp_campaigns m JOIN sys_businesses b ON b.id = m.business_id
           WHERE m.id = $1 AND m.status IN ('scheduled', 'active') AND m.next_run_at <= $2
           FOR UPDATE OF m SKIP LOCKED`, [id, now]);
@@ -141,15 +142,15 @@ interface VersionRow {
   approval_status: string | null; provider_template_id: string | null; provider_variables: string[] | null;
 }
 interface CampaignInfo {
-  template_id: string | null; status: string; criteria: Criterion[]; branding: Branding; versions: VersionRow[];
+  template_id: string | null; status: string; purpose: 'marketing' | 'service'; criteria: Criterion[]; branding: Branding; versions: VersionRow[];
   defaultLanguage: string; timezone: string; files: Map<string, Buffer | null>;
 }
 
 async function campaignInfo(campaignId: string, cache: Map<string, CampaignInfo>): Promise<CampaignInfo> {
   const hit = cache.get(campaignId);
   if (hit) return hit;
-  const { rows } = await adminPool.query<{ business_id: string; template_id: string | null; status: string; audience_criteria: Criterion[] | null; default_language: string | null; timezone: string | null }>(
-    `SELECT m.business_id, m.template_id, m.status, m.audience_criteria, b.default_language, b.timezone FROM cmp_campaigns m JOIN sys_businesses b ON b.id = m.business_id WHERE m.id = $1`, [campaignId]);
+  const { rows } = await adminPool.query<{ business_id: string; template_id: string | null; status: string; purpose: 'marketing' | 'service'; audience_criteria: Criterion[] | null; default_language: string | null; timezone: string | null }>(
+    `SELECT m.business_id, m.template_id, m.status, m.purpose, m.audience_criteria, b.default_language, b.timezone FROM cmp_campaigns m JOIN sys_businesses b ON b.id = m.business_id WHERE m.id = $1`, [campaignId]);
   const r = rows[0];
   const { rows: tpl } = await adminPool.query<{ logo_url: string | null; color_primary: string | null; color_secondary: string | null }>(
     `SELECT logo_url, color_primary, color_secondary FROM cmp_templates WHERE id = $1`, [r.template_id]);
@@ -157,7 +158,7 @@ async function campaignInfo(campaignId: string, cache: Map<string, CampaignInfo>
     ? await adminPool.query<VersionRow>(`SELECT channel, language, subject, body, attachments, approval_status, provider_template_id, provider_variables FROM cmp_template_versions WHERE template_id = $1`, [r.template_id])
     : { rows: [] as VersionRow[] };
   const info: CampaignInfo = {
-    template_id: r.template_id, status: r.status, criteria: r.audience_criteria ?? [], versions,
+    template_id: r.template_id, status: r.status, purpose: r.purpose, criteria: r.audience_criteria ?? [], versions,
     branding: await resolveBranding(r.business_id, tpl[0] ?? null), defaultLanguage: r.default_language || 'en', timezone: r.timezone || 'UTC', files: new Map(),
   };
   cache.set(campaignId, info);
@@ -223,7 +224,8 @@ async function sendOne(d: Pending, info: CampaignInfo, bizTokens: Tokens, summar
   // Email, SMS and WhatsApp are sent (SENDABLE); the rest are recorded as not sent.
   if (d.channel === 'post' || !SENDABLE.includes(d.channel)) { await skip(d.id, 'channel_not_connected'); summary.skipped += 1; return; }
   // Agreement and address checked again at the moment of sending (requirement 7.1).
-  const decision = await canContact(d.customer_id, d.business_id, d.channel, 'marketing');
+  // Marketing needs marketing consent; Non-marketing goes unless service messages are off (design 5.1a).
+  const decision = await canContact(d.customer_id, d.business_id, d.channel, info.purpose);
   if (!decision.allowed || !decision.address) { await skip(d.id, decision.reason ?? 'no_contact_point'); summary.skipped += 1; return; }
   const { rows: lang } = await adminPool.query<{ preferred_language: string | null }>(`SELECT preferred_language FROM cus_customers WHERE id = $1`, [d.customer_id]);
   const wanted = lang[0]?.preferred_language || info.defaultLanguage;
@@ -250,7 +252,7 @@ async function sendOne(d: Pending, info: CampaignInfo, bizTokens: Tokens, summar
   }
   const out = await sendCampaignEmail({
     businessId: d.business_id, to: decision.address, deliveryId: d.id, customerId: d.customer_id, language: version.language,
-    campaignId: d.campaign_id, runId: d.run_id, branding: info.branding,
+    campaignId: d.campaign_id, runId: d.run_id, branding: info.branding, purpose: info.purpose,
     subject: fillText(cleanText(version.subject ?? ''), tokens).replace(/\s*\n\s*/g, ' ').trim(),
     bodyHtml: fillHtml(cleanBody(version.body), tokens), attachments,
   });
@@ -263,8 +265,6 @@ async function sendOne(d: Pending, info: CampaignInfo, bizTokens: Tokens, summar
  */
 async function sendWhatsAppOne(d: Pending, info: CampaignInfo, bizTokens: Tokens, address: string, wanted: string, summary: RunsSummary): Promise<void> {
   if (!E164.test(address)) { await skip(d.id, 'invalid_phone'); summary.skipped += 1; return; }
-  // Meta blocks WhatsApp marketing templates to US numbers (since 1 April 2025): not sent, rather than charged and failed.
-  if (whatsappMarketingBlocked(address)) { await skip(d.id, 'whatsapp_us_blocked'); summary.skipped += 1; return; }
   const approved = (lang: string) => info.versions.find((v) => v.channel === 'whatsapp' && v.language === lang && v.approval_status === 'approved' && v.provider_template_id);
   const version = approved(wanted) ?? approved(info.defaultLanguage);
   if (!version) { await skip(d.id, 'not_approved'); summary.skipped += 1; return; }
@@ -378,7 +378,7 @@ export async function runNow(businessId: string, campaignId: string): Promise<{ 
     await client.query('BEGIN');
     const { rows } = await client.query<DueCampaign>(
       `SELECT m.id, m.tenant_id, m.business_id, m.status, m.schedule_kind, m.audience_query, m.channels, m.default_channel,
-              m.starts_at, m.every_value, m.every_unit, m.ends_at, m.resend_to_previous, b.timezone
+              m.starts_at, m.every_value, m.every_unit, m.ends_at, m.resend_to_previous, m.purpose, b.timezone
          FROM cmp_campaigns m JOIN sys_businesses b ON b.id = m.business_id WHERE m.id = $1 AND m.business_id = $2 FOR UPDATE OF m`, [campaignId, businessId]);
     const c = rows[0];
     const { rows: running } = await client.query(`SELECT 1 FROM cmp_runs WHERE campaign_id = $1 AND status = 'running' LIMIT 1`, [campaignId]);

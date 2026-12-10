@@ -184,7 +184,7 @@ describe('Campaign audience from a sentence (Phase 43, part 4b)', () => {
   it('drafts a message per channel from the "about" line, cleaned to each channel\'s rules, and changes it on request', async () => {
     const d = (body: unknown) => request('POST', `/api/v1/campaigns/${CAMPAIGN}/draft?business_id=${BIZ}`, body, OWNER);
     expect((await d({ about: '  ' })).statusCode).toBe(400);
-    await request('PUT', `/api/v1/campaigns/${CAMPAIGN}?business_id=${BIZ}`, { channels: ['email', 'sms'], default_channel: 'email' }, OWNER);
+    await request('PUT', `/api/v1/campaigns/${CAMPAIGN}?business_id=${BIZ}`, { purpose: 'service', channels: ['email', 'sms'], default_channel: 'email' }, OWNER);
     groqReply = groqJson({ drafts: [
       { channel: 'email', subject: 'A treat for you, {{customer_first_name}}', paragraphs: ['Hi {{customer_first_name}}, 20% off any massage until Friday.', '- Any massage\n- Until Friday', '<script>x()</script> {{secret_token}} {{business_name}}'] },
       { channel: 'sms', subject: 'ignored', body: '<b>Hi {{customer_first_name}}</b>, 20% off any massage until Friday. {{business_name}}' },

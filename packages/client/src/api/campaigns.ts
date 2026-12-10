@@ -9,6 +9,8 @@ export interface Campaign {
   id: string; name: string; status: CampaignStatus;
   audience_prompt: string | null; audience_exchange: ExchangeTurn[]; audience_criteria: Criterion[]; has_query: boolean;
   channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null;
+  /** Marketing (email and post) or Non-marketing ('service', every channel); locked once sent (has_runs). */
+  purpose: CampaignPurpose; has_runs: boolean;
   schedule_kind: 'fixed' | 'recurring'; send_at: string | null; starts_at: string | null; every_value: number | null; every_unit: EveryUnit | null;
   ends_at: string | null; resend_to_previous: boolean; next_run_at: string | null; paused_reason: string | null; timezone: string; last_checked_at: string | null;
   /** The business's wall clock ("2026-12-18T10:00"), for the date and time fields. */
@@ -16,7 +18,7 @@ export interface Campaign {
   created_at: string; updated_at: string; members: CampaignMember[];
 }
 export type EveryUnit = 'minutes' | 'hours' | 'days' | 'weeks' | 'months';
-export interface Readiness { reason: 'not_saved' | 'no_template' | 'missing_version' | 'not_approved'; channel?: string; language?: string }
+export interface Readiness { reason: 'not_saved' | 'no_template' | 'missing_version' | 'not_approved' | 'channel_not_allowed'; channel?: string; language?: string }
 export interface CampaignRun { id: string; started_at: string; finished_at: string | null; status: 'running' | 'finished' | 'failed'; matched: number; sent: number; failed: number; bounced: number; skipped: number; pending: number }
 export type ScheduleInput =
   | { kind: 'fixed'; now?: boolean; send_at?: string }
@@ -26,7 +28,10 @@ export interface InterpretResult {
   criteria: Criterion[]; questions: Array<{ question: string; choices: string[] }>; ignored: string[]; unsupported: string[];
   channel: CampaignChannel | null; topic: string | null; provider: string;
 }
-export interface CampaignSummary { id: string; name: string; status: CampaignStatus; channels: CampaignChannel[]; criteria_count: number; updated_at: string }
+export type CampaignPurpose = 'marketing' | 'service';
+/** Marketing campaigns go by email or post only (owner, 10 Dec 2026). */
+export const MARKETING_CHANNELS: readonly CampaignChannel[] = ['email', 'post'];
+export interface CampaignSummary { id: string; name: string; status: CampaignStatus; purpose: CampaignPurpose; channels: CampaignChannel[]; criteria_count: number; updated_at: string }
 export interface AudienceRow {
   id: string; first_name: string | null; last_name: string | null; email: string | null; phone: string | null;
   channel: CampaignChannel; excluded: AudienceExclusion | null; member: 'included' | 'excluded' | null;
@@ -49,14 +54,14 @@ export async function createCampaign(businessId: string, name: string): Promise<
 export async function getCampaign(businessId: string, id: string): Promise<Campaign> {
   const res = await apiClient.get(`${base}/${id}`, scope(businessId)); return res.data.data;
 }
-export async function updateCampaign(businessId: string, id: string, input: { name: string; criteria: Criterion[]; channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null }): Promise<Campaign> {
+export async function updateCampaign(businessId: string, id: string, input: { name: string; purpose: CampaignPurpose; criteria: Criterion[]; channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null }): Promise<Campaign> {
   const res = await apiClient.put(`${base}/${id}`, input, scope(businessId)); return res.data.data;
 }
 export async function setCampaignArchived(businessId: string, id: string, archived: boolean): Promise<Campaign> {
   const res = await apiClient.post(`${base}/${id}/${archived ? 'archive' : 'restore'}`, {}, scope(businessId)); return res.data.data;
 }
 export async function previewAudience(businessId: string, id: string, input: {
-  criteria: Criterion[]; channels: CampaignChannel[]; default_channel: CampaignChannel; list: 'receiving' | 'excluded'; offset: number;
+  criteria: Criterion[]; channels: CampaignChannel[]; default_channel: CampaignChannel; list: 'receiving' | 'excluded'; offset: number; purpose: CampaignPurpose;
 }): Promise<AudienceSummary> {
   const res = await apiClient.post(`${base}/${id}/audience/preview`, input, scope(businessId)); return res.data.data;
 }

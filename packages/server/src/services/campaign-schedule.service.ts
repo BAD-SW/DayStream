@@ -73,7 +73,8 @@ export interface ScheduleInput {
   starts_at?: unknown; every_value?: unknown; every_unit?: unknown; ends_at?: unknown; resend_to_previous?: unknown;
 }
 /** not_approved: the WhatsApp version is written but not approved by Meta yet (part 7b). */
-export interface Readiness { reason: 'not_saved' | 'no_template' | 'missing_version' | 'not_approved'; channel?: string; language?: string }
+/** channel_not_allowed: a Marketing campaign may use only email and post (design 5.1a). */
+export interface Readiness { reason: 'not_saved' | 'no_template' | 'missing_version' | 'not_approved' | 'channel_not_allowed'; channel?: string; language?: string }
 
 async function businessOf(businessId: string): Promise<{ tenant_id: string; timezone: string; default_language: string }> {
   const { rows } = await adminPool.query<{ tenant_id: string; timezone: string | null; default_language: string | null }>(
@@ -87,6 +88,7 @@ export async function readiness(businessId: string, campaign: Campaign): Promise
   const biz = await businessOf(businessId);
   const out: Readiness[] = [];
   if (!campaign.has_query) out.push({ reason: 'not_saved' });
+  if (campaign.purpose === 'marketing') for (const c of campaign.channels) if (c !== 'email' && c !== 'post') out.push({ reason: 'channel_not_allowed', channel: c });
   if (!campaign.template_id) { out.push({ reason: 'no_template' }); return out; }
   const { rows } = await adminPool.query<{ channel: string; approval_status: string | null }>(
     `SELECT v.channel, v.approval_status FROM cmp_template_versions v JOIN cmp_templates t ON t.id = v.template_id

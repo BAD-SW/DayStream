@@ -69,7 +69,8 @@ async function booking(customerId: string, daysAgo: number, status: string) {
 }
 const u = (path: string, biz = BIZ) => `/api/v1/campaigns${path}${path.includes('?') ? '&' : '?'}business_id=${biz}`;
 const preview = (criteria: unknown[], channels = ['email'], extra: Record<string, unknown> = {}) =>
-  request('POST', u(`/${CAMPAIGN}/audience/preview`), { criteria, channels, default_channel: channels[0], ...extra }, OWNER);
+  // SMS is for Non-marketing campaigns only (design 5.1a).
+  request('POST', u(`/${CAMPAIGN}/audience/preview`), { criteria, channels, default_channel: channels[0], ...(channels.includes('sms') ? { purpose: 'service' } : {}), ...extra }, OWNER);
 const names = (r: Res) => (r.body.data.rows as Array<{ first_name: string }>).map((x) => x.first_name).sort();
 
 describe('Campaign audience (Phase 43, part 4a)', () => {
@@ -165,7 +166,7 @@ describe('Campaign audience (Phase 43, part 4a)', () => {
     expect(r.body.data.receiving).toBe(1);
     expect(names(r)).toEqual(['Ana']);
     expect(r.body.data.excluded).toMatchObject({ no_consent: 1, no_contact_point: 1 });
-    // With SMS used too, Cara gets her preferred channel, on which she agreed.
+    // With SMS used too (a Non-marketing campaign), Cara gets her preferred channel.
     const both = await preview([{ kind: 'gender', values: ['female'] }], ['email', 'sms']);
     expect(both.body.data.by_channel).toMatchObject({ email: 1, sms: 1 });
     const left = await preview([{ kind: 'gender', values: ['female'] }], ['email'], { list: 'excluded' });
@@ -228,7 +229,7 @@ describe('Campaign audience (Phase 43, part 4a)', () => {
     expect(bad.statusCode).toBe(400);
     expect(bad.body.details?.[0]).toMatchObject({ kind: 'age', problem: 'empty' });
     expect((await request('PUT', u(`/${CAMPAIGN}`), { channels: ['email'], default_channel: 'sms' }, OWNER)).statusCode).toBe(400);
-    const ok = await request('PUT', u(`/${CAMPAIGN}`), { name: 'Spring offer for women', criteria: [{ kind: 'gender', values: ['female'] }], channels: ['email', 'sms'], default_channel: 'email' }, OWNER);
+    const ok = await request('PUT', u(`/${CAMPAIGN}`), { name: 'Spring offer for women', purpose: 'service', criteria: [{ kind: 'gender', values: ['female'] }], channels: ['email', 'sms'], default_channel: 'email' }, OWNER);
     expect(ok.statusCode).toBe(200);
     expect(ok.body.data).toMatchObject({ name: 'Spring offer for women', has_query: true, channels: ['email', 'sms'], audience_criteria: [{ kind: 'gender', values: ['female'] }] });
     const { rows } = await adminPool.query(`SELECT audience_query FROM cmp_campaigns WHERE id = $1`, [CAMPAIGN]);

@@ -17,7 +17,8 @@ import { CampaignWhen } from '../components/campaigns/CampaignWhen';
 import { CampaignResults } from '../components/campaigns/CampaignResults';
 import { describeCriterion } from '../components/campaigns/criteriaText';
 import * as api from '../api/campaigns';
-import type { Campaign, AudienceSummary, CustomerHit } from '../api/campaigns';
+import type { Campaign, AudienceSummary, CustomerHit, CampaignPurpose } from '../api/campaigns';
+import { MARKETING_CHANNELS } from '../api/campaigns';
 import '../components/campaigns/CampaignTemplates.css';
 
 /**
@@ -26,8 +27,8 @@ import '../components/campaigns/CampaignTemplates.css';
  * (part 4b), What and When (parts 4c and 5) come next.
  */
 
-interface Form { name: string; criteria: Criterion[]; channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null }
-const formOf = (c: Campaign): Form => ({ name: c.name, criteria: c.audience_criteria, channels: c.channels, default_channel: c.default_channel, template_id: c.template_id, about: c.about });
+interface Form { name: string; purpose: CampaignPurpose; criteria: Criterion[]; channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null }
+const formOf = (c: Campaign): Form => ({ name: c.name, purpose: c.purpose, criteria: c.audience_criteria, channels: c.channels, default_channel: c.default_channel, template_id: c.template_id, about: c.about });
 const personName = (r: { first_name: string | null; last_name: string | null }) => [r.first_name, r.last_name].filter(Boolean).join(' ') || '—';
 const PAGE = 50;
 
@@ -86,7 +87,7 @@ export function CampaignEditor() {
     if (!form || !businessId || !form.channels.length) return;
     let live = true;
     const timer = window.setTimeout(() => {
-      api.previewAudience(businessId, id, { criteria: form.criteria, channels: form.channels, default_channel: form.default_channel, list, offset })
+      api.previewAudience(businessId, id, { criteria: form.criteria, channels: form.channels, default_channel: form.default_channel, list, offset, purpose: form.purpose })
         .then((s) => { if (live) { setSummary(s); setPreviewProblem(null); } })
         .catch((err: unknown) => { if (live) setPreviewProblem(errorText(err, t('who.previewFailed'))); });
     }, 350);
@@ -139,6 +140,15 @@ export function CampaignEditor() {
     const default_channel = channels.includes(form.default_channel) ? form.default_channel : (channels[0] ?? form.default_channel);
     setForm({ ...form, channels, default_channel }); setOffset(0);
   };
+  // Marketing campaigns use email and post only (design 5.1a): switching removes the others, after a confirm.
+  const allowed = (p: CampaignPurpose) => (p === 'marketing' ? CAMPAIGN_CHANNELS.filter((c) => MARKETING_CHANNELS.includes(c)) : [...CAMPAIGN_CHANNELS]);
+  const setPurpose = async (purpose: CampaignPurpose) => {
+    if (purpose === form.purpose) return;
+    const keep = form.channels.filter((c) => allowed(purpose).includes(c));
+    if (keep.length < form.channels.length && !(await askConfirm({ message: t('campaign.purposeDropChannels', { channels: form.channels.filter((c) => !keep.includes(c)).map((c) => t(`channel.${c}`)).join(', ') }), confirmLabel: t('campaign.purposeChange') }))) return;
+    const channels: CampaignChannel[] = keep.length ? keep : ['email'];
+    setForm({ ...form, purpose, channels, default_channel: channels.includes(form.default_channel) ? form.default_channel : channels[0] }); setOffset(0);
+  };
   const excludedMembers = campaign.members.filter((m) => m.kind === 'excluded');
   const addedMembers = campaign.members.filter((m) => m.kind === 'included');
 
@@ -155,6 +165,13 @@ export function CampaignEditor() {
       <section className="cte-card" aria-labelledby="cmp-name">
         <label className="cte-field" id="cmp-name"><span className="cte-label">{t('campaign.name')}<span className="cte-req" aria-hidden="true">*</span></span>
           <input value={form.name} aria-required="true" onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+        <fieldset className="cte-choice"><legend>{t('campaign.purpose')}</legend>
+          {(['marketing', 'service'] as const).map((p) => (
+            <label key={p} className="cte-radio"><input type="radio" name="cmp-purpose" checked={form.purpose === p} disabled={campaign.has_runs} onChange={() => { void setPurpose(p); }} /> {t(`campaign.purposes.${p}`)}</label>
+          ))}
+        </fieldset>
+        <span className="cte-muted">{t(`campaign.purposeHint.${form.purpose}`)} {t('campaign.purposeHonest')}</span>
+        {campaign.has_runs && <span className="cte-muted">{t('campaign.purposeLocked')}</span>}
       </section>
 
       {/* Who */}
@@ -267,7 +284,7 @@ export function CampaignEditor() {
         <h2 id="cmp-how" className="cte-card-title">{t('how.title')}</h2>
         <p className="cte-muted">{t('how.intro')}</p>
         <fieldset className="cte-choice"><legend>{t('how.channels')}</legend>
-          {CAMPAIGN_CHANNELS.map((c) => (
+          {allowed(form.purpose).map((c) => (
             <label key={c} className="cte-radio"><input type="checkbox" checked={form.channels.includes(c)} onChange={(e) => toggleChannel(c, e.target.checked)} /> {t(`channel.${c}`)}</label>
           ))}
         </fieldset>

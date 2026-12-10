@@ -86,8 +86,8 @@ async function customer(key: string, phone: string): Promise<void> {
   await adminPool.query(`INSERT INTO mkt_communication_preferences (tenant_id, business_id, customer_id, channel, category, opted_in, source) VALUES ($1, $2, $3, 'whatsapp', 'marketing', true, 'test')`,
     [TENANT_ID, BIZ, C[key]]);
 }
-const consent = async (key: string) => (await adminPool.query<{ opted_in: boolean }>(
-  `SELECT opted_in FROM mkt_communication_preferences WHERE customer_id = $1 AND channel = 'whatsapp' AND category = 'marketing'`, [C[key]])).rows[0]?.opted_in;
+const consent = async (key: string, category = 'marketing') => (await adminPool.query<{ opted_in: boolean }>(
+  `SELECT opted_in FROM mkt_communication_preferences WHERE customer_id = $1 AND channel = 'whatsapp' AND category = $2`, [C[key], category])).rows[0]?.opted_in;
 const delivery = async (key: string) => (await adminPool.query<{ id: string; status: string; error: string | null; provider_message_id: string | null }>(
   `SELECT id, status, error, provider_message_id FROM cmp_deliveries WHERE campaign_id = $1 AND customer_id = $2 ORDER BY created_at DESC LIMIT 1`, [CAMPAIGN, C[key]])).rows[0];
 const version = async () => (await adminPool.query<{ approval_status: string | null; provider_template_id: string | null; provider_variables: string[] | null }>(
@@ -158,7 +158,7 @@ describe('Campaign WhatsApp through Twilio (Phase 43, part 7b)', () => {
       name: expect.stringMatching(/^ds_spring_offer_en_[0-9a-f]{6}$/),
     });
     CAMPAIGN = (await request('POST', u(''), { name: 'Wa spring' }, OWNER)).body.data.id;
-    expect((await request('PUT', u(`/${CAMPAIGN}`), { criteria: [{ kind: 'city', values: ['Waville'] }], channels: ['whatsapp'], default_channel: 'whatsapp', template_id: TEMPLATE }, OWNER)).statusCode).toBe(200);
+    expect((await request('PUT', u(`/${CAMPAIGN}`), { purpose: 'service', criteria: [{ kind: 'city', values: ['Waville'] }], channels: ['whatsapp'], default_channel: 'whatsapp', template_id: TEMPLATE }, OWNER)).statusCode).toBe(200);
     expect((await request('GET', u(`/${CAMPAIGN}/readiness`), undefined, OWNER)).body.data).toEqual([{ reason: 'not_approved', channel: 'whatsapp', language: 'en' }]);
     // The job checks pending versions not checked in the last 15 minutes.
     await adminPool.query(`UPDATE cmp_template_versions SET approval_checked_at = NOW() - INTERVAL '20 minutes' WHERE template_id = $1`, [TEMPLATE]);
@@ -186,10 +186,11 @@ describe('Campaign WhatsApp through Twilio (Phase 43, part 7b)', () => {
     expect((await request('PUT', mp('/sms'), { account_sid: SID, sender: '+15550109999' }, OWNER)).body.data.account_type).toBe('Full');
     expect((await request('POST', u(`/${CAMPAIGN}/run-now`), {}, OWNER)).statusCode).toBe(200);
     const sid = (await version()).provider_template_id;
-    expect(sent).toEqual([expect.objectContaining({ to: '+34600000001', sender: SANDBOX, contentSid: sid, variables: { 1: 'Eva', 2: '-' } })]);
+    expect(sent.find((m) => m.to === '+34600000001')).toMatchObject({ sender: SANDBOX, contentSid: sid, variables: { 1: 'Eva', 2: '-' } });
     expect((await delivery('Eva')).status).toBe('sent');
-    // Meta blocks marketing to US numbers: left out, not charged.
-    expect(await delivery('Fay')).toMatchObject({ status: 'skipped', error: 'whatsapp_us_blocked' });
+    // Non-marketing (UTILITY) templates reach US numbers too (design 5.1a).
+    expect(sent.map((m) => m.to).sort()).toEqual(['+15550100003', '+34600000001']);
+    expect((await delivery('Fay')).status).toBe('sent');
     expect(await delivery('Gil')).toMatchObject({ status: 'failed', error: 'not_on_whatsapp' });
   });
 
@@ -203,8 +204,10 @@ describe('Campaign WhatsApp through Twilio (Phase 43, part 7b)', () => {
       .toEqual([{ channel: 'whatsapp', delivery_id: eva.id, customer_id: C.Eva, from_address: '+34600000001' }]);
     await twilioCall('inbound', { MessageSid: `SM${'5'.repeat(32)}`, From: 'whatsapp:+34600000001', To: `whatsapp:${SANDBOX}`, Body: 'Stop' });
     expect(await consent('Eva')).toBe(false);
+    expect(await consent('Eva', 'service')).toBe(false);
     await twilioCall('inbound', { MessageSid: `SM${'6'.repeat(32)}`, From: 'whatsapp:+34600000001', To: `whatsapp:${SANDBOX}`, Body: 'START' });
     expect(await consent('Eva')).toBe(true);
+    expect(await consent('Eva', 'service')).toBe(true);
     const results = (await request('GET', u(`/${CAMPAIGN}/results`), undefined, OWNER)).body.data;
     expect(results).toMatchObject({ delivered: 1, replies: 1, unsubscribed: 1 });
   });

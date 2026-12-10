@@ -29,7 +29,8 @@ export class ConsentEvidenceRequiredError extends Error {
 }
 
 export function defaultState(category: ConsentCategory): boolean {
-  return category === 'reminders' || category === 'transactional';
+  // 'service' (Non-marketing campaigns, Phase 43 design 5.1a) is given until the customer switches it off.
+  return category === 'reminders' || category === 'transactional' || category === 'service';
 }
 
 interface PersonRef { id: string; tenant_id: string; business_id: string }

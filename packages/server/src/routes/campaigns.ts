@@ -82,7 +82,7 @@ campaignsRouter.put('/:id', requirePermission('campaigns:*'), async (req: Reques
   try {
     success(res, await campaigns.updateCampaign(businessId, id, {
       name: req.body?.name, criteria: req.body?.criteria, channels: req.body?.channels, default_channel: req.body?.default_channel,
-      template_id: req.body?.template_id, about: req.body?.about,
+      template_id: req.body?.template_id, about: req.body?.about, purpose: req.body?.purpose,
     }, actor(req)));
   } catch (err) { fail(res, err, 'Update campaign'); }
 });
@@ -104,7 +104,7 @@ campaignsRouter.post('/:id/audience/preview', requirePermission('campaigns:read'
   const id = idOf(req.params.id, res); if (!id) return;
   try {
     success(res, await campaigns.previewAudience(businessId, id, {
-      criteria: req.body?.criteria, channels: req.body?.channels, default_channel: req.body?.default_channel, list: req.body?.list, offset: req.body?.offset,
+      criteria: req.body?.criteria, channels: req.body?.channels, default_channel: req.body?.default_channel, list: req.body?.list, offset: req.body?.offset, purpose: req.body?.purpose,
     }));
   } catch (err) { fail(res, err, 'Preview audience'); }
 });

@@ -88,7 +88,7 @@ const delivery = async (campaignId: string, key: string) => (await adminPool.que
   `SELECT id, status, error, provider_message_id, unsubscribed_at FROM cmp_deliveries WHERE campaign_id = $1 AND customer_id = $2`, [campaignId, C[key]])).rows[0];
 async function sendCampaign(name: string): Promise<string> {
   const id = (await request('POST', u(''), { name }, OWNER)).body.data.id as string;
-  expect((await request('PUT', u(`/${id}`), { criteria: [{ kind: 'city', values: ['Smsville'] }], channels: ['sms'], default_channel: 'sms', template_id: TEMPLATE }, OWNER)).statusCode).toBe(200);
+  expect((await request('PUT', u(`/${id}`), { purpose: 'service', criteria: [{ kind: 'city', values: ['Smsville'] }], channels: ['sms'], default_channel: 'sms', template_id: TEMPLATE }, OWNER)).statusCode).toBe(200);
   // Run now sends this campaign only (the runs job would also send other test files' campaigns).
   expect((await request('POST', u(`/${id}/run-now`), {}, OWNER)).statusCode).toBe(200);
   return id;
@@ -193,7 +193,7 @@ describe('Campaign SMS through Twilio (Phase 43, part 7a)', () => {
 
     expect((await twilioCall('inbound', { MessageSid: `SM${'3'.repeat(32)}`, From: '+15550100000', To: '+15550109999', Body: 'START' })).statusCode).toBe(200);
     expect(await smsConsent('Amy')).toBe(true);
-    const events = (await adminPool.query(`SELECT new_state, method FROM cus_consent_events WHERE customer_id = $1 AND channel = 'sms' ORDER BY created_at`, [C.Amy])).rows;
+    const events = (await adminPool.query(`SELECT new_state, method FROM cus_consent_events WHERE customer_id = $1 AND channel = 'sms' AND category = 'marketing' ORDER BY created_at`, [C.Amy])).rows;
     expect(events.slice(-2)).toEqual([{ new_state: false, method: 'keyword_reply' }, { new_state: true, method: 'keyword_reply' }]);
   });
 

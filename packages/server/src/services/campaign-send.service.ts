@@ -34,6 +34,8 @@ export interface EmailDelivery {
   /** A delivery prepared by a run: updated, not added. */
   deliveryId?: string;
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
+  /** A Non-marketing campaign's one-click stop switches off service messages (design 5.1a). */
+  purpose?: 'marketing' | 'service';
 }
 
 export interface SmsDelivery {
@@ -86,7 +88,7 @@ export async function sendCampaignSms(d: SmsDelivery): Promise<{ id: string; sta
     const code = err instanceof TwilioError ? err.code : null;
     if (d.customerId && !d.isTest && code === TWILIO_OPTED_OUT) {
       // Twilio blocks texts to a number that replied STOP: the customer has opted out, even if DayStream was not told.
-      await setConsent({ customerId: d.customerId, channel: 'sms', category: 'marketing', given: false, method: 'keyword_reply' });
+      for (const category of ['marketing', 'service']) await setConsent({ customerId: d.customerId, channel: 'sms', category, given: false, method: 'keyword_reply' });
       return failed('opted_out');
     }
     if (d.customerId && !d.isTest && code !== null && TWILIO_BAD_NUMBER.has(code)) {
@@ -113,10 +115,8 @@ export interface WhatsAppDelivery {
 
 /** Twilio: the number is not an active WhatsApp user (https://www.twilio.com/docs/api/errors/63003, 63024). */
 const WA_NOT_ON_WHATSAPP = new Set([63003, 63024]);
-/** Twilio: Meta chose not to deliver this marketing message (63049; all marketing to +1 numbers since April 2025). */
+/** Twilio: Meta chose not to deliver a marketing message (63049; e.g. a template Meta reclassified as marketing, sent to a +1 number). */
 const WA_META_NOT_DELIVERED = 63049;
-/** Meta has blocked WhatsApp marketing templates to US numbers since 1 April 2025 (Twilio changelog). */
-export const whatsappMarketingBlocked = (phone: string) => phone.startsWith('+1');
 
 /** Send one campaign WhatsApp message (an approved template) through the business's Twilio account (part 7b; design 5.2b). */
 export async function sendCampaignWhatsApp(d: WhatsAppDelivery): Promise<{ id: string; status: 'sent' | 'failed'; error: string | null }> {
@@ -170,7 +170,7 @@ export async function sendCampaignEmail(d: EmailDelivery): Promise<{ id: string;
   const doc = emailDocument(branding, d.bodyHtml, campaignFooter(biz[0].name, language, link));
   const headers: Record<string, string> = {};
   if (d.customerId) {
-    headers['List-Unsubscribe'] = `<${oneClickUrl(d.customerId, 'email')}>`;
+    headers['List-Unsubscribe'] = `<${oneClickUrl(d.customerId, 'email', d.purpose ?? 'marketing')}>`;
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   }
   let id = d.deliveryId ?? '';

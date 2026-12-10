@@ -71,7 +71,8 @@ export async function handleInbound(conn: WebhookConnection, p: Record<string, s
   if (keyword === 'help') return 'help';
   if (keyword === 'stop' || keyword === 'start') {
     for (const id of ids) {
-      await setConsent({ customerId: id, channel, category: 'marketing', given: keyword === 'start', method: 'keyword_reply' });
+      // STOP stops everything on the channel, service messages included; START gives both back (design 5.1a).
+      for (const category of ['marketing', 'service']) await setConsent({ customerId: id, channel, category, given: keyword === 'start', method: 'keyword_reply' });
     }
     if (keyword === 'stop' && ids.length) {
       // Counted for the campaign it came from: the latest SMS sent to them in the last 60 days (as for email, part 6).

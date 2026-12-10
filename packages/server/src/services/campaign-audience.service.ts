@@ -207,7 +207,8 @@ export async function buildAudienceQuery(businessId: string, input: unknown): Pr
 
 // ── Who would receive it (design 5.1) ────────────────────────────────────────────────────────────────────
 
-export interface AudienceSettings { channels: CampaignChannel[]; defaultChannel: CampaignChannel; campaignId: string | null }
+/** purpose (design 5.1a): Marketing needs marketing consent; Non-marketing ('service') goes unless service messages are off. */
+export interface AudienceSettings { channels: CampaignChannel[]; defaultChannel: CampaignChannel; campaignId: string | null; purpose?: 'marketing' | 'service' }
 export interface AudienceRow {
   id: string; first_name: string | null; last_name: string | null; email: string | null; phone: string | null;
   channel: CampaignChannel; excluded: AudienceExclusion | null; member: 'included' | 'excluded' | null;
@@ -231,6 +232,7 @@ function audienceSql(query: AudienceQuery, s: AudienceSettings): { sql: string; 
   const campaign = p(s.campaignId);
   const channels = p(s.channels);
   const fallback = p(s.defaultChannel);
+  const service = s.purpose === 'service';
   const sql = `
     WITH members AS (
       SELECT customer_id, kind FROM cmp_campaign_members WHERE campaign_id = ${campaign}::uuid AND business_id = $1
@@ -251,8 +253,12 @@ function audienceSql(query: AudienceQuery, s: AudienceSettings): { sql: string; 
              WHEN ch.channel IN ('sms', 'whatsapp') AND COALESCE(ch.phone_e164, ch.phone) IS NULL THEN 'no_contact_point'
              WHEN ch.channel = 'email' AND ch.email_deliverability <> 'ok' THEN 'undeliverable'
              WHEN ch.channel IN ('sms', 'whatsapp') AND ch.phone_deliverability <> 'ok' THEN 'undeliverable'
-             WHEN ch.channel <> 'post' AND NOT EXISTS (SELECT 1 FROM mkt_communication_preferences mp
-                    WHERE mp.customer_id = ch.id AND mp.channel = ch.channel AND mp.category = 'marketing' AND mp.opted_in) THEN 'no_consent'
+             ${service
+               // Non-marketing: shown as no consent when service messages are switched off on the channel.
+               ? `WHEN ch.channel <> 'post' AND EXISTS (SELECT 1 FROM mkt_communication_preferences mp
+                    WHERE mp.customer_id = ch.id AND mp.channel = ch.channel AND mp.category = 'service' AND mp.opted_in = false) THEN 'no_consent'`
+               : `WHEN ch.channel <> 'post' AND NOT EXISTS (SELECT 1 FROM mkt_communication_preferences mp
+                    WHERE mp.customer_id = ch.id AND mp.channel = ch.channel AND mp.category = 'marketing' AND mp.opted_in) THEN 'no_consent'`}
              ELSE NULL
            END AS excluded
       FROM chosen ch`;

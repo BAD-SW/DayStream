@@ -217,7 +217,11 @@ publicCampaignPreferencesRouter.put('/:token', async (req: Request, res: Respons
   try {
     const changes: Record<string, boolean> = {};
     for (const ch of ['email', 'sms', 'whatsapp']) if (typeof req.body?.[ch] === 'boolean') changes[ch] = req.body[ch];
-    const page = await preferences.setPreferences(req.params.token, changes, req.ip || null);
+    // Service messages (Non-marketing campaigns; design 5.1a), per channel.
+    const service: Record<string, boolean> = {};
+    const given = req.body?.service && typeof req.body.service === 'object' ? req.body.service as Record<string, unknown> : {};
+    for (const ch of ['email', 'sms', 'whatsapp']) if (typeof given[ch] === 'boolean') service[ch] = given[ch] as boolean;
+    const page = await preferences.setPreferences(req.params.token, changes, req.ip || null, service);
     if (!page) { error(res, msg('errors:messaging.linkInvalid'), 'INVALID_LINK', 404); return; }
     success(res, page);
   } catch (err) { console.error('Preference page', (err as Error)?.message); error(res, msg('errors:messaging.pageFailed'), 'INTERNAL_ERROR', 500); }
@@ -227,8 +231,12 @@ publicCampaignPreferencesRouter.put('/:token', async (req: Request, res: Respons
 publicCampaignPreferencesRouter.post('/:token/unsubscribe', async (req: Request, res: Response) => {
   try {
     const channel = req.query.channel === 'sms' || req.query.channel === 'whatsapp' ? req.query.channel : 'email';
-    const page = await preferences.setPreferences(req.params.token, { [channel]: false }, req.ip || null);
+    // A Non-marketing message's one-click stop switches off service messages on the channel (design 5.1a).
+    const service = req.query.category === 'service';
+    const page = service
+      ? await preferences.setPreferences(req.params.token, {}, req.ip || null, { [channel]: false })
+      : await preferences.setPreferences(req.params.token, { [channel]: false }, req.ip || null);
     if (!page) { error(res, msg('errors:messaging.linkInvalid'), 'INVALID_LINK', 404); return; }
-    success(res, { unsubscribed: channel });
+    success(res, { unsubscribed: channel, category: service ? 'service' : 'marketing' });
   } catch (err) { console.error('One-click unsubscribe', (err as Error)?.message); error(res, msg('errors:messaging.pageFailed'), 'INTERNAL_ERROR', 500); }
 });

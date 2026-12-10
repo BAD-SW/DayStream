@@ -16,12 +16,20 @@ export class CampaignError extends Error {
   constructor(message: string, public status = 400, public code = 'VALIDATION_ERROR', public details?: unknown) { super(message); this.name = 'CampaignError'; }
 }
 
+export type CampaignPurpose = 'marketing' | 'service';
+/** Marketing campaigns go by email or post only (owner, 10 Dec 2026). */
+export const MARKETING_CHANNELS: readonly CampaignChannel[] = ['email', 'post'];
+export const isPurpose = (v: unknown): v is CampaignPurpose => v === 'marketing' || v === 'service';
 export type CampaignStatus = 'draft' | 'scheduled' | 'active' | 'paused' | 'completed' | 'archived';
 export interface Campaign {
   id: string; name: string; status: CampaignStatus;
   audience_prompt: string | null; audience_exchange: Array<{ question: string; choices: string[]; answer: string | null }>;
   audience_criteria: Criterion[]; has_query: boolean;
   channels: CampaignChannel[]; default_channel: CampaignChannel; template_id: string | null; about: string | null;
+  /** Marketing (email and post, marketing consent) or Non-marketing ('service'; every channel); design 5.1a. */
+  purpose: CampaignPurpose;
+  /** Whether it has been sent (then its type is locked). */
+  has_runs: boolean;
   /** When (part 5): times also given as the business's wall clock ("2026-12-18T10:00") in 	imezone. */
   schedule_kind: 'fixed' | 'recurring'; send_at: string | null; starts_at: string | null; every_value: number | null;
   every_unit: 'minutes' | 'hours' | 'days' | 'weeks' | 'months' | null; ends_at: string | null; resend_to_previous: boolean;
@@ -32,7 +40,7 @@ export interface Campaign {
   created_at: string; updated_at: string;
   members: Array<{ customer_id: string; kind: 'included' | 'excluded'; first_name: string | null; last_name: string | null; email: string | null }>;
 }
-export interface CampaignSummary { id: string; name: string; status: CampaignStatus; channels: CampaignChannel[]; criteria_count: number; updated_at: string }
+export interface CampaignSummary { id: string; name: string; status: CampaignStatus; purpose: CampaignPurpose; channels: CampaignChannel[]; criteria_count: number; updated_at: string }
 
 const notFound = () => new CampaignError(msg('errors:campaigns.notFound'), 404, 'NOT_FOUND');
 
@@ -44,7 +52,7 @@ async function tenantOf(businessId: string): Promise<string> {
 
 export async function listCampaigns(businessId: string, archived: boolean): Promise<CampaignSummary[]> {
   const { rows } = await adminPool.query<CampaignSummary>(
-    `SELECT id, name, status, channels, COALESCE(jsonb_array_length(audience_criteria), 0)::int AS criteria_count, updated_at
+    `SELECT id, name, status, purpose, channels, COALESCE(jsonb_array_length(audience_criteria), 0)::int AS criteria_count, updated_at
        FROM cmp_campaigns WHERE business_id = $1 AND ${archived ? `status = 'archived'` : `status <> 'archived'`}
       ORDER BY updated_at DESC`, [businessId]);
   return rows;
@@ -53,7 +61,8 @@ export async function listCampaigns(businessId: string, archived: boolean): Prom
 export async function getCampaign(businessId: string, id: string): Promise<Campaign> {
   const { rows } = await adminPool.query<Omit<Campaign, 'members' | 'audience_criteria'> & { audience_criteria: Criterion[] | null }>(
     `SELECT m.id, m.name, m.status, m.audience_prompt, m.audience_exchange, m.audience_criteria, (m.audience_query IS NOT NULL) AS has_query,
-            m.channels, m.default_channel, m.template_id, m.about, m.created_at, m.updated_at,
+            m.channels, m.default_channel, m.template_id, m.about, m.purpose, m.created_at, m.updated_at,
+            EXISTS (SELECT 1 FROM cmp_runs r WHERE r.campaign_id = m.id) AS has_runs,
             m.schedule_kind, m.send_at, m.starts_at, m.every_value, m.every_unit, m.ends_at, m.resend_to_previous, m.next_run_at, m.paused_reason, m.last_checked_at,
             tz.zone AS timezone,
             to_char(m.send_at AT TIME ZONE tz.zone, 'YYYY-MM-DD"T"HH24:MI') AS send_at_local,
@@ -82,8 +91,9 @@ export async function createCampaign(businessId: string, nameIn: unknown, actorI
 }
 
 /** The channels used and the default, checked (design 5.1). */
-export function channelsOf(channelsIn: unknown, defaultIn: unknown): { channels: CampaignChannel[]; defaultChannel: CampaignChannel } {
+export function channelsOf(channelsIn: unknown, defaultIn: unknown, purpose: CampaignPurpose = 'marketing'): { channels: CampaignChannel[]; defaultChannel: CampaignChannel } {
   const list = Array.isArray(channelsIn) ? channelsIn.filter(isCampaignChannel) : [];
+  if (purpose === 'marketing' && list.some((c) => !MARKETING_CHANNELS.includes(c))) throw new CampaignError(msg('errors:campaigns.marketingChannels'));
   const channels = CAMPAIGN_CHANNELS.filter((c) => list.includes(c));
   if (!channels.length) throw new CampaignError(msg('errors:campaigns.channelRequired'));
   const defaultChannel = isCampaignChannel(defaultIn) && channels.includes(defaultIn) ? defaultIn : null;
@@ -91,7 +101,7 @@ export function channelsOf(channelsIn: unknown, defaultIn: unknown): { channels:
   return { channels, defaultChannel };
 }
 
-export interface CampaignInput { name?: unknown; criteria?: unknown; channels?: unknown; default_channel?: unknown; template_id?: unknown; about?: unknown }
+export interface CampaignInput { name?: unknown; criteria?: unknown; channels?: unknown; default_channel?: unknown; template_id?: unknown; about?: unknown; purpose?: unknown }
 
 /** Save the name, the Who and the How. The query is built from the criteria here and stored (design 2.1). */
 export async function updateCampaign(businessId: string, id: string, input: CampaignInput, actorId: string): Promise<Campaign> {
@@ -101,7 +111,14 @@ export async function updateCampaign(businessId: string, id: string, input: Camp
   if (current.status === 'archived') throw new CampaignError(msg('errors:campaigns.notEditable'), 409, 'NOT_EDITABLE');
   const name = typeof input.name === 'string' ? input.name.trim().slice(0, 200) : current.name;
   if (!name) throw new CampaignError(msg('errors:campaigns.nameRequired'));
-  const { channels, defaultChannel } = channelsOf(input.channels ?? current.channels, input.default_channel ?? current.default_channel);
+  // The type can be changed until the campaign is first sent (design 5.1a).
+  let purpose = current.purpose;
+  if (input.purpose !== undefined && input.purpose !== current.purpose) {
+    if (!isPurpose(input.purpose)) throw new CampaignError(msg('errors:campaigns.purposeInvalid'));
+    if (current.has_runs) throw new CampaignError(msg('errors:campaigns.purposeLocked'), 409, 'PURPOSE_LOCKED');
+    purpose = input.purpose;
+  }
+  const { channels, defaultChannel } = channelsOf(input.channels ?? current.channels, input.default_channel ?? current.default_channel, purpose);
   // The template (What): one of the business's active templates, or none.
   let templateId = current.template_id;
   if (input.template_id !== undefined) {
@@ -119,12 +136,12 @@ export async function updateCampaign(businessId: string, id: string, input: Camp
     catch (err) { if (err instanceof AudienceError) throw new CampaignError(msg('errors:campaigns.criteriaInvalid'), 400, 'VALIDATION_ERROR', err.problems); throw err; }
   }
   await adminPool.query(
-    `UPDATE cmp_campaigns SET name = $3, channels = $4, default_channel = $5, template_id = $9, about = $10,
+    `UPDATE cmp_campaigns SET name = $3, channels = $4, default_channel = $5, template_id = $9, about = $10, purpose = $11,
             audience_criteria = CASE WHEN $6::boolean THEN $7::jsonb ELSE audience_criteria END,
             audience_query = CASE WHEN $6::boolean THEN $8::jsonb ELSE audience_query END, updated_at = NOW()
       WHERE id = $1 AND business_id = $2`,
-    [id, businessId, name, channels, defaultChannel, query !== null, JSON.stringify(criteria), query ? JSON.stringify(query) : null, templateId, about]);
-  await logAudit({ tenantId, userId: actorId, action: 'campaign.updated', resourceType: 'campaign', resourceId: id, details: { businessId, criteria: criteria.length, channels } });
+    [id, businessId, name, channels, defaultChannel, query !== null, JSON.stringify(criteria), query ? JSON.stringify(query) : null, templateId, about, purpose]);
+  await logAudit({ tenantId, userId: actorId, action: 'campaign.updated', resourceType: 'campaign', resourceId: id, details: { businessId, criteria: criteria.length, channels, purpose } });
   return getCampaign(businessId, id);
 }
 
@@ -140,17 +157,19 @@ export async function setArchived(businessId: string, id: string, archived: bool
 
 // ── The preview (design 2.1, step 3) ─────────────────────────────────────────────────────────────────────
 
-export interface PreviewInput { criteria?: unknown; channels?: unknown; default_channel?: unknown; list?: unknown; offset?: unknown }
+export interface PreviewInput { criteria?: unknown; channels?: unknown; default_channel?: unknown; list?: unknown; offset?: unknown; purpose?: unknown }
 
 /** Who the criteria on screen (saved or not) would reach, counted by channel, with a page of the list. */
 export async function previewAudience(businessId: string, id: string, input: PreviewInput): Promise<AudienceSummary> {
-  await getCampaign(businessId, id);
-  const { channels, defaultChannel } = channelsOf(input.channels, input.default_channel);
+  const current = await getCampaign(businessId, id);
+  // The type on screen (saved or not) decides the channels allowed and the consent needed.
+  const purpose: CampaignPurpose = isPurpose(input.purpose) ? input.purpose : current.purpose;
+  const { channels, defaultChannel } = channelsOf(input.channels, input.default_channel, purpose);
   let query: AudienceQuery;
   try { ({ query } = await buildAudienceQuery(businessId, input.criteria ?? [])); }
   catch (err) { if (err instanceof AudienceError) throw new CampaignError(msg('errors:campaigns.criteriaInvalid'), 400, 'VALIDATION_ERROR', err.problems); throw err; }
   const list = input.list === 'excluded' ? 'excluded' : 'receiving';
-  return evaluateAudience(query, { channels, defaultChannel, campaignId: id }, list, Number(input.offset) || 0);
+  return evaluateAudience(query, { channels, defaultChannel, campaignId: id, purpose }, list, Number(input.offset) || 0);
 }
 
 // ── Customers added or removed by hand (design 2.1) ──────────────────────────────────────────────────────

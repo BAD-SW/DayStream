@@ -88,14 +88,14 @@ export interface WhatsAppTemplateInput {
 
 type ContentClient = ReturnType<typeof twilio>['content']['v1'];
 
-/** Create the content and submit it to WhatsApp for approval as a marketing template. Returns the content id (HX…). */
+/** Create the content and submit it to WhatsApp for approval as a UTILITY template (service messages; design 5.1a). Returns the content id (HX…). */
 export async function submitWhatsAppTemplate(creds: TwilioCredentials, t: WhatsAppTemplateInput): Promise<{ sid: string; status: string }> {
   try {
     const content: ContentClient = twilio(creds.accountSid, creds.authToken).content.v1;
     // The package sends this body as it is, so it is written in the API's own field names.
     const request = { friendly_name: t.friendlyName, language: t.language, variables: t.examples, types: { 'twilio/text': { body: t.body } } };
     const created = await content.contents.create(request as unknown as Parameters<ContentClient['contents']['create']>[0]);
-    const approval = await content.contents(created.sid).approvalCreate.create({ name: t.name, category: 'MARKETING' } as Parameters<ReturnType<ContentClient['contents']>['approvalCreate']['create']>[0]);
+    const approval = await content.contents(created.sid).approvalCreate.create({ name: t.name, category: 'UTILITY' } as Parameters<ReturnType<ContentClient['contents']>['approvalCreate']['create']>[0]);
     return { sid: created.sid, status: String(approval.status || 'received').toLowerCase() };
   } catch (err) { throw asTwilioError(err); }
 }

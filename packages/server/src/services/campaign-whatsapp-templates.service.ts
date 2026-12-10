@@ -12,7 +12,8 @@ import { CampaignTemplateError } from './campaign-templates.service';
 
 /**
  * WhatsApp versions as templates approved by Meta (Phase 43 part 7b; design 5.2b). A version is submitted through
- * the business's Twilio account (Content API) in category MARKETING; only an approved one is sent. Editing the text
+ * the business's Twilio account (Content API) in category UTILITY, since only Non-marketing campaigns use WhatsApp (design 5.1a);
+ * only an approved one is sent. Editing the text
  * makes it Not submitted again (owner, 10 Dec 2026).
  *
  * The business's own details (its name, address, phone, email) are written into the template when it is submitted;
