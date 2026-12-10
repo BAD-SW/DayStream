@@ -120,8 +120,13 @@ Requirements and design first, with the owner; then the open decisions of design
 - [x] ✅ From the live check (owner, 10 Dec 2026): Draft it for me writes for the channels and type on screen; the campaign page in the order Who, How, What, When, Results; the Who list in a scrolling box; "not connected" shown only for channels really without a connection
 - [x] ✅ Tests and live check with the owner (10 Dec 2026: letters on A4 and US Letter, the list, Mark as posted, the stop line and the Consent tab)
 
-### 7d. Replies into the Inbox (Phase 51 gap 4)
-- [ ] Bring SMS (then WhatsApp) replies into the Inbox as conversations with the customer, with gap 4
+### 7d. Replies into the Inbox (Phase 51 gap 4; design 5.2c)
+- [x] ✅ Design drafted (design 5.2c)
+- [x] ✅ Owner's answers (10 Dec 2026): a new lead for an unknown number; email replies left for later
+- [ ] Incoming texts and WhatsApp messages into the customer's conversation (migration 228); STOP, START and HELP kept out
+- [ ] Replying by SMS and WhatsApp from the Inbox (WhatsApp's 24-hour window; delivery status on the message)
+- [ ] Campaign messages shown in the customer's thread
+- [ ] Tests and live check with the owner, and close the phase
 
 ---
 

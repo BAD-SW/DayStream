@@ -320,6 +320,28 @@ Twilio's WhatsApp Business Platform, on the same Twilio account as SMS. Checked 
 2. Editing a submitted or approved version makes it Not submitted again; WhatsApp is not sent in that language until the new text is approved.
 3. Read receipts count as Delivered; there is no Read total.
 
+### 5.2c Replies into the Inbox (part 7d, with Phase 51 gap 4; owner, 10 Dec 2026)
+
+Texts and WhatsApp messages become Inbox conversations with the customer (requirement 6.3; gap 4 requirement 4.1 and 4.2), on the business's Twilio connections (sections 5.2a and 5.2b).
+
+**Incoming** (the signed inbound webhook):
+- From a known customer (matched by `phone_e164` within the business): the message is added to their Inbox conversation (`receiveMessage`: reopened, unread, staff notified as for email). A reply to a campaign is also still counted in the campaign's Results (`cmp_replies`).
+- STOP, START and HELP change consent as today and are not added to the Inbox.
+- From an unknown number: a new lead is created with that number (People, stage Lead) and the message goes into the lead's conversation, flagged as a new lead (owner, 10 Dec 2026).
+- Messages Twilio retries (the same `MessageSid`) are added once.
+
+**Replying from the Inbox**:
+- The reply box offers SMS and WhatsApp when the business has those connections and the customer has a phone number in E.164; the channel the customer last wrote on is chosen first.
+- SMS: free text, sent through `sendSms`, with no STOP line (it is a conversation, not a campaign); delivery status from the same status webhook shows on the message (sent, delivered, failed).
+- WhatsApp: free text only within 24 hours of the customer's last WhatsApp message (WhatsApp's customer service window). After that the WhatsApp option is closed with a note: "WhatsApp only allows a reply within 24 hours of the customer's last message".
+- An SMS or WhatsApp reply goes to a customer who stopped messages on that channel only if they wrote first in the last 24 hours (they asked for an answer); otherwise the channel is closed with the reason.
+
+**Campaign messages in the thread**: each campaign email, text and WhatsApp message sent to a customer is shown in their conversation, collapsed, as booking emails are (`recordAutomatic`), so staff see what a reply answers. Letters are not.
+
+**Email replies to campaigns**: left for later (owner, 10 Dec 2026, as on 8 Dec 2026): reading the sending mailbox is not built; replies go to the reply-to address as now.
+
+**Data**: `inbox_messages` gains `provider_message_id` (Twilio's id, for status updates and for adding a retried message once). Migration 228.
+
 ### 5.3 Post
 
 A post run produces the list (CSV) and one PDF (pdfkit, as invoices and signed forms) with one personalised letter or card per customer, ready to print. The deliveries are marked "produced"; the business marks the run "posted" if it wants the date recorded.
