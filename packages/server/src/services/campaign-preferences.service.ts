@@ -10,7 +10,8 @@ import { msg } from '../i18n';
  * business it is for, signed with the server's key. No sign-in.
  */
 
-const CHANNELS: ConsentChannel[] = ['email', 'sms', 'whatsapp'];
+/** Post (part 7c): letters can be switched off too. */
+const CHANNELS: ConsentChannel[] = ['email', 'sms', 'whatsapp', 'post'];
 
 function key(): Buffer {
   const k = process.env.ENCRYPTION_KEY;
@@ -81,7 +82,10 @@ export async function getPreferencePage(token: string): Promise<PreferencePage |
     language: c.preferred_language || c.default_language || null,
     channels: CHANNELS.map((channel) => ({
       channel,
-      subscribed: rows.find((r) => r.channel === channel && r.category === 'marketing')?.opted_in === true,
+      // Letters need no prior agreement (part 7c): on until switched off, as service messages are.
+      subscribed: channel === 'post'
+        ? rows.find((r) => r.channel === channel && r.category === 'marketing')?.opted_in !== false
+        : rows.find((r) => r.channel === channel && r.category === 'marketing')?.opted_in === true,
       service: rows.find((r) => r.channel === channel && r.category === 'service')?.opted_in !== false,
     })),
   };

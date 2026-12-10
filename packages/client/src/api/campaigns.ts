@@ -19,7 +19,9 @@ export interface Campaign {
 }
 export type EveryUnit = 'minutes' | 'hours' | 'days' | 'weeks' | 'months';
 export interface Readiness { reason: 'not_saved' | 'no_template' | 'missing_version' | 'not_approved' | 'channel_not_allowed'; channel?: string; language?: string }
-export interface CampaignRun { id: string; started_at: string; finished_at: string | null; status: 'running' | 'finished' | 'failed'; matched: number; sent: number; failed: number; bounced: number; skipped: number; pending: number }
+export interface CampaignRun { id: string; started_at: string; finished_at: string | null; status: 'running' | 'finished' | 'failed'; matched: number; sent: number; failed: number; bounced: number; skipped: number; pending: number;
+  /** Letters made (part 7c), and when they were marked as posted. */
+  letters: number; posted_at: string | null }
 export type ScheduleInput =
   | { kind: 'fixed'; now?: boolean; send_at?: string }
   | { kind: 'recurring'; starts_at: string; every_value: number; every_unit: EveryUnit; ends_at: string | null; resend_to_previous: boolean };
@@ -71,11 +73,15 @@ export async function interpretAudience(businessId: string, id: string, input: {
 }
 export interface Draft { channel: CampaignChannel; language: string; subject: string | null; body: string }
 /** Draft it for me (design 4.4): a subject and body per channel and language; change asks for a new version of previous. */
-export async function draftMessages(businessId: string, id: string, input: { about: string; language: string; change?: string; previous?: Draft[] }): Promise<{ drafts: Draft[]; provider: string }> {
+export async function draftMessages(businessId: string, id: string, input: { about: string; language: string; change?: string; previous?: Draft[]; channels: CampaignChannel[]; purpose: CampaignPurpose }): Promise<{ drafts: Draft[]; provider: string }> {
   const res = await apiClient.post(`${base}/${id}/draft`, input, scope(businessId)); return res.data.data;
 }
 export async function saveDrafts(businessId: string, id: string, drafts: Draft[], replace: boolean): Promise<{ campaign: Campaign; template_id: string; saved: number; kept: number }> {
   const res = await apiClient.post(`${base}/${id}/draft/save`, { drafts, replace }, scope(businessId)); return res.data.data;
+}
+/** The campaign's channels the business cannot send yet (no connection set for them; post needs none). */
+export async function unconnectedChannels(businessId: string, id: string): Promise<CampaignChannel[]> {
+  const res = await apiClient.get(`${base}/${id}/unconnected`, scope(businessId)); return res.data.data;
 }
 export async function campaignReadiness(businessId: string, id: string): Promise<Readiness[]> {
   const res = await apiClient.get(`${base}/${id}/readiness`, scope(businessId)); return res.data.data;
@@ -98,6 +104,14 @@ export interface ResultPerson {
   delivered_at: string | null;
   /** The latest reply to this message (SMS, part 7a). */
   reply: string | null; replied_at: string | null;
+}
+/** The letters of a send (part 7c): the print-ready PDF (A4 or US Letter) or the list as CSV. */
+export async function downloadLetters(businessId: string, id: string, runId: string, kind: 'pdf' | 'csv', size?: 'a4' | 'letter'): Promise<Blob> {
+  const res = await apiClient.get(`${base}/${id}/runs/${runId}/letters.${kind}`, { params: { business_id: businessId, ...(size ? { size } : {}) }, responseType: 'blob' });
+  return res.data;
+}
+export async function markPosted(businessId: string, id: string, runId: string, posted: boolean): Promise<{ posted_at: string | null }> {
+  const res = await apiClient.post(`${base}/${id}/runs/${runId}/posted`, { posted }, scope(businessId)); return res.data.data;
 }
 /** Results (part 6): the totals across all sends, and who is behind each. */
 export async function campaignResults(businessId: string, id: string): Promise<CampaignResults> {

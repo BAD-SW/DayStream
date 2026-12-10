@@ -9,7 +9,8 @@ import { logAudit } from './audit.service';
  * Defaults when no row exists: marketing is NOT given; reminders are ON.
  */
 
-export const CONSENT_CHANNELS = ['email', 'sms', 'whatsapp', 'in_app', 'push'] as const;
+/** 'post' (Phase 43 part 7c): letters need no prior agreement, but a customer can switch them off. */
+export const CONSENT_CHANNELS = ['email', 'sms', 'whatsapp', 'post', 'in_app', 'push'] as const;
 export type ConsentChannel = typeof CONSENT_CHANNELS[number];
 
 export const CONSENT_METHODS = [
@@ -51,11 +52,15 @@ export async function getConsent(customerId: string) {
   return CONSENT_CHANNELS.map((channel) => {
     const marketing = find(channel, 'marketing');
     const reminders = find(channel, 'reminders');
+    const service = find(channel, 'service');
     return {
       channel,
-      marketing: marketing ? marketing.opted_in : defaultState('marketing'),
+      // Offers by post are on until switched off (Phase 43 part 7c); elsewhere they need agreement.
+      marketing: marketing ? marketing.opted_in : channel === 'post' ? true : defaultState('marketing'),
       marketing_changed_at: marketing ? (marketing.opted_in ? marketing.opted_in_at : marketing.opted_out_at) : null,
       reminders: reminders ? reminders.opted_in : defaultState('reminders'),
+      // Service messages (Non-marketing campaigns, Phase 43 design 5.1a): on until switched off.
+      service: service ? service.opted_in : defaultState('service'),
     };
   });
 }
@@ -82,7 +87,8 @@ export interface SetConsentInput {
 
 /** Record one consent change. Returns false when the person does not exist. */
 export async function setConsent(input: SetConsentInput): Promise<boolean> {
-  if (input.method === 'staff_entry' && input.given && input.category === 'marketing' && !(input.evidence || '').trim()) {
+  // Letters need no prior agreement (Phase 43 part 7c), so turning offers by post back on asks for no evidence.
+  if (input.method === 'staff_entry' && input.given && input.category === 'marketing' && input.channel !== 'post' && !(input.evidence || '').trim()) {
     throw new ConsentEvidenceRequiredError();
   }
   const person = await personRef(input.customerId);

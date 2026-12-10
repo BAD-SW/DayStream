@@ -216,11 +216,11 @@ publicCampaignPreferencesRouter.get('/:token', async (req: Request, res: Respons
 publicCampaignPreferencesRouter.put('/:token', async (req: Request, res: Response) => {
   try {
     const changes: Record<string, boolean> = {};
-    for (const ch of ['email', 'sms', 'whatsapp']) if (typeof req.body?.[ch] === 'boolean') changes[ch] = req.body[ch];
+    for (const ch of ['email', 'sms', 'whatsapp', 'post']) if (typeof req.body?.[ch] === 'boolean') changes[ch] = req.body[ch];
     // Service messages (Non-marketing campaigns; design 5.1a), per channel.
     const service: Record<string, boolean> = {};
     const given = req.body?.service && typeof req.body.service === 'object' ? req.body.service as Record<string, unknown> : {};
-    for (const ch of ['email', 'sms', 'whatsapp']) if (typeof given[ch] === 'boolean') service[ch] = given[ch] as boolean;
+    for (const ch of ['email', 'sms', 'whatsapp', 'post']) if (typeof given[ch] === 'boolean') service[ch] = given[ch] as boolean;
     const page = await preferences.setPreferences(req.params.token, changes, req.ip || null, service);
     if (!page) { error(res, msg('errors:messaging.linkInvalid'), 'INVALID_LINK', 404); return; }
     success(res, page);

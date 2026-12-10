@@ -122,19 +122,20 @@ describe('Campaign When and runs (Phase 43, part 5)', () => {
     expect(past.statusCode).toBe(400);
   });
 
-  it('sends a fixed campaign: each customer in their language, agreement checked, channels not connected left unsent', async () => {
+  it('sends a fixed campaign: each customer in their language, agreement checked, a letter for the one who prefers post', async () => {
     const id = await newCampaign('Fixed now', ['email', 'post']);
     const r = await request('POST', u(`/${id}/schedule`), { kind: 'fixed', now: true }, OWNER);
     expect(r.statusCode).toBe(200);
     expect(r.body.data.status).toBe('scheduled');
     sent.length = 0;
     const summary = await runCampaigns(new Date(Date.now() + 1000));
-    expect(summary).toMatchObject({ started: 1, sent: 2, finished: 1 });
+    // Ana and Ben by email; Dan, who prefers post, gets a letter (part 7c).
+    expect(summary).toMatchObject({ started: 1, sent: 3, finished: 1 });
     const subjects = sent.map((m) => `${m.to}:${m.subject}`).sort();
     expect(subjects).toEqual(['ana@runs.test:Hola Ana', 'ben@runs.test:Hello Ben']);
     expect(sent.find((m) => m.to === 'ben@runs.test')!.html).toContain('Hi Ben from Runs Biz');
     const d = await deliveries(id);
-    expect(d.find((x) => x.customer_id === C.Dan)).toMatchObject({ status: 'skipped', error: 'channel_not_connected' });
+    expect(d.find((x) => x.customer_id === C.Dan)).toMatchObject({ status: 'produced', error: null });
     expect(d.some((x) => x.customer_id === C.Cara)).toBe(false);
     expect(d.find((x) => x.customer_id === C.Ana)!.language).toBe('es');
     expect((await status(id)).status).toBe('completed');
@@ -152,7 +153,7 @@ describe('Campaign When and runs (Phase 43, part 5)', () => {
     expect((await status(id)).status).toBe('completed');
     const runs = await request('GET', u(`/${id}/runs`), undefined, OWNER);
     expect(runs.body.data.total).toBe(2);
-    expect(runs.body.data.rows[1]).toMatchObject({ status: 'finished', matched: 3, sent: 2, skipped: 1, pending: 0 });
+    expect(runs.body.data.rows[1]).toMatchObject({ status: 'finished', matched: 3, sent: 3, skipped: 0, pending: 0, letters: 1 });
   });
 
   it('runs a recurring campaign at its times, without resending to people who already received it unless asked', async () => {

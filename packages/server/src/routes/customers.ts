@@ -1173,8 +1173,8 @@ const updatePreferencesSchema = Joi.object({
 }).or('email_marketing', 'sms_marketing', 'push_notifications', 'booking_reminders', 'transactional_emails');
 
 const setConsentSchema = Joi.object({
-  channel: Joi.string().valid('email', 'sms', 'whatsapp', 'in_app', 'push').required(),
-  category: Joi.string().valid('marketing', 'reminders').default('marketing'),
+  channel: Joi.string().valid('email', 'sms', 'whatsapp', 'post', 'in_app', 'push').required(),
+  category: Joi.string().valid('marketing', 'reminders', 'service').default('marketing'),
   given: Joi.boolean().required(),
   evidence: Joi.string().max(500).allow('', null),
 });

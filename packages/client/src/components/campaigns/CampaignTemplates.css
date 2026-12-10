@@ -118,4 +118,9 @@
 .cmp-total-value { font-size: var(--font-size-xl, var(--font-size-lg)); font-weight: 700; }
 .cmp-total-label { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 /* A customer's reply to a campaign SMS (part 7a). */
-.cmp-reply { margin: var(--space-xs) 0 0; padding: var(--space-xs) var(--space-sm); border-left: 3px solid var(--color-primary); background: var(--color-background); white-space: pre-wrap; }
+.cmp-reply { margin: var(--space-xs) 0 0; padding: var(--space-xs) var(--space-sm); border-left: 3px solid var(--color-primary); background: var(--color-background); white-space: pre-wrap; }/* A send's letters in Results (part 7c). */
+.cmp-letters { display: grid; gap: var(--space-xs); }
+/* The Who list (owner, 10 Dec 2026): a box that scrolls, its header staying in view; 50 a page, Previous and Next below. */
+.cmp-scroll { max-height: 420px; overflow-y: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.cmp-scroll:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.cmp-table-sticky thead th { position: sticky; top: 0; z-index: 1; background: var(--color-surface-elevated, var(--color-background)); }

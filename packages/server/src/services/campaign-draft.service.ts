@@ -5,7 +5,7 @@ import { msg } from '../i18n';
 import { askJson } from './llm.service';
 import { cleanBody, cleanText } from './campaign-render.service';
 import * as templates from './campaign-templates.service';
-import { getCampaign, CampaignError } from './campaigns.service';
+import { getCampaign, CampaignError, channelsOf, isPurpose } from './campaigns.service';
 import type { Campaign } from './campaigns.service';
 
 /**
@@ -68,7 +68,11 @@ function htmlParagraphs(html: string): string[] {
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim()).filter(Boolean);
 }
 
-export interface DraftInput { about?: unknown; change?: unknown; previous?: unknown; /** The language to draft (one of the business's); its default when not given. */ language?: unknown }
+export interface DraftInput {
+  about?: unknown; change?: unknown; previous?: unknown; /** The language to draft (one of the business's); its default when not given. */ language?: unknown;
+  /** The channels and type on screen (saved or not), so the draft matches How; the saved ones when not given. */
+  channels?: unknown; purpose?: unknown;
+}
 
 export async function draftMessages(businessId: string, campaignId: string, input: DraftInput): Promise<{ drafts: Draft[]; provider: string }> {
   const campaign = await getCampaign(businessId, campaignId);
@@ -91,10 +95,12 @@ export async function draftMessages(businessId: string, campaignId: string, inpu
   // Remember the line for next time (design 4.4).
   await adminPool.query(`UPDATE cmp_campaigns SET about = $3, updated_at = NOW() WHERE id = $1 AND business_id = $2`, [campaignId, businessId, about]);
 
-  const channels = campaign.channels;
+  const purpose = isPurpose(input.purpose) ? input.purpose : campaign.purpose;
+  const onScreen = Array.isArray(input.channels) ? input.channels.filter(isCampaignChannel) : [];
+  const channels = onScreen.length ? channelsOf(onScreen, onScreen[0], purpose).channels : campaign.channels;
   const placeholders = CAMPAIGN_PLACEHOLDERS.map((p) => `{{${p.token}}}`).join(', ');
   const system = [
-    campaign.purpose === 'service'
+    purpose === 'service'
       // Non-marketing (design 5.1a): a service message, never a promotion.
       ? 'You write short service messages (not marketing) for a small business, to be sent to its customers: information they need, such as a card about to expire or changed opening hours. Never include offers, discounts, prices, sales wording or calls to buy. Reply with one JSON object only:'
       : 'You write short marketing messages for a small business, to be sent to its customers. Reply with one JSON object only:',

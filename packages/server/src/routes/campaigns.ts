@@ -11,8 +11,9 @@ import { LlmError } from '../services/llm.service';
 import { draftMessages, saveDrafts } from '../services/campaign-draft.service';
 import { CampaignTemplateError } from '../services/campaign-templates.service';
 import { scheduleCampaign, pauseCampaign, resumeCampaign, readiness, sendingEnabled, setSending } from '../services/campaign-schedule.service';
-import { listRuns, runNow, campaignResults, resultPeople } from '../services/campaign-runs.service';
+import { listRuns, runNow, campaignResults, resultPeople, unconnectedChannels } from '../services/campaign-runs.service';
 import type { ResultKind } from '../services/campaign-runs.service';
+import * as letters from '../services/campaign-letters.service';
 
 /** Campaigns (Phase 43 part 4a; design 8): the list, a campaign's Who and How, and the audience preview. */
 export const campaignsRouter = Router();
@@ -126,7 +127,7 @@ campaignsRouter.post('/:id/audience/interpret', requirePermission('campaigns:*')
 campaignsRouter.post('/:id/draft', requirePermission('campaigns:*'), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
   const id = idOf(req.params.id, res); if (!id) return;
-  try { success(res, await draftMessages(businessId, id, { about: req.body?.about, change: req.body?.change, previous: req.body?.previous, language: req.body?.language })); }
+  try { success(res, await draftMessages(businessId, id, { about: req.body?.about, change: req.body?.change, previous: req.body?.previous, language: req.body?.language, channels: req.body?.channels, purpose: req.body?.purpose })); }
   catch (err) {
     if (err instanceof LlmError) { error(res, err.message, err.code, err.status); return; }
     fail(res, err, 'Draft campaign messages');
@@ -149,6 +150,12 @@ campaignsRouter.get('/:id/readiness', requirePermission('campaigns:read'), async
   const businessId = businessOf(req, res); if (!businessId) return;
   const id = idOf(req.params.id, res); if (!id) return;
   try { success(res, await readiness(businessId, await campaigns.getCampaign(businessId, id))); } catch (err) { fail(res, err, 'Campaign readiness'); }
+});
+/** The campaign's channels that cannot be sent yet (no connection for them); its customers on those are recorded as not sent. */
+campaignsRouter.get('/:id/unconnected', requirePermission('campaigns:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  try { success(res, await unconnectedChannels(businessId, (await campaigns.getCampaign(businessId, id)).channels)); } catch (err) { fail(res, err, 'Campaign connections'); }
 });
 campaignsRouter.post('/:id/schedule', requirePermission('campaigns:*'), async (req: Request, res: Response) => {
   const businessId = businessOf(req, res); if (!businessId) return;
@@ -191,6 +198,49 @@ campaignsRouter.get('/:id/runs', requirePermission('campaigns:read'), async (req
   const id = idOf(req.params.id, res); if (!id) return;
   try { await campaigns.getCampaign(businessId, id); success(res, await listRuns(businessId, id, Number(req.query.offset) || 0, Number(req.query.limit) || 20)); }
   catch (err) { fail(res, err, 'Campaign runs'); }
+});
+
+// ── Letters of a send (part 7c; design 5.3) ─────────────────────────────────
+
+const runOf = (req: Request, res: Response): string | null => idOf(req.params.runId, res);
+
+/** The send's letters as one print-ready PDF; ?size=a4|letter (else the business's usual paper). */
+campaignsRouter.get('/:id/runs/:runId/letters.pdf', requirePermission('campaigns:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  const runId = runOf(req, res); if (!runId) return;
+  const size = req.query.size === 'a4' || req.query.size === 'letter' ? req.query.size : undefined;
+  try {
+    const out = await letters.lettersPdf(businessId, id, runId, size);
+    if (!out) { error(res, msg('errors:campaigns.noLetters'), 'NOT_FOUND', 404); return; }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="letters-${runId.slice(0, 8)}-${out.size}.pdf"`);
+    res.send(out.pdf);
+  } catch (err) { fail(res, err, 'Campaign letters'); }
+});
+
+/** The send's list of letters (name, address, language) as CSV. */
+campaignsRouter.get('/:id/runs/:runId/letters.csv', requirePermission('campaigns:read'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  const runId = runOf(req, res); if (!runId) return;
+  try {
+    const csv = await letters.lettersCsv(businessId, id, runId, {
+      name: msg('errors:campaigns.lettersColName'), line1: msg('errors:campaigns.lettersColAddress'), line2: msg('errors:campaigns.lettersColPlace'), language: msg('errors:campaigns.lettersColLanguage'),
+    });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="letters-${runId.slice(0, 8)}.csv"`);
+    res.send(csv);
+  } catch (err) { fail(res, err, 'Campaign letters list'); }
+});
+
+/** Mark the send's letters as posted ({ posted: true }), or not. */
+campaignsRouter.post('/:id/runs/:runId/posted', requirePermission('campaigns:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = idOf(req.params.id, res); if (!id) return;
+  const runId = runOf(req, res); if (!runId) return;
+  try { success(res, await letters.markPosted(businessId, id, runId, req.body?.posted !== false, actor(req))); }
+  catch (err) { fail(res, err, 'Mark letters posted'); }
 });
 
 /** Add a customer by hand (`included`), remove one (`excluded`), or put them back to the criteria (`null`). */

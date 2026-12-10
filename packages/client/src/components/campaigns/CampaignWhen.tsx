@@ -9,6 +9,7 @@ import { QuarterTimeInput } from '../../design-system/components/forms/QuarterTi
 import { formatDateTime } from '../../utils/format';
 import * as api from '../../api/campaigns';
 import type { Campaign, Readiness, EveryUnit } from '../../api/campaigns';
+import type { CampaignChannel } from '@daystream/shared';
 
 /**
  * A campaign's When (Phase 43, design 3): fixed (a date and time, or Send now) or recurring (a start, every N
@@ -108,7 +109,13 @@ export function CampaignWhen({ businessId, campaign, dirty, onChange }: {
   // Only an archived campaign is closed; a completed one can be given a new time (owner, 8 Dec 2026).
   const closed = campaign.status === 'archived';
   const blocked = dirty || missing.length > 0 || closed;
-  const unconnected = campaign.channels.filter((c) => c !== 'email');
+  // Channels with no connection yet, as the server sees them (post needs none).
+  const [unconnected, setUnconnected] = useState<CampaignChannel[]>([]);
+  useEffect(() => {
+    let live = true;
+    api.unconnectedChannels(businessId, campaign.id).then((c) => { if (live) setUnconnected(c); }).catch(() => { if (live) setUnconnected([]); });
+    return () => { live = false; };
+  }, [businessId, campaign.id, campaign.channels.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   const running = campaign.status === 'scheduled' || campaign.status === 'active';
 
   return (

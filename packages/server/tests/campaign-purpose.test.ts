@@ -69,7 +69,7 @@ describe('Marketing and Non-marketing campaigns (Phase 43, part 7b-2)', () => {
     OWNER = authService.generateAccessToken((await adminPool.query(
       `INSERT INTO usr_users (tenant_id, business_id, email, first_name, last_name, password_hash, role, status, persona)
        VALUES ($1, $2, 'cmp-purpose-owner@example.com', 'Pur', 'Owner', 'hashed', 'business_owner', 'active', 'business')
-       ON CONFLICT (tenant_id, email) DO UPDATE SET business_id = EXCLUDED.business_id RETURNING id`, [TENANT_ID, BIZ])).rows[0].id, TENANT_ID, 'business_owner', ['campaigns:*', 'settings:*']);
+       ON CONFLICT (tenant_id, email) DO UPDATE SET business_id = EXCLUDED.business_id RETURNING id`, [TENANT_ID, BIZ])).rows[0].id, TENANT_ID, 'business_owner', ['campaigns:*', 'settings:*', 'customers:*']);
     userIds.push((await adminPool.query(`SELECT id FROM usr_users WHERE email = 'cmp-purpose-owner@example.com' AND tenant_id = $1`, [TENANT_ID])).rows[0].id);
     await request('PUT', `/api/v1/messaging-providers/email?business_id=${BIZ}`, { provider: 'smtp', host: 'smtp.example.com', port: 587, from_email: 'news@example.com' }, OWNER);
     TEMPLATE = (await request('POST', `/api/v1/campaign-templates?business_id=${BIZ}`, { name: 'Purpose template' }, OWNER)).body.data.id;
@@ -90,6 +90,8 @@ describe('Marketing and Non-marketing campaigns (Phase 43, part 7b-2)', () => {
     const bad = await request('PUT', u(`/${id}`), { channels: ['email', 'sms'], default_channel: 'email' }, OWNER);
     expect(bad.statusCode).toBe(400);
     expect((await request('PUT', u(`/${id}`), { purpose: 'service', channels: ['email', 'sms'], default_channel: 'email' }, OWNER)).statusCode).toBe(200);
+    // This business has email but no SMS connection.
+    expect((await request('GET', u(`/${id}/unconnected`), undefined, OWNER)).body.data).toEqual(['sms']);
     expect((await request('PUT', u(`/${id}`), { purpose: 'nonsense' }, OWNER)).statusCode).toBe(400);
     // A Marketing campaign left with a channel it may not use (from before the types) is not ready.
     await adminPool.query(`UPDATE cmp_campaigns SET purpose = 'marketing' WHERE id = $1`, [id]);
@@ -130,5 +132,20 @@ describe('Marketing and Non-marketing campaigns (Phase 43, part 7b-2)', () => {
     expect(one.body.data).toEqual({ unsubscribed: 'email', category: 'service' });
     const final = (await request('GET', `/api/v1/public/campaign-preferences/${token}`)).body.data;
     expect(final.channels.find((c: { channel: string }) => c.channel === 'email')).toMatchObject({ service: false });
+  });
+  it('lets staff see and change offers and service messages per channel on the profile', async () => {
+    const c = (path: string) => `/api/v1/customers/${C.Agreed}/consent${path}?business_id=${BIZ}`;
+    const state = (await request('GET', c(''), undefined, OWNER)).body.data as Array<{ channel: string; marketing: boolean; service: boolean }>;
+    expect(state.find((r) => r.channel === 'email')).toMatchObject({ marketing: true, service: true });
+    // Letters are on until switched off.
+    expect(state.find((r) => r.channel === 'post')).toMatchObject({ marketing: true, service: true });
+    expect((await request('PUT', c(''), { channel: 'post', category: 'marketing', given: false }, OWNER)).statusCode).toBe(200);
+    // Turning letters back on asks for no evidence; offers by SMS do.
+    expect((await request('PUT', c(''), { channel: 'post', category: 'marketing', given: true }, OWNER)).statusCode).toBe(200);
+    expect((await request('PUT', c(''), { channel: 'sms', category: 'marketing', given: true }, OWNER)).statusCode).toBe(400);
+    const after = (await request('PUT', c(''), { channel: 'email', category: 'service', given: false }, OWNER)).body.data as Array<{ channel: string; service: boolean }>;
+    expect(after.find((r) => r.channel === 'email')!.service).toBe(false);
+    const history = (await request('GET', c('/history'), undefined, OWNER)).body.data as Array<{ channel: string; category: string; method: string }>;
+    expect(history.some((e) => e.channel === 'email' && e.category === 'service' && e.method === 'staff_entry')).toBe(true);
   });
 });

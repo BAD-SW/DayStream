@@ -253,6 +253,8 @@ function audienceSql(query: AudienceQuery, s: AudienceSettings): { sql: string; 
              WHEN ch.channel IN ('sms', 'whatsapp') AND COALESCE(ch.phone_e164, ch.phone) IS NULL THEN 'no_contact_point'
              WHEN ch.channel = 'email' AND ch.email_deliverability <> 'ok' THEN 'undeliverable'
              WHEN ch.channel IN ('sms', 'whatsapp') AND ch.phone_deliverability <> 'ok' THEN 'undeliverable'
+             WHEN ch.channel = 'post' AND EXISTS (SELECT 1 FROM mkt_communication_preferences mp
+                    WHERE mp.customer_id = ch.id AND mp.channel = 'post' AND mp.category = ${service ? "'service'" : "'marketing'"} AND mp.opted_in = false) THEN 'no_consent'
              ${service
                // Non-marketing: shown as no consent when service messages are switched off on the channel.
                ? `WHEN ch.channel <> 'post' AND EXISTS (SELECT 1 FROM mkt_communication_preferences mp

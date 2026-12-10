@@ -31,8 +31,8 @@ export const SMS_PACE_PER_MINUTE = 60;
 /** WhatsApp: the same as SMS (Twilio queues beyond what a sender may send). */
 export const WHATSAPP_PACE_PER_MINUTE = 60;
 const TIME_BUDGET_MS = 40_000;
-/** Channels that can be sent today (post comes with part 7c). */
-const SENDABLE: readonly CampaignChannel[] = ['email', 'sms', 'whatsapp'];
+/** Channels that can be sent: post is made into print-ready letters (part 7c). */
+const SENDABLE: readonly CampaignChannel[] = ['email', 'sms', 'whatsapp', 'post'];
 
 /** Campaigns in use for the business (module checks are off in tests, as for requests). */
 const campaignsOn = async (businessId: string) => !moduleChecksOn() || isModuleInUse(businessId, 'module.campaigns');
@@ -70,6 +70,8 @@ async function prepareRun(client: PoolClient, c: DueCampaign, recurring: boolean
   if (await campaignMailer(c.business_id)) connected.add('email');
   if (await campaignTexter(c.business_id)) connected.add('sms');
   if (await campaignWhatsApper(c.business_id)) connected.add('whatsapp');
+  // Letters need no provider: DayStream makes them (part 7c).
+  connected.add('post');
   if (people.length) {
     await client.query(
       `INSERT INTO cmp_deliveries (tenant_id, business_id, run_id, campaign_id, customer_id, channel, status, error)
@@ -80,6 +82,17 @@ async function prepareRun(client: PoolClient, c: DueCampaign, recurring: boolean
       [c.tenant_id, c.business_id, run[0].id, c.id, people.map((p) => p.id), people.map((p) => p.channel), SENDABLE.filter((ch) => connected.has(ch))]);
   }
   return { runId: run[0].id, matched: people.length };
+}
+
+/** The campaign's channels the business cannot send yet: no email, SMS or WhatsApp connection (post needs none). */
+export async function unconnectedChannels(businessId: string, channels: CampaignChannel[]): Promise<CampaignChannel[]> {
+  const out: CampaignChannel[] = [];
+  for (const c of channels) {
+    if (c === 'email' && !(await campaignMailer(businessId))) out.push(c);
+    if (c === 'sms' && !(await campaignTexter(businessId))) out.push(c);
+    if (c === 'whatsapp' && !(await campaignWhatsApper(businessId))) out.push(c);
+  }
+  return out;
 }
 
 // ── 1. Start the campaigns that are due ──────────────────────────────────────────────────────────────────
@@ -222,7 +235,8 @@ async function skip(id: string, reason: string): Promise<void> {
 
 async function sendOne(d: Pending, info: CampaignInfo, bizTokens: Tokens, summary: RunsSummary): Promise<void> {
   // Email, SMS and WhatsApp are sent (SENDABLE); the rest are recorded as not sent.
-  if (d.channel === 'post' || !SENDABLE.includes(d.channel)) { await skip(d.id, 'channel_not_connected'); summary.skipped += 1; return; }
+  if (!SENDABLE.includes(d.channel)) { await skip(d.id, 'channel_not_connected'); summary.skipped += 1; return; }
+  if (d.channel === 'post') { await makeLetter(d, info, bizTokens, summary); return; }
   // Agreement and address checked again at the moment of sending (requirement 7.1).
   // Marketing needs marketing consent; Non-marketing goes unless service messages are off (design 5.1a).
   const decision = await canContact(d.customer_id, d.business_id, d.channel, info.purpose);
@@ -279,6 +293,29 @@ async function sendWhatsAppOne(d: Pending, info: CampaignInfo, bizTokens: Tokens
   if (out.status === 'sent') summary.sent += 1; else summary.failed += 1;
 }
 
+/**
+ * A letter (part 7c; design 5.3): no prior agreement needed, unless the customer switched letters off for that kind
+ * of message; filled for the customer now and kept with the delivery, so the PDF shows what was made at the run.
+ */
+async function makeLetter(d: Pending, info: CampaignInfo, bizTokens: Tokens, summary: RunsSummary): Promise<void> {
+  const { rows } = await adminPool.query<{ status: string; address_line: string | null; postal_code: string | null; city: string | null; preferred_language: string | null; off: boolean }>(
+    `SELECT c.status, c.address_line, c.postal_code, c.city, c.preferred_language,
+            EXISTS (SELECT 1 FROM mkt_communication_preferences mp WHERE mp.customer_id = c.id AND mp.channel = 'post' AND mp.category = $2 AND mp.opted_in = false) AS off
+       FROM cus_customers c WHERE c.id = $1`, [d.customer_id, info.purpose]);
+  const c = rows[0];
+  if (!c || c.status !== 'active') { await skip(d.id, c?.status === 'merged' || c?.status === 'anonymized' || c?.status === 'archived' ? c.status : 'not_found'); summary.skipped += 1; return; }
+  if (!c.address_line?.trim() || (!c.postal_code?.trim() && !c.city?.trim())) { await skip(d.id, 'no_address'); summary.skipped += 1; return; }
+  if (c.off) { await skip(d.id, info.purpose === 'service' ? 'service_off' : 'no_consent'); summary.skipped += 1; return; }
+  const wanted = c.preferred_language || info.defaultLanguage;
+  const version = info.versions.find((v) => v.channel === 'post' && v.language === wanted) ?? info.versions.find((v) => v.channel === 'post' && v.language === info.defaultLanguage);
+  if (!version || !version.body.trim()) { await skip(d.id, 'no_version'); summary.skipped += 1; return; }
+  const tokens = { ...(await customerTokens(d.business_id, d.customer_id, info, version.language)), ...bizTokens };
+  await adminPool.query(
+    `UPDATE cmp_deliveries SET status = 'produced', sent_at = NOW(), language = $2, address = $3, letter_html = $4 WHERE id = $1 AND status = 'pending'`,
+    [d.id, version.language, tokens.customer_address, fillHtml(cleanBody(version.body), tokens)]);
+  summary.sent += 1;
+}
+
 async function sendPending(started: number, summary: RunsSummary, onlyRun: string | null = null): Promise<void> {
   // Each business's share this minute; campaigns paused or switched off keep their deliveries waiting.
   const { rows } = await adminPool.query<Pending>(
@@ -314,7 +351,7 @@ async function finishRuns(summary: RunsSummary): Promise<void> {
   const { rows } = await adminPool.query<{ id: string; campaign_id: string }>(
     `UPDATE cmp_runs r SET status = 'finished', finished_at = NOW(),
             sent = c.sent, failed = c.failed, bounced = c.bounced, skipped = c.skipped
-       FROM (SELECT run_id, count(*) FILTER (WHERE status IN ('sent', 'delivered')) AS sent, count(*) FILTER (WHERE status = 'failed') AS failed,
+       FROM (SELECT run_id, count(*) FILTER (WHERE status IN ('sent', 'delivered', 'produced')) AS sent, count(*) FILTER (WHERE status = 'failed') AS failed,
                     count(*) FILTER (WHERE status = 'bounced') AS bounced, count(*) FILTER (WHERE status = 'skipped') AS skipped,
                     count(*) FILTER (WHERE status = 'pending') AS pending
                FROM cmp_deliveries WHERE run_id IS NOT NULL GROUP BY run_id) c
@@ -352,7 +389,8 @@ export async function listRuns(businessId: string, campaignId: string, offset = 
   const { rows: total } = await adminPool.query<{ n: number }>(`SELECT count(*)::int AS n FROM cmp_runs WHERE campaign_id = $1 AND business_id = $2`, [campaignId, businessId]);
   const { rows } = await adminPool.query(
     `SELECT r.id, r.started_at, r.finished_at, r.status, r.matched,
-            count(d.*) FILTER (WHERE d.status IN ('sent', 'delivered'))::int AS sent,
+            count(d.*) FILTER (WHERE d.status IN ('sent', 'delivered', 'produced'))::int AS sent,
+            count(d.*) FILTER (WHERE d.status = 'produced')::int AS letters, r.posted_at,
             count(d.*) FILTER (WHERE d.status = 'failed')::int AS failed, count(d.*) FILTER (WHERE d.status = 'bounced')::int AS bounced,
             count(d.*) FILTER (WHERE d.status = 'skipped')::int AS skipped, count(d.*) FILTER (WHERE d.status = 'pending')::int AS pending
        FROM cmp_runs r LEFT JOIN cmp_deliveries d ON d.run_id = r.id
@@ -391,7 +429,7 @@ export async function runNow(businessId: string, campaignId: string): Promise<{ 
   await sendPending(Date.now() + TIME_BUDGET_MS - 25_000, summary, prepared.runId);
   await finishRuns(summary);
   const counts = await adminPool.query<{ sent: number; failed: number; skipped: number; pending: number }>(
-    `SELECT count(*) FILTER (WHERE status IN ('sent', 'delivered'))::int AS sent, count(*) FILTER (WHERE status IN ('failed', 'bounced'))::int AS failed,
+    `SELECT count(*) FILTER (WHERE status IN ('sent', 'delivered', 'produced'))::int AS sent, count(*) FILTER (WHERE status IN ('failed', 'bounced'))::int AS failed,
             count(*) FILTER (WHERE status = 'skipped')::int AS skipped, count(*) FILTER (WHERE status = 'pending')::int AS pending
        FROM cmp_deliveries WHERE run_id = $1`, [prepared.runId]);
   return { runId: prepared.runId, matched: prepared.matched, ...counts.rows[0] };
@@ -402,7 +440,8 @@ export async function runNow(businessId: string, campaignId: string): Promise<{ 
 export type ResultKind = 'matched' | 'sent' | 'delivered' | 'failed' | 'not_sent' | 'unsubscribed' | 'replies';
 const RESULT_FILTER: Record<ResultKind, string> = {
   matched: 'TRUE',
-  sent: `d.status IN ('sent', 'delivered')`,
+  // Letters made count as sent (part 7c).
+  sent: `d.status IN ('sent', 'delivered', 'produced')`,
   failed: `d.status IN ('failed', 'bounced')`,
   not_sent: `d.status = 'skipped'`,
   unsubscribed: `d.unsubscribed_at IS NOT NULL`,

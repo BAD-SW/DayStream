@@ -14,7 +14,7 @@ import './CampaignPreferences.css';
  * business on each channel, or stops them all. Offers and news (Marketing campaigns) and service messages (Non-marketing
  * campaigns; design 5.1a) are switched separately.
  */
-type Channel = 'email' | 'sms' | 'whatsapp';
+type Channel = 'email' | 'sms' | 'whatsapp' | 'post';
 
 export function CampaignPreferences() {
   const { t } = useTranslation('campaigns');
@@ -70,7 +70,7 @@ export function CampaignPreferences() {
             </div>
             <div className="cpf-actions">
               <Button onClick={() => { void save(state, service); }} loading={saving}>{t('preferences.save')}</Button>
-              <Button variant="secondary" onClick={() => { const off = { email: false, sms: false, whatsapp: false }; void save(off, off); }} disabled={saving}>{t('preferences.stopAll')}</Button>
+              <Button variant="secondary" onClick={() => { const off = { email: false, sms: false, whatsapp: false, post: false }; void save(off, off); }} disabled={saving}>{t('preferences.stopAll')}</Button>
             </div>
             {saved && <p role="status" className="cpf-done">{t('preferences.saved')}</p>}
           </>

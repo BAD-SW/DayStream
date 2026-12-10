@@ -77,7 +77,8 @@ export interface CustomerFilters {
 
 export type ViewCounts = Record<string, number>;
 
-export interface ConsentState { channel: string; marketing: boolean; marketing_changed_at: string | null; reminders: boolean }
+/** Per channel: offers and news (marketing), booking reminders, and service messages (Non-marketing campaigns; Phase 43). */
+export interface ConsentState { channel: string; marketing: boolean; marketing_changed_at: string | null; reminders: boolean; service: boolean }
 
 export interface ConsentEvent {
   id: string; channel: string; category: string; previous_state: boolean | null; new_state: boolean;
@@ -180,6 +181,11 @@ export async function getConsent(customerId: string, businessId: string): Promis
   return res.data.data;
 }
 
+/** Record one consent change by staff; turning offers on (except by post) needs how it was given. Returns the new state. */
+export async function setConsent(customerId: string, businessId: string, input: { channel: string; category: 'marketing' | 'service'; given: boolean; evidence?: string }): Promise<ConsentState[]> {
+  const res = await apiClient.put(`/v1/customers/${customerId}/consent?business_id=${businessId}`, input);
+  return res.data.data;
+}
 export async function getConsentHistory(customerId: string, businessId: string): Promise<ConsentEvent[]> {
   const res = await apiClient.get(`/v1/customers/${customerId}/consent/history?business_id=${businessId}`);
   return res.data.data;

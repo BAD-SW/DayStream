@@ -213,6 +213,14 @@ describe('Campaign audience from a sentence (Phase 43, part 4b)', () => {
     expect(again.change_requested).toBe('make it shorter');
     expect(again.previous_drafts).toHaveLength(2);
     expect(again.previous_drafts[0].paragraphs[0]).toBe('Hi {{customer_first_name}}, 20% off any massage until Friday.');
+    // The channels on screen, saved or not (owner, 10 Dec 2026: How had only Post, the saved campaign Email and SMS).
+    groqReply = groqJson({ drafts: [{ channel: 'post', subject: null, paragraphs: ['Dear {{customer_first_name}},', 'We are closed on Monday.'] }] });
+    const onScreen = await d({ about: 'Closed on Monday', channels: ['post'], purpose: 'service' });
+    expect((onScreen.body.data.drafts as Array<{ channel: string }>).map((x) => x.channel)).toEqual(['post']);
+    expect(JSON.parse(calls[2].body).messages[0].content).toContain('Write one draft for each of these channels: post.');
+    expect(JSON.parse(calls[2].body).messages[0].content).toContain('service messages (not marketing)');
+    // A Marketing campaign cannot be drafted for SMS.
+    expect((await d({ about: 'Offer', channels: ['sms'], purpose: 'marketing' })).statusCode).toBe(400);
   });
 
   it('saves drafts into the campaign\'s template (a new one when it has none), replacing versions only when asked', async () => {

@@ -113,7 +113,7 @@ export interface PreferencePage {
   first_name: string | null;
   language: string | null;
   /** subscribed: offers and news; service: service messages (on unless stopped). */
-  channels: Array<{ channel: 'email' | 'sms' | 'whatsapp'; subscribed: boolean; service: boolean }>;
+  channels: Array<{ channel: 'email' | 'sms' | 'whatsapp' | 'post'; subscribed: boolean; service: boolean }>;
 }
 // The page has no login: plain requests (no staff token), as the other public pages; the token in the link is the key.
 const API = `${import.meta.env.VITE_API_URL || ''}/api/v1`;
@@ -121,6 +121,6 @@ const API = `${import.meta.env.VITE_API_URL || ''}/api/v1`;
 export async function getPreferencePage(token: string): Promise<PreferencePage> {
   const res = await axios.get(`${API}/public/campaign-preferences/${encodeURIComponent(token)}`); return res.data.data;
 }
-export async function savePreferencePage(token: string, changes: Partial<Record<'email' | 'sms' | 'whatsapp', boolean>> & { service?: Partial<Record<'email' | 'sms' | 'whatsapp', boolean>> }): Promise<PreferencePage> {
+export async function savePreferencePage(token: string, changes: Partial<Record<'email' | 'sms' | 'whatsapp' | 'post', boolean>> & { service?: Partial<Record<'email' | 'sms' | 'whatsapp' | 'post', boolean>> }): Promise<PreferencePage> {
   const res = await axios.put(`${API}/public/campaign-preferences/${encodeURIComponent(token)}`, changes); return res.data.data;
 }

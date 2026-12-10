@@ -12,15 +12,17 @@ import { languageName } from './criteriaText';
 import * as templatesApi from '../../api/campaignTemplates';
 import type { CampaignTemplate, CampaignTemplateSummary } from '../../api/campaignTemplates';
 import * as api from '../../api/campaigns';
-import type { Draft } from '../../api/campaigns';
+import type { Draft, CampaignPurpose } from '../../api/campaigns';
 
 /**
  * A campaign's What (Phase 43, design 4 and 8): the template it uses, which versions its channels and the business's
  * languages still need, and Draft it for me: from "What is this campaign about?" a first draft per channel and
  * language, changed in the business's own words, used only once saved into the template.
  */
-export function CampaignWhat({ businessId, campaignId, templateId, about, channels, languages, dirty, onTemplate, onAbout, onSavedDrafts }: {
+export function CampaignWhat({ businessId, campaignId, templateId, about, channels, purpose, languages, dirty, onTemplate, onAbout, onSavedDrafts }: {
   businessId: string; campaignId: string; templateId: string | null; about: string; channels: CampaignChannel[]; languages: string[];
+  /** The type on screen: drafts are written for it and for the channels on screen (saved or not). */
+  purpose: CampaignPurpose;
   /** Unsaved changes elsewhere on the page (opening the template would lose them). */
   dirty: boolean;
   onTemplate: (id: string | null) => void;
@@ -58,7 +60,7 @@ export function CampaignWhat({ businessId, campaignId, templateId, about, channe
   const draft = async (withChange: boolean) => {
     setBusy('draft'); setProblem(null);
     try {
-      const r = await api.draftMessages(businessId, campaignId, { about, language, ...(withChange && drafts ? { change, previous: drafts } : {}) });
+      const r = await api.draftMessages(businessId, campaignId, { about, language, channels, purpose, ...(withChange && drafts ? { change, previous: drafts } : {}) });
       setDrafts(r.drafts); setChange('');
     } catch (err: unknown) { setProblem(errorText(err, t('what.draftFailed'))); }
     finally { setBusy(null); }

@@ -1,6 +1,6 @@
 import { todayIn } from '../utils/zonedTime';
 import { askConfirm, showMessage } from '../design-system/components/feedback/dialogs';
-import { useState, useEffect, useCallback } from 'react';
+import { Fragment, useState, useEffect, useCallback } from 'react';
 import { useTranslation, Trans } from 'react-i18next';
 import { LanguageSelect } from '../components/LanguageSelect';
 import { useBusinessLanguages } from '../context/useBusinessLanguages';
@@ -39,6 +39,7 @@ import { FormsNeededNotice } from '../components/forms/FormsNeededNotice';
 import { ChartsPanel } from '../components/charts/ChartsPanel';
 import { useClinicalAccess } from '../utils/useClinicalAccess';
 import { DateInput } from '../design-system/components/forms/DateInput';
+import './CustomerConsent.css';
 
 const LIFECYCLE_VARIANTS: Record<string, 'success' | 'warning' | 'error' | 'info' | 'neutral'> = {
   lead: 'neutral', trial: 'info', active: 'success', at_risk: 'warning', churned: 'error', winback: 'info',
@@ -1361,7 +1362,8 @@ function DuplicateBanner({ customer, businessId, onMerged }: { customer: Custome
   );
 }
 
-const CONSENT_KEYS = ['email_marketing', 'sms_marketing', 'push_notifications', 'booking_reminders', 'transactional_emails'];
+// Email and SMS marketing are in the channel grid (ConsentGrid); these are the other switches.
+const CONSENT_KEYS = ['push_notifications', 'booking_reminders', 'transactional_emails'];
 // Marketing needs the person's own agreement: switching it on asks how it was given.
 const needsEvidence = (key: string) => key !== 'booking_reminders' && key !== 'transactional_emails';
 
@@ -1398,22 +1400,22 @@ function PreferencesTab({ preferences, onSaved, customerId, businessId }: {
     const changed = draft.changed((v) => v.values[key]);
     const asking = changed && draft.value.values[key] && needsEvidence(key);
     return (
-      <div key={key}>
-        <div style={styles.prefRow}>
-          <span>{label}</span>
-          <input type="checkbox" aria-label={label} checked={!!draft.value.values[key]} onChange={(e) => toggle(key, e.target.checked)} style={{ ...styles.checkbox, ...checkMark(changed) }} />
-        </div>
+      <Fragment key={key}>
+        <tr>
+          <th scope="row">{label}</th>
+          <td><input type="checkbox" aria-label={label} checked={!!draft.value.values[key]} onChange={(e) => toggle(key, e.target.checked)} style={{ ...styles.checkbox, ...checkMark(changed) }} /></td>
+        </tr>
         {asking && (
-          <div style={styles.consentEvidence}>
+          <tr><td colSpan={2} className="consent-evidence">
             <label htmlFor={`consent-evidence-${key}`} style={styles.fieldLabel}>{t('detail.consent.howGiven')}</label>
             <input
               id={`consent-evidence-${key}`} autoFocus style={{ ...styles.fieldInput, ...fieldMark(true) }} value={draft.value.evidence[key] || ''}
               placeholder={t('detail.consent.example')}
               onChange={(e) => draft.setValue({ ...draft.value, evidence: { ...draft.value.evidence, [key]: e.target.value } })}
             />
-          </div>
+          </td></tr>
         )}
-      </div>
+      </Fragment>
     );
   };
 
@@ -1425,17 +1427,23 @@ function PreferencesTab({ preferences, onSaved, customerId, businessId }: {
   if (!preferences) return <p style={styles.empty}>{t('detail.consent.loading')}</p>;
 
   return (
-    <div style={{ ...styles.tabContent, ...draftBox(draft.dirty) }}>
-      <UnsavedTag dirty={draft.dirty} />
-      <p style={styles.empty}>
-        {t('detail.consent.intro')}
-      </p>
-      {channelRow('email_marketing', t('detail.consent.emailMarketing'))}
-      {channelRow('sms_marketing', t('detail.consent.smsMarketing'))}
-      {channelRow('push_notifications', t('detail.consent.push'))}
-      {channelRow('booking_reminders', t('detail.consent.reminders'))}
-      {channelRow('transactional_emails', t('detail.consent.transactional'))}
+    <div className="consent-tab" style={styles.tabContent}>
+      <ConsentGrid customerId={customerId} businessId={businessId} onSaved={() => { void customersApi.getPreferences(customerId, businessId).then(onSaved).catch(() => undefined); }} />
 
+      <section className="consent-section" style={draftBox(draft.dirty)}>
+        <h3 style={styles.cardTitle}>{t('detail.consent.otherTitle')}<UnsavedTag dirty={draft.dirty} /></h3>
+        <p className="consent-hint">{t('detail.consent.otherHint')}</p>
+        <table className="consent-grid consent-grid-other">
+          <thead><tr><th scope="col">{t('detail.consent.otherMessage')}</th><th scope="col">{t('detail.consent.otherOn')}</th></tr></thead>
+          <tbody>
+            {channelRow('push_notifications', t('detail.consent.push'))}
+            {channelRow('booking_reminders', t('detail.consent.reminders'))}
+            {channelRow('transactional_emails', t('detail.consent.transactional'))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="consent-section">
       <h3 style={styles.cardTitle}>{t('detail.consent.history')}</h3>
       {history === null && <p style={styles.empty}>{t('profile.loading')}</p>}
       {history !== null && history.length === 0 && <p style={styles.empty}>{t('detail.consent.noHistory')}</p>}
@@ -1445,7 +1453,7 @@ function PreferencesTab({ preferences, onSaved, customerId, businessId }: {
             <li key={e.id} style={styles.consentHistoryRow}>
               <span>
                 <strong>{t('detail.consent.channel.' + e.channel, { defaultValue: e.channel })}</strong>{' '}
-                {e.category === 'reminders' ? t('detail.consent.cat.reminders') : e.category === 'transactional' ? t('detail.consent.cat.transactional') : t('detail.consent.cat.marketing')}: {e.new_state ? t('detail.consent.given') : t('detail.consent.withdrawn')}
+                {e.category === 'reminders' ? t('detail.consent.cat.reminders') : e.category === 'transactional' ? t('detail.consent.cat.transactional') : e.category === 'service' ? t('detail.consent.cat.service') : t('detail.consent.cat.marketing')}: {e.new_state ? t('detail.consent.given') : t('detail.consent.withdrawn')}
                 {' · '}{t('detail.consent.method.' + e.method, { defaultValue: e.method })}{e.actor_name ? ` ${t('detail.consent.by', { name: e.actor_name })}` : ''}
                 {e.evidence ? ` · "${e.evidence}"` : ''}
               </span>
@@ -1454,7 +1462,89 @@ function PreferencesTab({ preferences, onSaved, customerId, businessId }: {
           ))}
         </ul>
       )}
+      </section>
     </div>
+  );
+}
+
+/**
+ * Offers and news, and service messages, channel by channel (Phase 43, design 5.1a and 5.3): what campaigns check.
+ * Offers need the person's own agreement (how it was given is asked), except letters, which are on until switched
+ * off; service messages are on until switched off. Each change is recorded in the consent history.
+ */
+const GRID_CHANNELS = ['email', 'sms', 'whatsapp', 'post'] as const;
+type GridKey = `${typeof GRID_CHANNELS[number]}:${'marketing' | 'service'}`;
+function ConsentGrid({ customerId, businessId, onSaved }: { customerId: string; businessId: string; onSaved: () => void }) {
+  const { t } = useTranslation('customers');
+  const [state, setState] = useState<customersApi.ConsentState[] | null>(null);
+  const valuesOf = (rows: customersApi.ConsentState[]) => Object.fromEntries(GRID_CHANNELS.flatMap((ch) => {
+    const r = rows.find((x) => x.channel === ch);
+    return [[`${ch}:marketing`, !!r?.marketing], [`${ch}:service`, r ? r.service !== false : true]];
+  })) as Record<GridKey, boolean>;
+  const asksEvidence = (key: GridKey) => key.endsWith(':marketing') && !key.startsWith('post:');
+  const draft = useDraft<{ values: Record<GridKey, boolean>; evidence: Partial<Record<GridKey, string>> }>('profile-consent-grid', t('detail.consent.gridTitle'),
+    { values: {} as Record<GridKey, boolean>, evidence: {} }, async (d) => {
+      const before = valuesOf(state ?? []);
+      let latest = state ?? [];
+      for (const key of Object.keys(d.values) as GridKey[]) {
+        if (d.values[key] === before[key]) continue;
+        const [channel, category] = key.split(':') as [string, 'marketing' | 'service'];
+        if (d.values[key] && asksEvidence(key) && !(d.evidence[key] || '').trim()) throw new Error(t('detail.consent.sayHow', { channel: t(`detail.consent.channel.${channel}`) }));
+        latest = await customersApi.setConsent(customerId, businessId, { channel, category, given: d.values[key], ...(d.values[key] && asksEvidence(key) ? { evidence: d.evidence[key]!.trim() } : {}) });
+      }
+      setState(latest);
+      onSaved();
+      return { values: valuesOf(latest), evidence: {} };
+    });
+  useEffect(() => {
+    customersApi.getConsent(customerId, businessId)
+      .then((rows) => { setState(rows); draft.load({ values: valuesOf(rows), evidence: {} }); })
+      .catch(() => setState([]));
+  }, [customerId, businessId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!state) return <p style={styles.empty}>{t('detail.consent.loading')}</p>;
+  const set = (key: GridKey, on: boolean) => draft.setValue({ ...draft.value, values: { ...draft.value.values, [key]: on } });
+  const asking = (Object.keys(draft.value.values) as GridKey[]).filter((k) => asksEvidence(k) && draft.value.values[k] && draft.changed((v) => v.values[k]));
+  return (
+    <section className="consent-section" style={draftBox(draft.dirty)}>
+      <h3 style={styles.cardTitle}>{t('detail.consent.gridTitle')}<UnsavedTag dirty={draft.dirty} /></h3>
+      <p className="consent-hint">{t('detail.consent.gridHint')}</p>
+      <table className="consent-grid">
+        <thead><tr>
+          <th scope="col">{t('detail.consent.gridChannel')}</th>
+          <th scope="col">{t('detail.consent.gridOffers')}</th>
+          <th scope="col">{t('detail.consent.gridService')}</th>
+        </tr></thead>
+        <tbody>
+          {GRID_CHANNELS.map((ch) => (
+            <tr key={ch}>
+              <th scope="row">{t(`detail.consent.channel.${ch}`)}</th>
+              {(['marketing', 'service'] as const).map((cat) => {
+                const key = `${ch}:${cat}` as GridKey;
+                const label = t('detail.consent.gridCell', { channel: t(`detail.consent.channel.${ch}`), kind: t(cat === 'marketing' ? 'detail.consent.gridOffers' : 'detail.consent.gridService') });
+                return (
+                  <td key={cat}>
+                    <input type="checkbox" aria-label={label} checked={!!draft.value.values[key]} onChange={(e) => set(key, e.target.checked)}
+                      style={{ ...styles.checkbox, ...checkMark(draft.changed((v) => v.values[key])) }} />
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {asking.map((key) => {
+        const channel = key.split(':')[0];
+        return (
+          <div key={key} style={styles.consentEvidence}>
+            <label htmlFor={`consent-evidence-${key}`} style={styles.fieldLabel}>{t('detail.consent.howGivenFor', { channel: t(`detail.consent.channel.${channel}`) })}</label>
+            <input id={`consent-evidence-${key}`} style={{ ...styles.fieldInput, ...fieldMark(true) }} value={draft.value.evidence[key] || ''}
+              placeholder={t('detail.consent.example')}
+              onChange={(e) => draft.setValue({ ...draft.value, evidence: { ...draft.value.evidence, [key]: e.target.value } })} />
+          </div>
+        );
+      })}
+    </section>
   );
 }
 

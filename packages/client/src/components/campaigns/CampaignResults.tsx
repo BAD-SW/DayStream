@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '../../design-system/components/actions/Button';
 import { Modal } from '../../design-system/components/feedback/Modal';
+import { showMessage } from '../../design-system/components/feedback/dialogs';
 import { formatDateTime } from '../../utils/format';
 import * as api from '../../api/campaigns';
 import type { Campaign, CampaignRun, CampaignResults as Totals, ResultKind, ResultPerson } from '../../api/campaigns';
@@ -62,7 +63,7 @@ export function CampaignResults({ businessId, campaign }: { businessId: string; 
         <span className="cte-label">{t('when.runs')}</span>
         {runs.length === 0 ? <span className="cte-muted">{t('when.noRuns')}</span> : (
           <>
-            <RunsTable runs={runs} />
+            <RunsTable runs={runs} businessId={businessId} campaignId={campaign.id} onChange={load} />
             {runsTotal > runs.length && <Button size="sm" variant="ghost" onClick={() => setAllRuns(true)}>{t('when.viewAll', { count: runsTotal })}</Button>}
           </>
         )}
@@ -74,23 +75,64 @@ export function CampaignResults({ businessId, campaign }: { businessId: string; 
   );
 }
 
-function RunsTable({ runs }: { runs: CampaignRun[] }) {
+function RunsTable({ runs, businessId, campaignId, onChange }: { runs: CampaignRun[]; businessId: string; campaignId: string; onChange: () => void }) {
   const { t } = useTranslation('campaigns');
+  const anyLetters = runs.some((r) => r.letters > 0);
   return (
     <table className="cmp-table">
       <thead><tr>
         <th scope="col">{t('when.col.started')}</th><th scope="col">{t('when.col.status')}</th><th scope="col">{t('when.col.matched')}</th>
         <th scope="col">{t('when.col.sent')}</th><th scope="col">{t('when.col.failed')}</th><th scope="col">{t('when.col.skipped')}</th><th scope="col">{t('when.col.waiting')}</th>
+        {anyLetters && <th scope="col">{t('letters.col')}</th>}
       </tr></thead>
       <tbody>
         {runs.map((r) => (
           <tr key={r.id}>
             <td>{formatDateTime(r.started_at)}</td><td>{t(`when.runStatus.${r.status}`)}</td><td>{r.matched}</td>
             <td>{r.sent}</td><td>{r.failed + r.bounced}</td><td>{r.skipped}</td><td>{r.pending}</td>
+            {anyLetters && <td>{r.letters > 0 && <Letters run={r} businessId={businessId} campaignId={campaignId} onChange={onChange} />}</td>}
           </tr>
         ))}
       </tbody>
     </table>
+  );
+}
+
+/** A send's letters (part 7c): the PDF on either paper, the list, and Mark as posted. */
+function Letters({ run, businessId, campaignId, onChange }: { run: CampaignRun; businessId: string; campaignId: string; onChange: () => void }) {
+  const { t } = useTranslation('campaigns');
+  const [busy, setBusy] = useState(false);
+  const save = async (kind: 'pdf' | 'csv', size?: 'a4' | 'letter') => {
+    setBusy(true);
+    try {
+      const blob = await api.downloadLetters(businessId, campaignId, run.id, kind, size);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `letters-${run.id.slice(0, 8)}${size ? `-${size}` : ''}.${kind}`;
+      document.body.appendChild(a); a.click(); a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { void showMessage({ message: t('letters.downloadFailed'), tone: 'error' }); }
+    finally { setBusy(false); }
+  };
+  const posted = async (value: boolean) => {
+    setBusy(true);
+    try { await api.markPosted(businessId, campaignId, run.id, value); onChange(); }
+    catch { void showMessage({ message: t('letters.postedFailed'), tone: 'error' }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="cmp-letters">
+      <span className="cte-muted">{t('letters.count', { count: run.letters })}</span>
+      <div className="cte-row">
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => { void save('pdf'); }}>{t('letters.pdf')}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => { void save('pdf', 'a4'); }}>{t('letters.a4')}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => { void save('pdf', 'letter'); }}>{t('letters.letter')}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => { void save('csv'); }}>{t('letters.csv')}</Button>
+      </div>
+      {run.posted_at
+        ? <span className="cte-muted">{t('letters.postedOn', { when: formatDateTime(run.posted_at) })} <button type="button" className="lk2" disabled={busy} onClick={() => { void posted(false); }}>{t('letters.undoPosted')}</button></span>
+        : <Button size="sm" variant="ghost" disabled={busy} onClick={() => { void posted(true); }}>{t('letters.markPosted')}</Button>}
+    </div>
   );
 }
 
@@ -119,7 +161,7 @@ function AllRuns({ businessId, campaignId, onClose }: { businessId: string; camp
   return (
     <Modal open onClose={onClose} size="lg" title={t('when.allTitle')}>
       {!page ? <p className="cte-muted">{t('common:loading')}</p> : (
-        <div className="cte-stack"><RunsTable runs={page.rows} /><Pager offset={offset} total={page.total} onChange={setOffset} /></div>
+        <div className="cte-stack"><RunsTable runs={page.rows} businessId={businessId} campaignId={campaignId} onChange={() => setOffset((o) => o)} /><Pager offset={offset} total={page.total} onChange={setOffset} /></div>
       )}
     </Modal>
   );

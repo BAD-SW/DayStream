@@ -219,7 +219,9 @@ export function CampaignEditor() {
               ))}
             </div>
             {summary.rows.length === 0 ? <p className="cte-muted">{t('who.listEmpty')}</p> : (
-              <table className="cmp-table">
+              // A box of its own height that scrolls, so a long list does not stretch the page (owner, 10 Dec 2026).
+              <div className="cmp-scroll" tabIndex={0} role="region" aria-label={t(`who.list.${list}`, { count: summary.total_in_list })}>
+              <table className="cmp-table cmp-table-sticky">
                 <thead><tr><th scope="col">{t('who.col.name')}</th><th scope="col">{t('who.col.contact')}</th><th scope="col">{t('who.col.channel')}</th><th scope="col"><span className="cmp-sr">{t('who.col.actions')}</span></th></tr></thead>
                 <tbody>
                   {summary.rows.map((r) => (
@@ -238,6 +240,7 @@ export function CampaignEditor() {
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
             {summary.total_in_list > PAGE && (
               <div className="cte-row">
@@ -273,12 +276,6 @@ export function CampaignEditor() {
         </div>
       </section>
 
-      <CampaignWhen businessId={businessId} campaign={campaign} dirty={dirty} onChange={setCampaign} />
-
-      <CampaignWhat businessId={businessId} campaignId={id} templateId={form.template_id} about={form.about ?? ''} channels={form.channels} languages={languages}
-        dirty={dirty} onTemplate={(tid) => setForm({ ...form, template_id: tid })} onAbout={(a) => setForm({ ...form, about: a })}
-        onSavedDrafts={(tid) => { setCampaign((c) => (c ? { ...c, template_id: tid, about: form.about } : c)); setForm((f) => (f ? { ...f, template_id: tid } : f)); }} />
-
       {/* How */}
       <section className="cte-card" aria-labelledby="cmp-how">
         <h2 id="cmp-how" className="cte-card-title">{t('how.title')}</h2>
@@ -297,6 +294,12 @@ export function CampaignEditor() {
         </label>
         {form.channels.includes('post') && <p className="cte-muted">{t('how.postNote')}</p>}
       </section>
+
+      <CampaignWhat businessId={businessId} campaignId={id} templateId={form.template_id} about={form.about ?? ''} channels={form.channels} purpose={form.purpose} languages={languages}
+        dirty={dirty} onTemplate={(tid) => setForm({ ...form, template_id: tid })} onAbout={(a) => setForm({ ...form, about: a })}
+        onSavedDrafts={(tid) => { setCampaign((c) => (c ? { ...c, template_id: tid, about: form.about } : c)); setForm((f) => (f ? { ...f, template_id: tid } : f)); }} />
+
+      <CampaignWhen businessId={businessId} campaign={campaign} dirty={dirty} onChange={setCampaign} />
 
       <CampaignResults businessId={businessId} campaign={campaign} />
 

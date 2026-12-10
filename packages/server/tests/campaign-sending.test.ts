@@ -121,7 +121,7 @@ describe('Campaigns: email connection, sending and preferences (Phase 43, part 2
     expect(page.body.data).toMatchObject({ business_name: 'Campaign Send Biz', first_name: 'Clara' });
     expect(page.body.data.channels.find((c: any) => c.channel === 'email').subscribed).toBe(false);
     const on = await request('PUT', `/api/v1/public/campaign-preferences/${token}`, { email: true, whatsapp: true });
-    expect(on.body.data.channels.filter((c: any) => c.subscribed).map((c: any) => c.channel).sort()).toEqual(['email', 'whatsapp']);
+    expect(on.body.data.channels.filter((c: any) => c.subscribed).map((c: any) => c.channel).sort()).toEqual(['email', 'post', 'whatsapp']);
     // One click from the mail program stops email only.
     const off = await request('POST', `/api/v1/public/campaign-preferences/${token}/unsubscribe?channel=email`);
     expect(off.statusCode).toBe(200);

@@ -1,0 +1,14 @@
+﻿/* The customer's Consent tab (Phase 43): campaigns per channel, the other messages, and the history. */
+.consent-tab { display: grid; gap: var(--space-xl); max-width: 640px; }
+.consent-section { display: grid; gap: var(--space-sm); }
+.consent-section > h3 { display: flex; align-items: center; gap: var(--space-sm); margin: 0 !important; }
+.consent-hint { margin: 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); line-height: 1.5; text-align: left; }
+.consent-grid { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); color: var(--color-text); }
+.consent-grid th, .consent-grid td { padding: var(--space-sm); border-bottom: 1px solid var(--color-border); text-align: center; width: 30%; }
+.consent-grid th[scope='row'], .consent-grid thead th:first-child { text-align: left; font-weight: 500; width: 40%; }
+.consent-grid thead th { color: var(--color-text-secondary); font-weight: 600; font-size: var(--font-size-xs, var(--font-size-sm)); }
+.consent-grid-other th[scope='row'], .consent-grid-other thead th:first-child { width: 70%; }
+.consent-grid input[type='checkbox'] { vertical-align: middle; }
+.consent-evidence { text-align: left !important; padding: var(--space-sm) 0 var(--space-md) !important; }
+.consent-evidence label { display: block; margin-bottom: var(--space-xs); }
+.consent-evidence input { width: 100%; }
