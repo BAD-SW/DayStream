@@ -6,6 +6,7 @@ import { requirePermission } from '../auth/permissions';
 import { success, error } from '../utils/response';
 import * as templates from '../services/campaign-templates.service';
 import { CampaignTemplateError } from '../services/campaign-templates.service';
+import * as whatsappTemplates from '../services/campaign-whatsapp-templates.service';
 import { CampaignSendError } from '../services/campaign-send.service';
 import { msg } from '../i18n';
 
@@ -126,6 +127,22 @@ campaignTemplatesRouter.post('/:id/versions/email/:language/test', requirePermis
   } catch (err) { fail(res, err, 'Test campaign template'); }
 });
 
+/** Submit the saved WhatsApp version to Meta for approval, through the business's Twilio account (part 7b). */
+campaignTemplatesRouter.post('/:id/versions/whatsapp/:language/submit', requirePermission('campaigns:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = templateOf(req, res); if (!id) return;
+  const language = languageOf(req, res); if (!language) return;
+  try { success(res, await whatsappTemplates.submitVersion(businessId, id, language, req.body?.samples, actor(req))); }
+  catch (err) { fail(res, err, 'Submit WhatsApp template'); }
+});
+/** Check now: read the WhatsApp version's approval from Twilio. */
+campaignTemplatesRouter.post('/:id/versions/whatsapp/:language/check', requirePermission('campaigns:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const id = templateOf(req, res); if (!id) return;
+  const language = languageOf(req, res); if (!language) return;
+  try { success(res, await whatsappTemplates.checkVersion(businessId, id, language)); }
+  catch (err) { fail(res, err, 'Check WhatsApp template'); }
+});
 function uploaded(req: Request, res: Response): templates.UploadedFile | null {
   const f = (req as Request & { file?: Express.Multer.File }).file;
   if (!f) { error(res, msg('errors:campaignTemplates.fileRequired'), 'VALIDATION_ERROR', 400); return null; }

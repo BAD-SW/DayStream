@@ -12,7 +12,7 @@ import type { Campaign, CampaignRun, CampaignResults as Totals, ResultKind, Resu
  * tracking is left for later (owner, 8 Dec 2026).
  */
 const KINDS: ResultKind[] = ['matched', 'sent', 'delivered', 'failed', 'not_sent', 'unsubscribed', 'replies'];
-/** Delivered and Replies are known for SMS only (part 7a): shown once the campaign has used SMS. */
+/** Delivered and Replies are known for SMS and WhatsApp only (parts 7a and 7b): shown when the campaign uses either. */
 const SMS_ONLY: ResultKind[] = ['delivered', 'replies'];
 const LATEST = 5;
 const PAGE = 20;
@@ -45,7 +45,7 @@ export function CampaignResults({ businessId, campaign }: { businessId: string; 
       {!totals || totals.sends === 0 ? <p className="cte-muted">{t('when.noRuns')}</p> : (
         <>
           <div className="cmp-totals">
-            {KINDS.filter((k) => !SMS_ONLY.includes(k) || campaign.channels.includes('sms')).map((k) => (
+            {KINDS.filter((k) => !SMS_ONLY.includes(k) || campaign.channels.includes('sms') || campaign.channels.includes('whatsapp')).map((k) => (
               <button key={k} type="button" className="cmp-total" disabled={!totals[k]} onClick={() => setPeople(k)}
                 aria-label={t('results.open', { what: t(`results.kind.${k}`), count: totals[k] })}>
                 <span className="cmp-total-value">{totals[k]}</span>

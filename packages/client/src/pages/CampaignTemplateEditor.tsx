@@ -80,6 +80,7 @@ export function CampaignTemplateEditor() {
   const [testTo, setTestTo] = useState('');
   const [testing, setTesting] = useState(false);
   const [samples, setSamples] = useState<Record<string, string>>({});
+  const [approving, setApproving] = useState<'submit' | 'check' | null>(null);
 
   const bodyRef = useRef<RichTextEditorHandle>(null);
   const subjectRef = useRef<HTMLInputElement>(null);
@@ -193,6 +194,13 @@ export function CampaignTemplateEditor() {
   if (sms && sms.parts > CAMPAIGN_RULES.sms.maxParts) problems.push(t('rule.smsTooLong', { max: CAMPAIGN_RULES.sms.maxParts }));
   if (sms && sms.encoding === 'unicode') notes.push(t('editor.smsUnicode'));
   if (channel === 'whatsapp' && current.body.length > CAMPAIGN_RULES.whatsapp.bodyMax) problems.push(t('rule.whatsappTooLong', { max: CAMPAIGN_RULES.whatsapp.bodyMax }));
+  if (channel === 'whatsapp') {
+    // Meta's rules (checked again when submitting): the business's own details are written in, so only the others count.
+    const business = new Set(CAMPAIGN_PLACEHOLDERS.filter((p) => p.group === 'business').map((p) => p.token));
+    const text = current.body.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => (business.has(k) ? 'x' : m)).trim();
+    if (/^\{\{\s*\w+\s*\}\}/.test(text) || /\{\{\s*\w+\s*\}\}$/.test(text)) problems.push(t('rule.whatsappEdgePlaceholder'));
+    if (/\{\{\s*\w+\s*\}\}\s*\{\{\s*\w+\s*\}\}/.test(text)) problems.push(t('rule.whatsappAdjacentPlaceholders'));
+  }
   if (attachmentsBytes > CAMPAIGN_RULES.email.attachmentsMaxBytes) problems.push(t('rule.attachmentsTooLarge'));
   for (const m of `${current.subject} ${current.body}`.matchAll(/\{\{\s*(\w+)\s*\}\}/g)) {
     if (!CAMPAIGN_PLACEHOLDER_TOKENS.includes(m[1])) problems.push(t('rule.unknownPlaceholder', { token: m[1] }));
@@ -204,7 +212,8 @@ export function CampaignTemplateEditor() {
     try {
       await api.saveVersion(businessId, id, channel, language, {
         subject: channel === 'email' ? current.subject : null, body: current.body,
-        attachments: channel === 'email' || channel === 'whatsapp' ? current.attachments : [],
+        // WhatsApp is text only for now (owner, 10 Dec 2026).
+        attachments: channel === 'email' ? current.attachments : [],
       });
       const tpl = await api.getTemplate(businessId, id);
       setTemplate(tpl);
@@ -227,9 +236,18 @@ export function CampaignTemplateEditor() {
     setUploading(true);
     try {
       const a = await api.uploadAttachment(businessId, id, file);
-      setDraft({ attachments: channel === 'whatsapp' ? [a] : [...current.attachments, a] });
+      setDraft({ attachments: [...current.attachments, a] });
     } catch (err: unknown) { fail(err, t('editor.uploadFailed')); }
     finally { setUploading(false); }
+  };
+  // ── WhatsApp approval by Meta (part 7b) ──
+  const approval = async (kind: 'submit' | 'check') => {
+    setApproving(kind);
+    try {
+      if (kind === 'submit') await api.submitWhatsApp(businessId, id, language, samples); else await api.checkWhatsApp(businessId, id, language);
+      setTemplate(await api.getTemplate(businessId, id));
+    } catch (err: unknown) { fail(err, t('editor.whatsappApprovalFailed')); }
+    finally { setApproving(null); }
   };
   const sendTest = async () => {
     setTesting(true);
@@ -260,7 +278,8 @@ export function CampaignTemplateEditor() {
   if (!template || !details || !language) return <div className="cte"><p className="cte-muted">{t('common:loading')}</p></div>;
 
   const rich = channel === 'email' || channel === 'post';
-  const canAttach = channel === 'email' || channel === 'whatsapp';
+  const canAttach = channel === 'email';
+  const savedVersion = template.versions.find((v) => v.channel === channel && v.language === language);
   const tokensByGroup = (g: CampaignPlaceholderGroup) => CAMPAIGN_PLACEHOLDERS.filter((p) => p.group === g);
 
   return (
@@ -371,8 +390,8 @@ export function CampaignTemplateEditor() {
 
         {canAttach && (
           <div className="cte-field">
-            <span className="cte-label">{t(channel === 'whatsapp' ? 'editor.whatsappMedia' : 'editor.attachments')}</span>
-            <span className="cte-muted">{t(channel === 'whatsapp' ? 'editor.whatsappMediaHint' : 'editor.attachmentsHint')}</span>
+            <span className="cte-label">{t('editor.attachments')}</span>
+            <span className="cte-muted">{t('editor.attachmentsHint')}</span>
             {current.attachments.length > 0 && (
               <ul className="cte-files">
                 {current.attachments.map((a) => (
@@ -386,10 +405,10 @@ export function CampaignTemplateEditor() {
             )}
             {channel === 'email' && current.attachments.length > 0 && <span className="cte-muted">{t('editor.attachmentsTotal', { size: sizeText(attachmentsBytes) })}</span>}
             <div className="cte-row">
-              <Button size="sm" variant="secondary" loading={uploading} disabled={channel === 'whatsapp' && current.attachments.length >= 1}
+              <Button size="sm" variant="secondary" loading={uploading}
                 onClick={() => fileRef.current?.click()}>{t('editor.attach')}</Button>
             </div>
-            <input ref={fileRef} type="file" hidden accept={(channel === 'whatsapp' ? CAMPAIGN_RULES.whatsapp.mediaTypes : CAMPAIGN_RULES.email.attachmentTypes).join(',')}
+            <input ref={fileRef} type="file" hidden accept={CAMPAIGN_RULES.email.attachmentTypes.join(',')}
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void attach(f); }} />
           </div>
         )}
@@ -397,7 +416,19 @@ export function CampaignTemplateEditor() {
         {channel === 'whatsapp' && (
           <div className="cte-field">
             <span className="cte-label">{t('editor.whatsappApproval')}</span>
-            <span className="cte-muted">{t('editor.whatsappNotSubmitted')}</span>
+            <div className="cte-row">
+              <Badge variant={savedVersion?.approval_status === 'approved' ? 'success' : savedVersion?.approval_status === 'rejected' ? 'error' : savedVersion?.approval_status === 'pending' ? 'warning' : 'neutral'}>
+                {t(`editor.approval.${savedVersion?.approval_status ?? 'none'}`)}
+              </Badge>
+              {savedVersion && !versionDirty && savedVersion.approval_status !== 'approved' && savedVersion.approval_status !== 'pending' && (
+                <Button size="sm" variant="secondary" loading={approving === 'submit'} disabled={approving !== null || problems.length > 0} onClick={() => { void approval('submit'); }}>{t('editor.whatsappSubmit')}</Button>
+              )}
+              {savedVersion?.approval_status === 'pending' && !versionDirty && (
+                <Button size="sm" variant="ghost" loading={approving === 'check'} disabled={approving !== null} onClick={() => { void approval('check'); }}>{t('editor.whatsappCheck')}</Button>
+              )}
+            </div>
+            {savedVersion?.approval_status === 'rejected' && savedVersion.approval_reason && <span className="cte-error">{t('editor.whatsappRejectedReason', { reason: savedVersion.approval_reason })}</span>}
+            <span className="cte-muted">{!savedVersion || versionDirty ? t('editor.whatsappSaveFirst') : t(`editor.approvalHint.${savedVersion.approval_status ?? 'none'}`)}</span>
           </div>
         )}
 

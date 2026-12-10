@@ -3,7 +3,7 @@ import { adminPool } from '../db/pool';
 import { encrypt, decrypt } from '../utils/encryption';
 import { logAudit } from './audit.service';
 import { msg } from '../i18n';
-import { fetchAccount, sendSms } from './twilio-gateway';
+import { fetchAccount, sendSms, sendWhatsApp } from './twilio-gateway';
 
 /**
  * A business's messaging connections (Phase 43, part 2; design 5.2): on Settings > Integrations, beside its card
@@ -281,14 +281,104 @@ export async function campaignTexter(businessId: string): Promise<CampaignTexter
   };
 }
 
-/** The connection a Twilio webhook names: its business and the token its signature is checked with. */
-export async function webhookConnection(connectionId: string): Promise<{ id: string; tenant_id: string; business_id: string; auth_token: string } | null> {
-  const { rows } = await adminPool.query<Row & { tenant_id: string; business_id: string }>(
-    `SELECT id, tenant_id, business_id, provider, status, config_json, secrets_encrypted, last_tested_at, last_test_ok, last_test_error
-       FROM msg_provider_connections WHERE id = $1 AND channel = 'sms' AND provider = 'twilio'`, [connectionId]);
+/**
+ * The connection a Twilio webhook names: its business, its channel and the token its signature is checked with.
+ * WhatsApp uses the SMS connection's account, so its token is the SMS connection's.
+ */
+export async function webhookConnection(connectionId: string): Promise<{ id: string; tenant_id: string; business_id: string; channel: 'sms' | 'whatsapp'; auth_token: string } | null> {
+  const { rows } = await adminPool.query<Row & { tenant_id: string; business_id: string; channel: 'sms' | 'whatsapp' }>(
+    `SELECT id, tenant_id, business_id, channel, provider, status, config_json, secrets_encrypted, last_tested_at, last_test_ok, last_test_error
+       FROM msg_provider_connections WHERE id = $1 AND channel IN ('sms', 'whatsapp') AND provider = 'twilio'`, [connectionId]);
   const r = rows[0];
-  const token = r ? tokenOf(r) : null;
-  return r && token ? { id: r.id, tenant_id: r.tenant_id, business_id: r.business_id, auth_token: token } : null;
+  if (!r) return null;
+  const account = r.channel === 'sms' ? r : await row(r.business_id, 'sms');
+  const token = account && account.provider === 'twilio' ? tokenOf(account) : null;
+  return token ? { id: r.id, tenant_id: r.tenant_id, business_id: r.business_id, channel: r.channel, auth_token: token } : null;
+}
+
+// ── WhatsApp through Twilio (part 7b; design 5.2b) ──────────────────────────────────────────────────────
+
+export interface WhatsAppConnectionView {
+  channel: 'whatsapp';
+  provider: 'twilio';
+  status: 'active' | 'disabled';
+  /** The WhatsApp sender (E.164), e.g. Twilio's Sandbox number +14155238886. */
+  sender: string | null;
+  /** A template id (HX…) the test sends: on a trial, one of Twilio's examples. */
+  test_content_sid: string | null;
+  /** Whether the SMS connection (the Twilio account) is set. */
+  has_account: boolean;
+  account_type: string | null;
+  inbound_url: string | null;
+  last_tested_at: string | null;
+  last_test_ok: boolean | null;
+  last_test_error: string | null;
+}
+
+export interface WhatsAppConnectionInput { sender?: string; test_content_sid?: string }
+export const CONTENT_SID = /^HX[0-9a-f]{32}$/i;
+
+/** The business's Twilio account (from the SMS connection): its credentials and type. */
+export async function twilioAccount(businessId: string): Promise<{ accountSid: string; authToken: string; trial: boolean } | null> {
+  const r = await row(businessId, 'sms');
+  if (!r || r.status !== 'active' || r.provider !== 'twilio') return null;
+  const accountSid = str(r.config_json?.account_sid);
+  const authToken = tokenOf(r);
+  return accountSid && authToken ? { accountSid, authToken, trial: str(r.config_json?.account_type) === 'Trial' } : null;
+}
+
+export async function getWhatsAppConnection(businessId: string): Promise<WhatsAppConnectionView | null> {
+  const [r, sms] = await Promise.all([row(businessId, 'whatsapp'), row(businessId, 'sms')]);
+  if (!r) return null;
+  const c = r.config_json || {};
+  return {
+    channel: 'whatsapp', provider: 'twilio', status: r.status === 'disabled' ? 'disabled' : 'active',
+    sender: str(c.sender), test_content_sid: str(c.test_content_sid),
+    has_account: !!sms && sms.provider === 'twilio', account_type: sms ? str(sms.config_json?.account_type) : null,
+    inbound_url: twilioWebhookUrl(r.id, 'inbound'),
+    last_tested_at: r.last_tested_at ? r.last_tested_at.toISOString() : null, last_test_ok: r.last_test_ok, last_test_error: r.last_test_error,
+  };
+}
+
+/** Save the business's WhatsApp sender; the Twilio account is the SMS connection's. */
+export async function saveWhatsAppConnection(businessId: string, input: WhatsAppConnectionInput, actorUserId: string): Promise<WhatsAppConnectionView> {
+  const { rows: biz } = await adminPool.query('SELECT tenant_id FROM sys_businesses WHERE id = $1', [businessId]);
+  if (!biz[0]) throw new MessagingConnectionError(msg('errors:messaging.businessNotFound'), 404, 'NOT_FOUND');
+  if (!(await twilioAccount(businessId))) throw new MessagingConnectionError(msg('errors:messaging.whatsappNeedsSms'), 409, 'NO_ACCOUNT');
+  const sender = (str(input.sender) ?? '').replace(/^whatsapp:/i, '').replace(/[\s()-]/g, '');
+  if (!E164.test(sender)) throw new MessagingConnectionError(msg('errors:messaging.whatsappSenderInvalid'));
+  const testSid = str(input.test_content_sid);
+  if (testSid && !CONTENT_SID.test(testSid)) throw new MessagingConnectionError(msg('errors:messaging.contentSidInvalid'));
+  await adminPool.query(
+    `INSERT INTO msg_provider_connections (tenant_id, business_id, channel, provider, config_json, secrets_encrypted, status, updated_by)
+     VALUES ($1, $2, 'whatsapp', 'twilio', $3, NULL, 'active', $4)
+     ON CONFLICT (business_id, channel) DO UPDATE SET provider = EXCLUDED.provider, config_json = EXCLUDED.config_json,
+       secrets_encrypted = NULL, status = 'active', updated_by = EXCLUDED.updated_by, updated_at = NOW(),
+       last_tested_at = NULL, last_test_ok = NULL, last_test_error = NULL`,
+    [biz[0].tenant_id, businessId, JSON.stringify({ sender, test_content_sid: testSid }), actorUserId]);
+  await logAudit({ tenantId: biz[0].tenant_id, userId: actorUserId, action: 'messaging.connection_saved', resourceType: 'business', resourceId: businessId,
+    details: { channel: 'whatsapp', provider: 'twilio' } });
+  return (await getWhatsAppConnection(businessId))!;
+}
+
+/** How to send a business's campaign WhatsApp messages, or null when it has no active connection or account. */
+export interface CampaignWhatsApper {
+  connectionId: string;
+  trial: boolean;
+  send: (to: string, contentSid: string, variables: Record<string, string>) => Promise<{ sid: string; status: string }>;
+}
+
+export async function campaignWhatsApper(businessId: string): Promise<CampaignWhatsApper | null> {
+  const r = await row(businessId, 'whatsapp');
+  if (!r || r.status !== 'active' || r.provider !== 'twilio') return null;
+  const sender = str(r.config_json?.sender);
+  const account = await twilioAccount(businessId);
+  if (!sender || !account) return null;
+  const creds = { accountSid: account.accountSid, authToken: account.authToken };
+  return {
+    connectionId: r.id, trial: account.trial,
+    send: (to, contentSid, variables) => sendWhatsApp(creds, { to, sender, contentSid, variables, statusCallback: twilioWebhookUrl(r.id, 'status') }),
+  };
 }
 
 /** Record the outcome of a connection test. */

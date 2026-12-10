@@ -72,7 +72,8 @@ export interface ScheduleInput {
   kind?: unknown; now?: unknown; send_at?: unknown;
   starts_at?: unknown; every_value?: unknown; every_unit?: unknown; ends_at?: unknown; resend_to_previous?: unknown;
 }
-export interface Readiness { reason: 'not_saved' | 'no_template' | 'missing_version'; channel?: string; language?: string }
+/** not_approved: the WhatsApp version is written but not approved by Meta yet (part 7b). */
+export interface Readiness { reason: 'not_saved' | 'no_template' | 'missing_version' | 'not_approved'; channel?: string; language?: string }
 
 async function businessOf(businessId: string): Promise<{ tenant_id: string; timezone: string; default_language: string }> {
   const { rows } = await adminPool.query<{ tenant_id: string; timezone: string | null; default_language: string | null }>(
@@ -87,12 +88,16 @@ export async function readiness(businessId: string, campaign: Campaign): Promise
   const out: Readiness[] = [];
   if (!campaign.has_query) out.push({ reason: 'not_saved' });
   if (!campaign.template_id) { out.push({ reason: 'no_template' }); return out; }
-  const { rows } = await adminPool.query<{ channel: string }>(
-    `SELECT v.channel FROM cmp_template_versions v JOIN cmp_templates t ON t.id = v.template_id
+  const { rows } = await adminPool.query<{ channel: string; approval_status: string | null }>(
+    `SELECT v.channel, v.approval_status FROM cmp_template_versions v JOIN cmp_templates t ON t.id = v.template_id
       WHERE v.template_id = $1 AND v.business_id = $2 AND t.status = 'active' AND v.language = $3 AND COALESCE(trim(v.body), '') <> ''`,
     [campaign.template_id, businessId, biz.default_language]);
-  const have = new Set(rows.map((r) => r.channel));
-  for (const c of campaign.channels) if (!have.has(c)) out.push({ reason: 'missing_version', channel: c, language: biz.default_language });
+  const have = new Map(rows.map((r) => [r.channel, r.approval_status]));
+  for (const c of campaign.channels) {
+    if (!have.has(c)) out.push({ reason: 'missing_version', channel: c, language: biz.default_language });
+    // WhatsApp is sent only from a template Meta has approved (design 5.2b).
+    else if (c === 'whatsapp' && have.get(c) !== 'approved') out.push({ reason: 'not_approved', channel: c, language: biz.default_language });
+  }
   return out;
 }
 

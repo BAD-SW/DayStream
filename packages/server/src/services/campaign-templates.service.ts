@@ -25,6 +25,8 @@ export interface Attachment { id: string; path: string; filename: string; size: 
 export interface TemplateVersion {
   id: string; channel: CampaignChannel; language: string; subject: string | null; body: string;
   attachments: Attachment[]; approval_status: string | null; updated_at: string;
+  /** WhatsApp (part 7b): Meta's reason for a rejection, and when it was submitted. */
+  approval_reason: string | null; approval_submitted_at: string | null;
 }
 export interface CampaignTemplate {
   id: string; name: string; description: string | null; status: 'active' | 'archived';
@@ -84,7 +86,7 @@ export async function getTemplate(businessId: string, id: string): Promise<Campa
        FROM cmp_templates WHERE id = $1 AND business_id = $2`, [id, businessId]);
   if (!rows[0]) throw notFound();
   const { rows: versions } = await adminPool.query<TemplateVersion>(
-    `SELECT id, channel, language, subject, body, attachments, approval_status, updated_at
+    `SELECT id, channel, language, subject, body, attachments, approval_status, approval_reason, approval_submitted_at, updated_at
        FROM cmp_template_versions WHERE template_id = $1 AND business_id = $2 ORDER BY channel, language`, [id, businessId]);
   return { ...rows[0], versions };
 }
@@ -191,8 +193,14 @@ export async function saveVersion(businessId: string, templateId: string, channe
     `INSERT INTO cmp_template_versions (tenant_id, business_id, template_id, channel, language, subject, body, attachments, updated_by)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
      ON CONFLICT (template_id, channel, language) DO UPDATE
-        SET subject = EXCLUDED.subject, body = EXCLUDED.body, attachments = EXCLUDED.attachments, updated_by = EXCLUDED.updated_by, updated_at = NOW()
-     RETURNING id, channel, language, subject, body, attachments, approval_status, updated_at`,
+        SET subject = EXCLUDED.subject, body = EXCLUDED.body, attachments = EXCLUDED.attachments, updated_by = EXCLUDED.updated_by, updated_at = NOW(),
+            -- A WhatsApp text changed after submitting needs a new approval (owner, 10 Dec 2026).
+            provider_template_id = CASE WHEN cmp_template_versions.body IS DISTINCT FROM EXCLUDED.body THEN NULL ELSE cmp_template_versions.provider_template_id END,
+            provider_variables = CASE WHEN cmp_template_versions.body IS DISTINCT FROM EXCLUDED.body THEN NULL ELSE cmp_template_versions.provider_variables END,
+            approval_status = CASE WHEN cmp_template_versions.body IS DISTINCT FROM EXCLUDED.body THEN NULL ELSE cmp_template_versions.approval_status END,
+            approval_reason = CASE WHEN cmp_template_versions.body IS DISTINCT FROM EXCLUDED.body THEN NULL ELSE cmp_template_versions.approval_reason END,
+            approval_submitted_at = CASE WHEN cmp_template_versions.body IS DISTINCT FROM EXCLUDED.body THEN NULL ELSE cmp_template_versions.approval_submitted_at END
+     RETURNING id, channel, language, subject, body, attachments, approval_status, approval_reason, approval_submitted_at, updated_at`,
     [biz.tenant_id, businessId, templateId, channel, language, subject, body, JSON.stringify(attachments), actorId]);
   await adminPool.query('UPDATE cmp_templates SET updated_at = NOW(), updated_by = $2 WHERE id = $1', [templateId, actorId]);
   return rows[0];

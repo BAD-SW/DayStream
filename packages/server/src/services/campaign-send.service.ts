@@ -1,5 +1,5 @@
 import { adminPool } from '../db/pool';
-import { campaignMailer, campaignTexter, E164 } from './messaging-connections.service';
+import { campaignMailer, campaignTexter, campaignWhatsApper, E164 } from './messaging-connections.service';
 import { TwilioError } from './twilio-gateway';
 import { setConsent } from './consent.service';
 import { preferenceUrl, oneClickUrl } from './campaign-preferences.service';
@@ -92,6 +92,64 @@ export async function sendCampaignSms(d: SmsDelivery): Promise<{ id: string; sta
     if (d.customerId && !d.isTest && code !== null && TWILIO_BAD_NUMBER.has(code)) {
       await adminPool.query(`UPDATE cus_customers SET phone_deliverability = 'invalid', updated_at = NOW() WHERE id = $1 AND business_id = $2`, [d.customerId, d.businessId]);
     }
+    const text = (err as Error)?.message || String(err);
+    return failed(code !== null ? `Twilio ${code}: ${text}` : text);
+  }
+}
+
+export interface WhatsAppDelivery {
+  businessId: string;
+  to: string;
+  /** The approved template (HX…) and its numbered variables filled for this customer. */
+  contentSid: string;
+  variables: Record<string, string>;
+  customerId?: string | null;
+  language?: string | null;
+  campaignId?: string | null;
+  runId?: string | null;
+  isTest?: boolean;
+  deliveryId?: string;
+}
+
+/** Twilio: the number is not an active WhatsApp user (https://www.twilio.com/docs/api/errors/63003, 63024). */
+const WA_NOT_ON_WHATSAPP = new Set([63003, 63024]);
+/** Twilio: Meta chose not to deliver this marketing message (63049; all marketing to +1 numbers since April 2025). */
+const WA_META_NOT_DELIVERED = 63049;
+/** Meta has blocked WhatsApp marketing templates to US numbers since 1 April 2025 (Twilio changelog). */
+export const whatsappMarketingBlocked = (phone: string) => phone.startsWith('+1');
+
+/** Send one campaign WhatsApp message (an approved template) through the business's Twilio account (part 7b; design 5.2b). */
+export async function sendCampaignWhatsApp(d: WhatsAppDelivery): Promise<{ id: string; status: 'sent' | 'failed'; error: string | null }> {
+  const { rows: biz } = await adminPool.query('SELECT tenant_id, default_language FROM sys_businesses WHERE id = $1', [d.businessId]);
+  if (!biz[0]) throw new CampaignSendError(msg('errors:messaging.businessNotFound'), 404, 'NOT_FOUND');
+  const sender = await campaignWhatsApper(d.businessId);
+  if (!sender) throw new CampaignSendError(msg('errors:messaging.noWhatsAppConnection'), 409, 'NO_CONNECTION');
+  const language = d.language || biz[0].default_language || null;
+  let id = d.deliveryId ?? '';
+  if (id) {
+    await adminPool.query(`UPDATE cmp_deliveries SET language = $2, address = $3 WHERE id = $1`, [id, language, d.to]);
+  } else {
+    const { rows } = await adminPool.query<{ id: string }>(
+      `INSERT INTO cmp_deliveries (tenant_id, business_id, run_id, campaign_id, customer_id, channel, language, address, is_test, status)
+       VALUES ($1, $2, $3, $4, $5, 'whatsapp', $6, $7, $8, 'pending') RETURNING id`,
+      [biz[0].tenant_id, d.businessId, d.runId ?? null, d.campaignId ?? null, d.customerId ?? null, language, d.to, d.isTest === true]);
+    id = rows[0].id;
+  }
+  const failed = async (error: string) => {
+    await adminPool.query(`UPDATE cmp_deliveries SET status = 'failed', error = $2 WHERE id = $1`, [id, error.slice(0, 1000)]);
+    return { id, status: 'failed' as const, error };
+  };
+  if (!E164.test(d.to)) return failed('invalid_phone');
+  // A trial account can only send Twilio's own example templates (design 5.2b): a campaign message would be refused.
+  if (sender.trial && !d.isTest) return failed('twilio_trial');
+  try {
+    const out = await sender.send(d.to, d.contentSid, d.variables);
+    await adminPool.query(`UPDATE cmp_deliveries SET status = 'sent', sent_at = NOW(), provider_message_id = $2 WHERE id = $1`, [id, out.sid]);
+    return { id, status: 'sent', error: null };
+  } catch (err) {
+    const code = err instanceof TwilioError ? err.code : null;
+    if (code !== null && WA_NOT_ON_WHATSAPP.has(code)) return failed('not_on_whatsapp');
+    if (code === WA_META_NOT_DELIVERED) return failed('meta_not_delivered');
     const text = (err as Error)?.message || String(err);
     return failed(code !== null ? `Twilio ${code}: ${text}` : text);
   }

@@ -77,6 +77,35 @@ export async function testSmsConnection(businessId: string, to: string): Promise
   const res = await apiClient.post('/v1/messaging-providers/sms/test', { to }, { params: { business_id: businessId } }); return res.data.data;
 }
 
+// ── WhatsApp through Twilio (part 7b): the SMS connection's account ──────────
+
+export interface WhatsAppConnection {
+  channel: 'whatsapp';
+  provider: 'twilio';
+  status: 'active' | 'disabled';
+  sender: string | null;
+  test_content_sid: string | null;
+  has_account: boolean;
+  account_type: string | null;
+  inbound_url: string | null;
+  last_tested_at: string | null;
+  last_test_ok: boolean | null;
+  last_test_error: string | null;
+}
+
+export async function getWhatsAppConnection(businessId: string): Promise<{ connection: WhatsAppConnection | null; has_account: boolean }> {
+  const res = await apiClient.get('/v1/messaging-providers/whatsapp', { params: { business_id: businessId } }); return res.data.data;
+}
+export async function saveWhatsAppConnection(businessId: string, input: { sender: string; test_content_sid?: string }): Promise<WhatsAppConnection> {
+  const res = await apiClient.put('/v1/messaging-providers/whatsapp', input, { params: { business_id: businessId } }); return res.data.data;
+}
+export async function removeWhatsAppConnection(businessId: string): Promise<void> {
+  await apiClient.delete('/v1/messaging-providers/whatsapp', { params: { business_id: businessId } });
+}
+export async function testWhatsAppConnection(businessId: string, to: string): Promise<void> {
+  await apiClient.post('/v1/messaging-providers/whatsapp/test', { to }, { params: { business_id: businessId } });
+}
+
 // ── The customer's public preference page (no sign-in) ──────────────────────
 
 export interface PreferencePage {

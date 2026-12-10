@@ -16,7 +16,7 @@ export interface Campaign {
   created_at: string; updated_at: string; members: CampaignMember[];
 }
 export type EveryUnit = 'minutes' | 'hours' | 'days' | 'weeks' | 'months';
-export interface Readiness { reason: 'not_saved' | 'no_template' | 'missing_version'; channel?: string; language?: string }
+export interface Readiness { reason: 'not_saved' | 'no_template' | 'missing_version' | 'not_approved'; channel?: string; language?: string }
 export interface CampaignRun { id: string; started_at: string; finished_at: string | null; status: 'running' | 'finished' | 'failed'; matched: number; sent: number; failed: number; bounced: number; skipped: number; pending: number }
 export type ScheduleInput =
   | { kind: 'fixed'; now?: boolean; send_at?: string }

@@ -6,7 +6,7 @@ import { publicFormLimiter } from '../middleware/rate-limit';
 import { success, error } from '../utils/response';
 import * as connections from '../services/messaging-connections.service';
 import { MessagingConnectionError } from '../services/messaging-connections.service';
-import { sendCampaignEmail, sendCampaignSms, CampaignSendError } from '../services/campaign-send.service';
+import { sendCampaignEmail, sendCampaignSms, sendCampaignWhatsApp, CampaignSendError } from '../services/campaign-send.service';
 import { validSignature } from '../services/twilio-gateway';
 import * as twilioWebhooks from '../services/twilio-webhooks.service';
 import * as preferences from '../services/campaign-preferences.service';
@@ -116,6 +116,46 @@ messagingRouter.post('/sms/test', requirePermission('settings:*'), async (req: R
   } catch (err) { fail(res, err, 'Failed to send the test'); }
 });
 
+// ── WhatsApp through Twilio (part 7b; design 5.2b): the SMS connection's account, a WhatsApp sender ──
+
+messagingRouter.get('/whatsapp', requirePermission('settings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try { success(res, { connection: await connections.getWhatsAppConnection(businessId), has_account: !!(await connections.twilioAccount(businessId)) }); }
+  catch (err) { fail(res, err, 'Failed to load the WhatsApp connection'); }
+});
+
+messagingRouter.put('/whatsapp', requirePermission('settings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const body = req.body ?? {};
+  const text = (v: unknown) => (typeof v === 'string' ? v : undefined);
+  try {
+    success(res, await connections.saveWhatsAppConnection(businessId,
+      { sender: text(body.sender), test_content_sid: text(body.test_content_sid) }, (req as AuthenticatedRequest).user.sub));
+  } catch (err) { fail(res, err, 'Failed to save the WhatsApp connection'); }
+});
+
+messagingRouter.delete('/whatsapp', requirePermission('settings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  try { await connections.removeConnection(businessId, 'whatsapp', (req as AuthenticatedRequest).user.sub, byPlatform(req)); success(res, { removed: true }); }
+  catch (err) { fail(res, err, 'Failed to remove the WhatsApp connection'); }
+});
+
+/** Send the test template (on a trial, one of Twilio's examples) to a number the business gives. */
+messagingRouter.post('/whatsapp/test', requirePermission('settings:*'), async (req: Request, res: Response) => {
+  const businessId = businessOf(req, res); if (!businessId) return;
+  const to = typeof req.body?.to === 'string' ? req.body.to.replace(/^whatsapp:/i, '').replace(/[\s()-]/g, '') : '';
+  if (!connections.E164.test(to)) { error(res, msg('errors:messaging.testNumberRequired'), 'VALIDATION_ERROR', 400); return; }
+  try {
+    const conn = await connections.getWhatsAppConnection(businessId);
+    if (!conn) { error(res, msg('errors:messaging.noWhatsAppConnection'), 'NO_CONNECTION', 409); return; }
+    if (!conn.test_content_sid) { error(res, msg('errors:messaging.contentSidRequired'), 'VALIDATION_ERROR', 400); return; }
+    const out = await sendCampaignWhatsApp({ businessId, to, isTest: true, contentSid: conn.test_content_sid, variables: {} });
+    await connections.recordTest(businessId, 'whatsapp', out.status === 'sent', out.error);
+    if (out.status !== 'sent') { error(res, msg('errors:messaging.testFailed', { error: out.error ?? '' }), 'SEND_FAILED', 502); return; }
+    success(res, { sent: true });
+  } catch (err) { fail(res, err, 'Failed to send the test'); }
+});
+
 /**
  * Twilio's calls (public; no sign-in): each must carry Twilio's signature over the exact address it called, made with
  * the connection's Auth Token; anything else is refused.
@@ -130,7 +170,7 @@ function calledUrl(req: Request): string {
   return `${proto}://${req.get('x-forwarded-host') || req.get('host')}${req.originalUrl}`;
 }
 
-async function signed(req: Request, res: Response): Promise<{ id: string; tenant_id: string; business_id: string } | null> {
+async function signed(req: Request, res: Response): Promise<twilioWebhooks.WebhookConnection | null> {
   const id = req.params.connectionId;
   const conn = UUID.test(id) ? await connections.webhookConnection(id) : null;
   const params: Record<string, string> = {};

@@ -35,6 +35,7 @@ import { OwnModulesPanel } from '../components/modules/ModulesUI';
 import { useModules } from '../context/ModulesContext';
 import { EmailConnectionSettings } from '../components/messaging/EmailConnectionSettings';
 import { SmsConnectionSettings } from '../components/messaging/SmsConnectionSettings';
+import { WhatsAppConnectionSettings } from '../components/messaging/WhatsAppConnectionSettings';
 import { CampaignSendingProcess } from '../components/campaigns/CampaignSendingProcess';
 
 type SettingsTab = 'system' | 'lifecycle' | 'leads' | 'inbox' | 'people-lists' | 'processes' | 'kiosk' | 'notifications' | 'payment-methods' | 'integrations' | 'booking-widget' | 'appearance' | 'features';
@@ -1431,6 +1432,8 @@ function IntegrationsSettings() {
       {businessId && <EmailConnectionSettings businessId={businessId} />}
       {/* The Twilio account campaign texts are sent through (Phase 43 part 7a). */}
       {businessId && <SmsConnectionSettings businessId={businessId} />}
+      {/* The WhatsApp sender campaign messages are sent from, on the same Twilio account (part 7b). */}
+      {businessId && <WhatsAppConnectionSettings businessId={businessId} />}
     </div>
   );
 }

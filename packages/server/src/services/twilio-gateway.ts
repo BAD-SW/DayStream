@@ -47,6 +47,69 @@ export async function sendSms(creds: TwilioCredentials, input: TwilioSendInput):
   } catch (err) { throw asTwilioError(err); }
 }
 
+// ── WhatsApp (part 7b; design 5.2b) ──────────────────────────────────────────────────────────────────────
+
+export interface TwilioWhatsAppInput {
+  /** E.164; the whatsapp: prefix is added here. */
+  to: string;
+  sender: string;
+  /** An approved template (HX…). */
+  contentSid: string;
+  /** The values of its numbered variables ({"1": "Ana"}). */
+  variables?: Record<string, string>;
+  statusCallback?: string | null;
+}
+
+const wa = (n: string) => (n.startsWith('whatsapp:') ? n : `whatsapp:${n}`);
+
+/** Send one WhatsApp template message. */
+export async function sendWhatsApp(creds: TwilioCredentials, input: TwilioWhatsAppInput): Promise<{ sid: string; status: string }> {
+  try {
+    const m = await twilio(creds.accountSid, creds.authToken).messages.create({
+      to: wa(input.to), from: wa(input.sender), contentSid: input.contentSid,
+      ...(input.variables && Object.keys(input.variables).length ? { contentVariables: JSON.stringify(input.variables) } : {}),
+      ...(input.statusCallback ? { statusCallback: input.statusCallback } : {}),
+    });
+    return { sid: m.sid, status: m.status };
+  } catch (err) { throw asTwilioError(err); }
+}
+
+export interface WhatsAppTemplateInput {
+  /** DayStream's name for it (not shown to customers). */
+  friendlyName: string;
+  /** Meta's template name: lower case, digits and underscores. */
+  name: string;
+  language: string;
+  /** The text with numbered variables ({{1}}). */
+  body: string;
+  /** An example value for each variable, which Meta reviews. */
+  examples: Record<string, string>;
+}
+
+type ContentClient = ReturnType<typeof twilio>['content']['v1'];
+
+/** Create the content and submit it to WhatsApp for approval as a marketing template. Returns the content id (HX…). */
+export async function submitWhatsAppTemplate(creds: TwilioCredentials, t: WhatsAppTemplateInput): Promise<{ sid: string; status: string }> {
+  try {
+    const content: ContentClient = twilio(creds.accountSid, creds.authToken).content.v1;
+    // The package sends this body as it is, so it is written in the API's own field names.
+    const request = { friendly_name: t.friendlyName, language: t.language, variables: t.examples, types: { 'twilio/text': { body: t.body } } };
+    const created = await content.contents.create(request as unknown as Parameters<ContentClient['contents']['create']>[0]);
+    const approval = await content.contents(created.sid).approvalCreate.create({ name: t.name, category: 'MARKETING' } as Parameters<ReturnType<ContentClient['contents']>['approvalCreate']['create']>[0]);
+    return { sid: created.sid, status: String(approval.status || 'received').toLowerCase() };
+  } catch (err) { throw asTwilioError(err); }
+}
+
+/** WhatsApp's decision on a submitted template: its status (received, pending, approved, rejected, …) and the reason. */
+export async function fetchWhatsAppApproval(creds: TwilioCredentials, contentSid: string): Promise<{ status: string; reason: string | null }> {
+  try {
+    const out = await twilio(creds.accountSid, creds.authToken).content.v1.contents(contentSid).approvalFetch().fetch();
+    const w = (out.whatsapp ?? {}) as Record<string, unknown>;
+    const reason = typeof w.rejection_reason === 'string' && w.rejection_reason ? w.rejection_reason : null;
+    return { status: String(w.status ?? 'unsubmitted').toLowerCase(), reason };
+  } catch (err) { throw asTwilioError(err); }
+}
+
 /** Whether a webhook request really comes from Twilio: its signature over the exact address and the form fields. */
 export function validSignature(authToken: string, signature: string, url: string, params: Record<string, string>): boolean {
   if (!signature) return false;

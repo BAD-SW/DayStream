@@ -5,7 +5,8 @@ import { adminPool } from '../db/pool';
 import { logger } from '../middleware/logger';
 import { recipients } from './campaign-audience.service';
 import type { AudienceQuery } from './campaign-audience.service';
-import { campaignMailer, campaignTexter, E164 } from './messaging-connections.service';
+import { campaignMailer, campaignTexter, campaignWhatsApper, E164 } from './messaging-connections.service';
+import { checkPendingApprovals } from './campaign-whatsapp-templates.service';
 import { canContact } from './contactability.service';
 import { isModuleInUse, moduleChecksOn } from './modules.service';
 import { sendingEnabled, nextOccurrence, readiness } from './campaign-schedule.service';
@@ -14,7 +15,7 @@ import { msg } from '../i18n';
 import type { EveryUnit } from './campaign-schedule.service';
 import { businessTokens, cleanBody, cleanText, fillHtml, fillText, renderSms, resolveBranding } from './campaign-render.service';
 import type { Branding, Tokens } from './campaign-render.service';
-import { sendCampaignEmail, sendCampaignSms } from './campaign-send.service';
+import { sendCampaignEmail, sendCampaignSms, sendCampaignWhatsApp, whatsappMarketingBlocked } from './campaign-send.service';
 import { storage } from './storage.service';
 
 /**
@@ -27,9 +28,11 @@ import { storage } from './storage.service';
 export const PACE_PER_MINUTE = 100;
 /** SMS: one a second per business, a US long code's usual rate (design 5.2a). */
 export const SMS_PACE_PER_MINUTE = 60;
+/** WhatsApp: the same as SMS (Twilio queues beyond what a sender may send). */
+export const WHATSAPP_PACE_PER_MINUTE = 60;
 const TIME_BUDGET_MS = 40_000;
-/** Channels that can be sent today (WhatsApp and post come with parts 7b and 7c). */
-const SENDABLE: readonly CampaignChannel[] = ['email', 'sms'];
+/** Channels that can be sent today (post comes with part 7c). */
+const SENDABLE: readonly CampaignChannel[] = ['email', 'sms', 'whatsapp'];
 
 /** Campaigns in use for the business (module checks are off in tests, as for requests). */
 const campaignsOn = async (businessId: string) => !moduleChecksOn() || isModuleInUse(businessId, 'module.campaigns');
@@ -65,6 +68,7 @@ async function prepareRun(client: PoolClient, c: DueCampaign, recurring: boolean
   const connected = new Set<CampaignChannel>();
   if (await campaignMailer(c.business_id)) connected.add('email');
   if (await campaignTexter(c.business_id)) connected.add('sms');
+  if (await campaignWhatsApper(c.business_id)) connected.add('whatsapp');
   if (people.length) {
     await client.query(
       `INSERT INTO cmp_deliveries (tenant_id, business_id, run_id, campaign_id, customer_id, channel, status, error)
@@ -131,7 +135,11 @@ async function startDue(now: Date, summary: RunsSummary): Promise<void> {
 // ── 2. Send, within each business's pace ─────────────────────────────────────────────────────────────────
 
 interface Pending { id: string; run_id: string; campaign_id: string; business_id: string; customer_id: string; channel: CampaignChannel }
-interface VersionRow { channel: string; language: string; subject: string | null; body: string; attachments: Array<{ path: string; filename: string; content_type: string }> }
+interface VersionRow {
+  channel: string; language: string; subject: string | null; body: string; attachments: Array<{ path: string; filename: string; content_type: string }>;
+  /** WhatsApp (part 7b): the approved template and the placeholders its numbered variables stand for. */
+  approval_status: string | null; provider_template_id: string | null; provider_variables: string[] | null;
+}
 interface CampaignInfo {
   template_id: string | null; status: string; criteria: Criterion[]; branding: Branding; versions: VersionRow[];
   defaultLanguage: string; timezone: string; files: Map<string, Buffer | null>;
@@ -146,7 +154,7 @@ async function campaignInfo(campaignId: string, cache: Map<string, CampaignInfo>
   const { rows: tpl } = await adminPool.query<{ logo_url: string | null; color_primary: string | null; color_secondary: string | null }>(
     `SELECT logo_url, color_primary, color_secondary FROM cmp_templates WHERE id = $1`, [r.template_id]);
   const { rows: versions } = r.template_id
-    ? await adminPool.query<VersionRow>(`SELECT channel, language, subject, body, attachments FROM cmp_template_versions WHERE template_id = $1`, [r.template_id])
+    ? await adminPool.query<VersionRow>(`SELECT channel, language, subject, body, attachments, approval_status, provider_template_id, provider_variables FROM cmp_template_versions WHERE template_id = $1`, [r.template_id])
     : { rows: [] as VersionRow[] };
   const info: CampaignInfo = {
     template_id: r.template_id, status: r.status, criteria: r.audience_criteria ?? [], versions,
@@ -212,13 +220,14 @@ async function skip(id: string, reason: string): Promise<void> {
 }
 
 async function sendOne(d: Pending, info: CampaignInfo, bizTokens: Tokens, summary: RunsSummary): Promise<void> {
-  // Email and SMS are sent (SENDABLE); the rest are recorded as not sent.
-  if (d.channel !== 'email' && d.channel !== 'sms') { await skip(d.id, 'channel_not_connected'); summary.skipped += 1; return; }
+  // Email, SMS and WhatsApp are sent (SENDABLE); the rest are recorded as not sent.
+  if (d.channel === 'post' || !SENDABLE.includes(d.channel)) { await skip(d.id, 'channel_not_connected'); summary.skipped += 1; return; }
   // Agreement and address checked again at the moment of sending (requirement 7.1).
   const decision = await canContact(d.customer_id, d.business_id, d.channel, 'marketing');
   if (!decision.allowed || !decision.address) { await skip(d.id, decision.reason ?? 'no_contact_point'); summary.skipped += 1; return; }
   const { rows: lang } = await adminPool.query<{ preferred_language: string | null }>(`SELECT preferred_language FROM cus_customers WHERE id = $1`, [d.customer_id]);
   const wanted = lang[0]?.preferred_language || info.defaultLanguage;
+  if (d.channel === 'whatsapp') { await sendWhatsAppOne(d, info, bizTokens, decision.address, wanted, summary); return; }
   // The customer's language, or the business's main one when the template has no version in theirs.
   const version = info.versions.find((v) => v.channel === d.channel && v.language === wanted) ?? info.versions.find((v) => v.channel === d.channel && v.language === info.defaultLanguage);
   if (!version || !version.body.trim()) { await skip(d.id, 'no_version'); summary.skipped += 1; return; }
@@ -248,16 +257,38 @@ async function sendOne(d: Pending, info: CampaignInfo, bizTokens: Tokens, summar
   if (out.status === 'sent') summary.sent += 1; else summary.failed += 1;
 }
 
+/**
+ * A WhatsApp message (part 7b; design 5.2b): only from an approved template, in the customer's language when that
+ * version is approved, else the main language's. The numbered variables get the customer's values.
+ */
+async function sendWhatsAppOne(d: Pending, info: CampaignInfo, bizTokens: Tokens, address: string, wanted: string, summary: RunsSummary): Promise<void> {
+  if (!E164.test(address)) { await skip(d.id, 'invalid_phone'); summary.skipped += 1; return; }
+  // Meta blocks WhatsApp marketing templates to US numbers (since 1 April 2025): not sent, rather than charged and failed.
+  if (whatsappMarketingBlocked(address)) { await skip(d.id, 'whatsapp_us_blocked'); summary.skipped += 1; return; }
+  const approved = (lang: string) => info.versions.find((v) => v.channel === 'whatsapp' && v.language === lang && v.approval_status === 'approved' && v.provider_template_id);
+  const version = approved(wanted) ?? approved(info.defaultLanguage);
+  if (!version) { await skip(d.id, 'not_approved'); summary.skipped += 1; return; }
+  const tokens = { ...(await customerTokens(d.business_id, d.customer_id, info, version.language)), ...bizTokens };
+  const variables: Record<string, string> = {};
+  // WhatsApp refuses an empty variable, and a fixed template cannot drop the line: a missing value is a dash.
+  (version.provider_variables ?? []).forEach((key, i) => { variables[String(i + 1)] = String(tokens[key] ?? '').trim() || '-'; });
+  const out = await sendCampaignWhatsApp({
+    businessId: d.business_id, to: address, deliveryId: d.id, customerId: d.customer_id, language: version.language,
+    campaignId: d.campaign_id, runId: d.run_id, contentSid: version.provider_template_id!, variables,
+  });
+  if (out.status === 'sent') summary.sent += 1; else summary.failed += 1;
+}
+
 async function sendPending(started: number, summary: RunsSummary, onlyRun: string | null = null): Promise<void> {
   // Each business's share this minute; campaigns paused or switched off keep their deliveries waiting.
   const { rows } = await adminPool.query<Pending>(
     `SELECT id, run_id, campaign_id, business_id, customer_id, channel FROM (
        SELECT d.id, d.run_id, d.campaign_id, d.business_id, d.customer_id, d.channel,
-              row_number() OVER (PARTITION BY d.business_id, d.channel = 'sms' ORDER BY d.created_at, d.id) AS n, d.channel = 'sms' AS is_sms
+              row_number() OVER (PARTITION BY d.business_id, d.channel ORDER BY d.created_at, d.id) AS n, d.channel AS ch
          FROM cmp_deliveries d JOIN cmp_runs r ON r.id = d.run_id AND r.status = 'running'
          JOIN cmp_campaigns m ON m.id = d.campaign_id AND m.status NOT IN ('paused', 'archived')
         WHERE d.status = 'pending' AND d.is_test = false AND ($2::uuid IS NULL OR d.run_id = $2::uuid)
-     ) x WHERE n <= CASE WHEN is_sms THEN $3::int ELSE $1::int END ORDER BY n, business_id`, [PACE_PER_MINUTE, onlyRun, SMS_PACE_PER_MINUTE]);
+     ) x WHERE n <= CASE ch WHEN 'sms' THEN $3::int WHEN 'whatsapp' THEN $4::int ELSE $1::int END ORDER BY n, business_id`, [PACE_PER_MINUTE, onlyRun, SMS_PACE_PER_MINUTE, WHATSAPP_PACE_PER_MINUTE]);
   const infos = new Map<string, CampaignInfo>();
   const bizTokens = new Map<string, Tokens>();
   const allowed = new Map<string, boolean>();
@@ -306,6 +337,8 @@ async function finishRuns(summary: RunsSummary): Promise<void> {
 export async function runCampaigns(now: Date = new Date()): Promise<RunsSummary> {
   const started = Date.now();
   const summary: RunsSummary = { started: 0, paused: 0, held: 0, skippedRuns: 0, sent: 0, failed: 0, skipped: 0, finished: 0 };
+  // WhatsApp versions waiting for Meta's decision, each checked at most every 15 minutes (part 7b).
+  await checkPendingApprovals().catch((err: Error) => logger.warn('WhatsApp approval checks failed', { error: err?.message })); // i18n-ignore
   await startDue(now, summary);
   await sendPending(started, summary);
   await finishRuns(summary);

@@ -6,7 +6,13 @@ import { apiClient } from './client';
 export interface CampaignAttachment { id: string; path: string; filename: string; size: number; content_type: string }
 export interface CampaignTemplateVersion {
   id: string; channel: CampaignChannel; language: string; subject: string | null; body: string;
-  attachments: CampaignAttachment[]; approval_status: string | null; updated_at: string;
+  attachments: CampaignAttachment[]; approval_status: WhatsAppApprovalStatus | null; updated_at: string;
+  /** WhatsApp (part 7b): Meta's reason for a rejection, and when it was submitted. */
+  approval_reason: string | null; approval_submitted_at: string | null;
+}
+export type WhatsAppApprovalStatus = 'pending' | 'approved' | 'rejected';
+export interface WhatsAppApproval {
+  approval_status: WhatsAppApprovalStatus | null; approval_reason: string | null; approval_submitted_at: string | null; approval_checked_at: string | null;
 }
 export interface CampaignTemplateBranding { logo_url: string | null; color_primary: string | null; color_secondary: string | null }
 export interface CampaignTemplate extends CampaignTemplateBranding {
@@ -61,6 +67,13 @@ export async function previewVersion(businessId: string, input: {
 }
 export async function testSendEmail(businessId: string, id: string, language: string, to: string, samples: Record<string, string>): Promise<void> {
   await apiClient.post(`${base}/${id}/versions/email/${language}/test`, { to, samples }, scope(businessId));
+}
+/** Submit the saved WhatsApp version to Meta for approval; the samples are Meta's examples for its placeholders (part 7b). */
+export async function submitWhatsApp(businessId: string, id: string, language: string, samples: Record<string, string>): Promise<WhatsAppApproval> {
+  const res = await apiClient.post(`${base}/${id}/versions/whatsapp/${language}/submit`, { samples }, scope(businessId)); return res.data.data;
+}
+export async function checkWhatsApp(businessId: string, id: string, language: string): Promise<WhatsAppApproval> {
+  const res = await apiClient.post(`${base}/${id}/versions/whatsapp/${language}/check`, {}, scope(businessId)); return res.data.data;
 }
 async function upload(businessId: string, path: string, file: File) {
   const form = new FormData();
