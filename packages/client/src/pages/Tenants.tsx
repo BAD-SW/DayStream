@@ -2,6 +2,7 @@ import { formatDate, formatDateTime } from '../utils/format';
 import { DateInput } from '../design-system/components/forms/DateInput';
 import { showMessage } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useCallback } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import { LanguageSelect } from '../components/LanguageSelect';
 import { Table } from '../design-system/components/data/Table';
 import { Badge } from '../design-system/components/data/Badge';
@@ -286,10 +287,39 @@ export function Tenants() {
     }
   }
 
+  // Opened for one tenant from elsewhere (the coverage map's Open territory, owner 11 Dec 2026):
+  // ?tenant=<id> opens its detail, section=territory scrolls to the Territory section, and
+  // from=coverage-map sends Close back to the map.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const openTenantId = searchParams.get('tenant');
+  const openSection = searchParams.get('section');
+  const fromCoverageMap = searchParams.get('from') === 'coverage-map';
+  useEffect(() => {
+    if (!openTenantId) return;
+    let cancelled = false;
+    apiClient.get(`/v1/admin/tenants/${encodeURIComponent(openTenantId)}`)
+      .then((res) => {
+        if (cancelled) return;
+        const tenant = res.data.data as Tenant;
+        setSelectedTenant(tenant);
+        setEditError(null);
+        startEditing(tenant);
+        if (openSection === 'territory') {
+          window.setTimeout(() => document.getElementById('tenant-territory')?.scrollIntoView({ block: 'start' }), 100);
+        }
+      })
+      .catch(() => undefined); // the tenant list stays, so the tenant can still be opened from it
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTenantId, openSection]);
+
   // Close detail panel
   function closeDetail() {
     setSelectedTenant(null);
     setEditError(null);
+    if (fromCoverageMap) { navigate('/admin/coverage-map'); return; }
+    if (openTenantId) setSearchParams({}, { replace: true });
   }
 
   // Open detail panel with full data (including owner). The Settings tab is always
@@ -464,7 +494,7 @@ export function Tenants() {
                   </select>
                 </div>
 
-                <div style={styles.formDivider}>Territory</div>
+                <div id="tenant-territory" style={styles.formDivider}>Territory</div>
 
                 <TerritoryPicker
                   tenantId={selectedTenant.id}

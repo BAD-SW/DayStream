@@ -1,6 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { apiClient } from '../api/client';
 import { cellToBoundary } from 'h3-js';
+import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { Badge } from '../design-system/components/data/Badge';
+import { Button } from '../design-system/components/actions/Button';
+import { countLocations, type LocatedProspect } from '../utils/prospectLocations';
 
 interface TerritoryComponent { id: string | null; label: string; kind: string | null; population?: number | null }
 interface Territory {
@@ -26,11 +31,25 @@ const STYLE_SELECTED = { strokeOpacity: 1, strokeWeight: 2, fillOpacity: 0.5 };
 const STYLE_DIMMED = { strokeOpacity: 0.25, strokeWeight: 1, fillOpacity: 0.07 };
 
 export function CoverageMap() {
+  const { t } = useTranslation('prospects');
+  const navigate = useNavigate();
   const [territories, setTerritories] = useState<Territory[]>([]);
   const [loading, setLoading] = useState(true);
   const [apiKey, setApiKey] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-
+  // Prospect and Location counts per territory, fetched when a territory is first selected: the
+  // same list the tenant's prospect window shows by default, so the figures match it.
+  const [counts, setCounts] = useState<Record<string, { prospects: number; locations: number } | 'loading' | 'error'>>({});
+  useEffect(() => {
+    if (!selectedId || counts[selectedId]) return;
+    setCounts((c) => ({ ...c, [selectedId]: 'loading' }));
+    apiClient.get(`/v1/prospects/${encodeURIComponent(selectedId)}/prospects`)
+      .then((res) => {
+        const list = (res.data.data || []) as LocatedProspect[];
+        setCounts((c) => ({ ...c, [selectedId]: { prospects: list.length, locations: countLocations(list) } }));
+      })
+      .catch(() => setCounts((c) => ({ ...c, [selectedId]: 'error' })));
+  }, [selectedId, counts]);
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<any>(null);
   // Per-territory google.maps.Polygon[] and LatLngBounds, keyed by tenantId, so we can
@@ -185,55 +204,81 @@ export function CoverageMap() {
             )}
           </div>
 
-          {/* Detail panel for the selected territory — its composition, size, and population. */}
+          {/* Detail panel for the selected territory: its areas as a small table, its size and
+              population, and Open territory, which opens the tenant's detail at its Territory
+              section and comes back here on Close (owner, 11 Dec 2026). */}
           {(() => {
-            const sel = territories.find((t) => t.tenantId === selectedId);
+            const sel = territories.find((x) => x.tenantId === selectedId);
             if (!sel) return null;
-            const idx = territories.findIndex((t) => t.tenantId === sel.tenantId);
+            const idx = territories.findIndex((x) => x.tenantId === sel.tenantId);
+            const open = () => navigate(`/admin/tenants?tenant=${encodeURIComponent(sel.tenantId)}&section=territory&from=coverage-map`);
             return (
-              <div style={styles.detail}>
+              <section style={styles.detail} aria-label={sel.name}>
                 <div style={styles.detailHead}>
-                  <span style={{ ...styles.dot, background: colorFor(idx) }} />
-                  <span style={styles.detailTitle}>{sel.name}</span>
-                  <span style={styles.detailMeta}>
-                    {sel.status}
-                    {' · '}{sel.hexagons.length.toLocaleString()} cells
-                    {sel.population != null && <> {' · '}~{sel.population.toLocaleString()} people</>}
-                  </span>
+                  <div style={styles.detailHeadLeft}>
+                    <span style={{ ...styles.dot, background: colorFor(idx) }} />
+                    <span style={styles.detailTitle}>{sel.name}</span>
+                    <Badge variant={sel.status === 'active' ? 'success' : 'neutral'}>{t(`coverage.status.${sel.status}`, { defaultValue: sel.status })}</Badge>
+                    {(() => {
+                      const n = counts[sel.tenantId];
+                      if (n === 'loading' || n === undefined) return <span style={styles.counts}>{t('coverage.countsLoading')}</span>;
+                      if (n === 'error') return <span style={styles.counts}>{t('coverage.countsFailed')}</span>;
+                      return (
+                        <span style={styles.counts}>
+                          <span>{t('coverage.prospects', { count: n.prospects, formatted: n.prospects.toLocaleString() })}</span>
+                          <span>{t('coverage.locations', { formatted: n.locations.toLocaleString() })}</span>
+                        </span>
+                      );
+                    })()}                  </div>
+                  <Button size="sm" onClick={open}>{t('coverage.open')}</Button>
                 </div>
+                <p style={styles.detailMeta}>
+                  {t('coverage.cells', { count: sel.hexagons.length, formatted: sel.hexagons.length.toLocaleString() })}
+                  {sel.population != null && <>{' · '}{t('coverage.people', { formatted: sel.population.toLocaleString() })}</>}
+                </p>
                 {sel.components.length > 0 ? (
-                  <ul style={styles.compList}>
-                    {sel.components.map((c, i) => (
-                      <li key={i} style={styles.compItem}>
-                        <span>{shortName(c.label)}</span>
-                        {c.kind && <span style={styles.compKind}>{c.kind}</span>}
-                        {c.population != null && <span style={styles.compPop}>~{c.population.toLocaleString()}</span>}
-                      </li>
-                    ))}
-                  </ul>
+                  <table style={styles.areaTable}>
+                    <caption style={styles.areaCaption}>{t('coverage.areas', { count: sel.components.length })}</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" style={styles.areaTh}>{t('coverage.col.area')}</th>
+                        <th scope="col" style={styles.areaTh}>{t('coverage.col.type')}</th>
+                        <th scope="col" style={{ ...styles.areaTh, textAlign: 'right' }}>{t('coverage.col.population')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sel.components.map((c, i) => (
+                        <tr key={c.id ?? i}>
+                          <td style={styles.areaTd}>{shortName(c.label)}</td>
+                          <td style={{ ...styles.areaTd, ...styles.compKind }}>{c.kind ?? '—'}</td>
+                          <td style={{ ...styles.areaTd, textAlign: 'right' }}>{c.population != null ? `~${c.population.toLocaleString()}` : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 ) : (
                   <p style={styles.detailLocation}>{sel.location}</p>
                 )}
-              </div>
+              </section>
             );
           })()}
 
           <div style={styles.grid} role="list">
-            {territories.map((t, idx) => {
-              const selected = t.tenantId === selectedId;
+            {territories.map((terr, idx) => {
+              const selected = terr.tenantId === selectedId;
               return (
                 <button
-                  key={t.tenantId}
+                  key={terr.tenantId}
                   type="button"
                   role="listitem"
-                  ref={(el) => { rowRefs.current.set(t.tenantId, el); }}
-                  onClick={() => selectTerritory(t.tenantId)}
+                  ref={(el) => { rowRefs.current.set(terr.tenantId, el); }}
+                  onClick={() => selectTerritory(terr.tenantId)}
                   aria-pressed={selected}
-                  title={t.location}
+                  title={terr.location}
                   style={{ ...styles.chip, ...(selected ? styles.chipSelected : {}) }}
                 >
                   <span style={{ ...styles.dot, background: colorFor(idx) }} />
-                  <span style={styles.chipName}>{t.name}</span>
+                  <span style={styles.chipName}>{terr.name}</span>
                 </button>
               );
             })}
@@ -266,12 +311,15 @@ const styles: Record<string, React.CSSProperties> = {
   dot: { width: '12px', height: '12px', borderRadius: '50%', flexShrink: 0 },
   chipName: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
   detail: { border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', padding: 'var(--space-md)', marginBottom: 'var(--space-sm)', background: 'var(--color-surface, transparent)' },
-  detailHead: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' as const, marginBottom: 'var(--space-sm)' },
+  detailHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-sm)', flexWrap: 'wrap' as const },
+  detailHeadLeft: { display: 'flex', alignItems: 'center', gap: 'var(--space-sm)', flexWrap: 'wrap' as const },
+  counts: { display: 'inline-flex', gap: 'var(--space-lg)', marginLeft: 'var(--space-lg)', fontSize: 'var(--font-size-sm)', fontWeight: 600, color: 'var(--color-text)' },
   detailTitle: { fontSize: 'var(--font-size-base)', fontWeight: 600, color: 'var(--color-text)' },
-  detailMeta: { fontSize: 'var(--font-size-xs)', color: 'var(--color-text-secondary)' },
+  detailMeta: { fontSize: 'var(--font-size-xs)', color: 'var(--color-text-secondary)', margin: 'var(--space-xs) 0 var(--space-md)' },
   detailLocation: { fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)', margin: 0 },
-  compList: { listStyle: 'none', margin: 0, padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '4px' },
-  compItem: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'var(--font-size-sm)', color: 'var(--color-text)' },
-  compKind: { fontSize: 'var(--font-size-xs)', color: 'var(--color-text-secondary)', textTransform: 'capitalize' as const },
-  compPop: { fontSize: 'var(--font-size-xs)', color: 'var(--color-recovery, #4A90A4)', marginLeft: 'auto' },
+  areaTable: { width: '100%', maxWidth: '720px', borderCollapse: 'collapse' as const, fontSize: 'var(--font-size-sm)', color: 'var(--color-text)' },
+  areaCaption: { textAlign: 'left' as const, fontWeight: 600, fontSize: 'var(--font-size-sm)', paddingBottom: 'var(--space-xs)', color: 'var(--color-text)' },
+  areaTh: { textAlign: 'left' as const, fontSize: 'var(--font-size-xs)', fontWeight: 600, color: 'var(--color-text-secondary)', padding: 'var(--space-xs) var(--space-sm)', borderBottom: '1px solid var(--color-border)' },
+  areaTd: { padding: 'var(--space-xs) var(--space-sm)', borderBottom: '1px solid var(--color-border)', verticalAlign: 'top' as const },
+  compKind: { color: 'var(--color-text-secondary)', textTransform: 'capitalize' as const },
 };
