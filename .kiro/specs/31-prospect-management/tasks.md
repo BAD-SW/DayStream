@@ -181,6 +181,7 @@ keeps working until the Overture path is validated and the default is flipped.
 - [x] ✅ Generate screen: contact-completeness option + category selection
 - [x] ✅ Prospect list: show fit score/tier, confidence, source, included/held state
 - [x] ✅ Territory view: show descriptive valuation (fit-tier counts)
+- [x] ✅ Locations beside the Prospects count in the system administrator's prospect list (owner, 11 Dec 2026): the number of distinct addresses among the listed prospects (address compared as de-duplication compares it, with the city; suites kept apart; no address: by map position), for territory valuation; verify with the owner
 
 ## 12. Rollout & Testing
 

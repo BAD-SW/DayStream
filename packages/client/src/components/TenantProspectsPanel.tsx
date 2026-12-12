@@ -1,5 +1,6 @@
 import { askConfirm } from '../design-system/components/feedback/dialogs';
 import { useState, useEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button } from '../design-system/components/actions/Button';
 import { apiClient } from '../api/client';
 import { ProspectsList } from './ProspectsList';
@@ -51,6 +52,8 @@ export function TenantProspectsPanel({ tenantId }: Props) {
   const [lastRun, setLastRun] = useState<{ total: number; added: number; inactive: number; calls?: number; truncated?: boolean } | null>(null);
   const [showList, setShowList] = useState(false);
   const [listCount, setListCount] = useState<number | null>(null);
+  const [listLocations, setListLocations] = useState<number | null>(null);
+  const { t } = useTranslation('prospects');
   const [usage, setUsage] = useState<UsageInfo | null>(null);
   const [progress, setProgress] = useState<GenProgress | null>(null);
   const pollTimer = useRef<number | null>(null);
@@ -109,6 +112,7 @@ export function TenantProspectsPanel({ tenantId }: Props) {
       setMsg({ ok: true, text: `Deleted ${n.toLocaleString()} prospect${n === 1 ? '' : 's'}.` });
       setLastRun(null);
       setListCount(0);
+      setListLocations(0);
     } catch (err: any) {
       setMsg({ ok: false, text: err?.response?.data?.error || 'Failed to clear prospects.' });
     } finally {
@@ -233,11 +237,12 @@ export function TenantProspectsPanel({ tenantId }: Props) {
             <div style={styles.modalHeader}>
               <h3 style={styles.modalTitle}>
                 Prospects{listCount != null ? ` (${listCount})` : ''}
+                {listLocations != null && <span style={styles.locations}>{t('panel.locations', { count: listLocations })}</span>}
               </h3>
               <button style={styles.closeBtn} onClick={() => setShowList(false)} aria-label="Close">&times;</button>
             </div>
             <p style={styles.muted}>Viewing this tenant&rsquo;s prospect list. Changes here (status, notes, dismiss) apply to the tenant.</p>
-            <ProspectsList apiBase={`/v1/prospects/${tenantId}`} ownTenant={false} onCountChange={setListCount} />
+            <ProspectsList apiBase={`/v1/prospects/${tenantId}`} ownTenant={false} onCountChange={setListCount} onLocationsChange={setListLocations} />
           </div>
         </div>
       )}
@@ -341,6 +346,7 @@ const styles: Record<string, React.CSSProperties> = {
   overlay: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(2px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100 },
   modal: { background: 'var(--color-surface-modal, #FFFFFF)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-xl)', width: '95vw', maxWidth: '1200px', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.3), 0 0 0 1px var(--color-border)' },
   modalHeader: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-xs)' },
+  locations: { marginLeft: 'var(--space-lg)' },
   modalTitle: { fontSize: 'var(--font-size-lg)', fontWeight: 'var(--font-weight-bold)' as any, color: 'var(--color-text)', margin: 0 },
   closeBtn: { background: 'none', border: 'none', color: 'var(--color-text-secondary)', fontSize: 'var(--font-size-2xl)', cursor: 'pointer', padding: '0 8px', lineHeight: 1 },
 };

@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Table, applyTableFilters } from '../design-system/components/data/Table';
 import type { TableFilters } from '../design-system/components/data/Table';
+import { countLocations } from '../utils/prospectLocations';
 import { apiClient } from '../api/client';
 import { Button } from '../design-system/components/actions/Button';
 
@@ -103,6 +104,8 @@ interface Props {
   /** Show the manual Add Prospect form (default true). */
   allowAdd?: boolean;
   onCountChange?: (n: number) => void;
+  /** How many distinct locations (addresses) the listed prospects are at (owner, 11 Dec 2026). */
+  onLocationsChange?: (n: number) => void;
 }
 
 // Columns the list filters on screen (same keys as the table).
@@ -111,7 +114,7 @@ const FILTER_COLUMNS = (['name', 'address', 'city', 'category', 'fit_score', 'co
   value: (p: Prospect) => (key === 'confidence' ? (p.confidence == null || p.confidence === '' ? null : Number(p.confidence)) : (p as any)[key]),
 }));
 
-export function ProspectsList({ apiBase, ownTenant, allowAdd = true, onCountChange }: Props) {
+export function ProspectsList({ apiBase, ownTenant, allowAdd = true, onCountChange, onLocationsChange }: Props) {
   const { t } = useTranslation('prospects');
   // Stored statuses and fit tiers are shown through a key, never printed raw.
   const statusLabel = (value: string) => t(`status.${value}`, { defaultValue: value });
@@ -152,6 +155,8 @@ export function ProspectsList({ apiBase, ownTenant, allowAdd = true, onCountChan
   }, [listUrl, search, showDismissed, showHeld]);
 
   useEffect(() => { fetchProspects(); }, [fetchProspects]);
+  // Counted over the same prospects as the count beside it, so it follows search, held and dismissed.
+  useEffect(() => { onLocationsChange?.(countLocations(prospects)); }, [prospects, onLocationsChange]);
 
   // Client-side fit-tier filter (chips). Empty set = show all tiers. Applied before the column filters.
   const tierFiltered = useMemo(() => (tierFilter.size === 0

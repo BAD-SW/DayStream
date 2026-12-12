@@ -28,6 +28,7 @@
   "add.website": "Sitio web",
   "add.category": "Categoría",
   "add.notes": "Notas",
+  "panel.locations": "Ubicaciones ({{count}})",
   "valuation.title": "Ajuste territorial",
   "valuation.filterTo.strong": "Filtro para ajuste fuerte",
   "valuation.filterTo.moderate": "Filtro para ajuste moderado",

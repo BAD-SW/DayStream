@@ -28,6 +28,7 @@
   "add.website": "Website",
   "add.category": "Category",
   "add.notes": "Notes",
+  "panel.locations": "Locations ({{count}})",
   "valuation.title": "Territory fit",
   "valuation.filterTo.strong": "Filter to strong fit",
   "valuation.filterTo.moderate": "Filter to moderate fit",
